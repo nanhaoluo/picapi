@@ -43,10 +43,17 @@ PicAPI.UserManager = {
         
         tbody.innerHTML = users.map(u => {
             const canDelete = u.id !== PicAPI.State.currentUserId;
+            
+            let passwordDisplay = '';
+            // 当没有第一次登陆并修改密码，则在分类列表的分类名称右侧增加密码显示“密码：xxx”
+            if (u.first_login_reset_required == 1 && u.temp_password) {
+                passwordDisplay = ` <span style="color:#d32f2f; font-weight:bold; font-size:12px; margin-left:8px; background:#ffebee; padding:2px 6px; border-radius:4px;">密码：${this.escapeHtml(u.temp_password)}</span>`;
+            }
+
             return `
                 <tr>
                     <td>${u.id}</td>
-                    <td>${this.escapeHtml(u.username)}</td>
+                    <td>${this.escapeHtml(u.username)}${passwordDisplay}</td>
                     <td class="mobile-hide">${u.created_at || '-'}</td>
                     <td>
                         <div style="display: flex; gap: 8px;">
@@ -264,6 +271,9 @@ PicAPI.UserManager = {
      */
     async createUser() {
         const username = document.getElementById('new-username')?.value.trim();
+        const isAccount = document.getElementById('new-is-account')?.checked;
+        const password = document.getElementById('new-password')?.value;
+
         if (!username) {
             PicAPI.UI.showToast('请输入分类名称', 'error');
             return;
@@ -273,14 +283,27 @@ PicAPI.UserManager = {
             const res = await fetch('/api/admin/users/create', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username })
+                body: JSON.stringify({ 
+                    username,
+                    is_account: isAccount,
+                    password: password
+                })
             });
             const data = await res.json();
             
             if (data.success) {
-                PicAPI.UI.showToast('分类创建成功', 'success');
+                if (data.generated_password) {
+                     alert(`用户创建成功！\n随机生成的密码：${data.generated_password}\n请务必记录，因为首次登录需要使用它。`);
+                } else {
+                     PicAPI.UI.showToast('分类创建成功', 'success');
+                }
                 PicAPI.UI.closeModal('userModal');
                 this.loadUsers(1);
+                
+                // Reset form
+                if(document.getElementById('new-username')) document.getElementById('new-username').value = '';
+                if(document.getElementById('new-password')) document.getElementById('new-password').value = '';
+                if(document.getElementById('new-is-account')) document.getElementById('new-is-account').checked = true;
             } else {
                 PicAPI.UI.showToast(data.error || '创建失败', 'error');
             }

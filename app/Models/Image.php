@@ -110,12 +110,23 @@ class Image extends Model
     /**
      * 获取回收站图片
      */
-    public function getTrash($limit = 50, $offset = 0)
+    public function getTrash($limit = 50, $offset = 0, $userId = null)
     {
-        $sql = "SELECT i.*, u.username FROM images i JOIN users u ON i.user_id = u.id WHERE i.deleted_at IS NOT NULL ORDER BY i.deleted_at DESC LIMIT ? OFFSET ?";
+        $sql = "SELECT i.*, u.username FROM images i JOIN users u ON i.user_id = u.id WHERE i.deleted_at IS NOT NULL";
+        $params = [];
+        if ($userId) {
+            $sql .= " AND i.user_id = ?";
+            $params[] = $userId;
+        }
+        $sql .= " ORDER BY i.deleted_at DESC LIMIT ? OFFSET ?";
+        
         $stmt = $this->db->prepare($sql);
-        $stmt->bindValue(1, $limit, PDO::PARAM_INT);
-        $stmt->bindValue(2, $offset, PDO::PARAM_INT);
+        $idx = 1;
+        foreach ($params as $p) {
+            $stmt->bindValue($idx++, $p);
+        }
+        $stmt->bindValue($idx++, $limit, PDO::PARAM_INT);
+        $stmt->bindValue($idx++, $offset, PDO::PARAM_INT);
         $stmt->execute();
         return $stmt->fetchAll();
     }
@@ -123,9 +134,16 @@ class Image extends Model
     /**
      * 统计回收站图片数量
      */
-    public function countTrash()
+    public function countTrash($userId = null)
     {
-        $stmt = $this->db->query("SELECT COUNT(*) FROM images WHERE deleted_at IS NOT NULL");
+        $sql = "SELECT COUNT(*) FROM images WHERE deleted_at IS NOT NULL";
+        $params = [];
+        if ($userId) {
+            $sql .= " AND user_id = ?";
+            $params[] = $userId;
+        }
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($params);
         return $stmt->fetchColumn();
     }
 

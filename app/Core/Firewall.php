@@ -319,7 +319,11 @@ class Firewall
             if (!empty($_SERVER[$header])) {
                 $ip = $_SERVER[$header];
                 if (strpos($ip, ',') !== false) $ip = trim(explode(',', $ip)[0]);
-                if (filter_var($ip, FILTER_VALIDATE_IP)) return $ip;
+                if (filter_var($ip, FILTER_VALIDATE_IP)) {
+                    // Normalize IPv6 localhost to IPv4
+                    if ($ip === '::1') return '127.0.0.1';
+                    return $ip;
+                }
             }
         }
         return '0.0.0.0';

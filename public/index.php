@@ -86,6 +86,7 @@ $router->post('/imgadmin/password', ['App\Controllers\AdminController', 'changeP
 $router->get('/api/admin/users', ['App\Controllers\AdminApiController', 'getUsers']);
 $router->post('/api/admin/users/create', ['App\Controllers\AdminApiController', 'createUser']);
 $router->post('/api/admin/users/update', ['App\Controllers\AdminApiController', 'updateUser']);
+$router->post('/api/admin/users/reset-password', ['App\Controllers\AdminApiController', 'resetPassword']);
 $router->post('/api/admin/users/delete', ['App\Controllers\AdminApiController', 'deleteUser']);
 
 $router->get('/api/admin/images', ['App\Controllers\AdminApiController', 'getImagesList']);

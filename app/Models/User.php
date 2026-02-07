@@ -37,13 +37,45 @@ class User extends Model
      * @param string $password 密码（将被哈希）
      * @param string $role 角色 (默认: user)
      * @param bool $isAccount 是否为账号（默认: true）
+     * @param bool $firstLoginReset 是否需要首次登录重置密码
+     * @param string|null $tempPassword 临时密码（用于显示）
      * @return bool 是否创建成功
      */
-    public function create($username, $password, $role = 'user', $isAccount = true)
+    public function create($username, $password, $role = 'user', $isAccount = true, $firstLoginReset = false, $tempPassword = null)
     {
         $hash = password_hash($password, PASSWORD_DEFAULT);
-        $stmt = $this->db->prepare("INSERT INTO users (username, password, role, is_account) VALUES (?, ?, ?, ?)");
-        return $stmt->execute([$username, $hash, $role, $isAccount ? 1 : 0]);
+        $stmt = $this->db->prepare("INSERT INTO users (username, password, role, is_account, first_login_reset_required, temp_password) VALUES (?, ?, ?, ?, ?, ?)");
+        return $stmt->execute([
+            $username, 
+            $hash, 
+            $role, 
+            $isAccount ? 1 : 0,
+            $firstLoginReset ? 1 : 0,
+            $tempPassword
+        ]);
+    }
+
+    /**
+     * 设置是否需要首次登录重置密码
+     * @param int $id 用户 ID
+     * @param bool $required 是否需要重置
+     * @return bool
+     */
+    public function setResetRequired($id, $required)
+    {
+        $stmt = $this->db->prepare("UPDATE users SET first_login_reset_required = ? WHERE id = ?");
+        return $stmt->execute([$required ? 1 : 0, $id]);
+    }
+
+    /**
+     * 清除临时密码
+     * @param int $id 用户 ID
+     * @return bool
+     */
+    public function clearTempPassword($id)
+    {
+        $stmt = $this->db->prepare("UPDATE users SET temp_password = NULL WHERE id = ?");
+        return $stmt->execute([$id]);
     }
     
     /**
@@ -60,6 +92,18 @@ class User extends Model
     }
     
     /**
+     * 更新用户名
+     * @param int $id 用户 ID
+     * @param string $newUsername 新用户名
+     * @return bool 是否更新成功
+     */
+    public function updateUsername($id, $newUsername)
+    {
+        $stmt = $this->db->prepare("UPDATE users SET username = ? WHERE id = ?");
+        return $stmt->execute([$newUsername, $id]);
+    }
+
+    /**
      * 更新用户isAccount字段
      * @param int $id 用户 ID
      * @param bool $isAccount 是否为账号
@@ -73,13 +117,23 @@ class User extends Model
 
     /**
      * 获取存储统计信息
+     * @param int|null $userId 用户ID（可选，如果提供则只统计该用户）
      * @return array 包含 count (总数) 和 size (总大小)
      */
-    public function getStorageStats()
+    public function getStorageStats($userId = null)
     {
         try {
             // 统计图片总数和总大小
-            $stmt = $this->db->query("SELECT COUNT(*) as count, SUM(size) as size FROM images WHERE deleted_at IS NULL");
+            $sql = "SELECT COUNT(*) as count, SUM(size) as size FROM images WHERE deleted_at IS NULL";
+            $params = [];
+            
+            if ($userId) {
+                $sql .= " AND user_id = ?";
+                $params[] = $userId;
+            }
+            
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute($params);
             $result = $stmt->fetch();
             return [
                 'count' => (int)($result['count'] ?? 0),
@@ -95,24 +149,45 @@ class User extends Model
      * 获取所有用户（分页）
      * @param int $limit 每页数量
      * @param int $offset 偏移量
+     * @param string|null $role 角色过滤
      * @return array 用户列表
      */
-    public function getAll($limit = 10, $offset = 0)
+    public function getAll($limit = 10, $offset = 0, $role = null)
     {
-        $stmt = $this->db->prepare("SELECT id, username, role, created_at FROM users ORDER BY created_at DESC LIMIT ? OFFSET ?");
-        $stmt->bindValue(1, $limit, PDO::PARAM_INT);
-        $stmt->bindValue(2, $offset, PDO::PARAM_INT);
+        $sql = "SELECT id, username, role, is_account, first_login_reset_required, temp_password, created_at FROM users";
+        $params = [];
+        if ($role) {
+            $sql .= " WHERE role = ?";
+            $params[] = $role;
+        }
+        $sql .= " ORDER BY created_at DESC LIMIT ? OFFSET ?";
+        
+        $stmt = $this->db->prepare($sql);
+        $idx = 1;
+        foreach ($params as $p) {
+            $stmt->bindValue($idx++, $p);
+        }
+        $stmt->bindValue($idx++, $limit, PDO::PARAM_INT);
+        $stmt->bindValue($idx++, $offset, PDO::PARAM_INT);
         $stmt->execute();
         return $stmt->fetchAll();
     }
 
     /**
      * 统计所有用户数量
+     * @param string|null $role 角色过滤
      * @return int 用户总数
      */
-    public function countAll()
+    public function countAll($role = null)
     {
-        $stmt = $this->db->query("SELECT COUNT(*) FROM users");
+        $sql = "SELECT COUNT(*) FROM users";
+        $params = [];
+        if ($role) {
+            $sql .= " WHERE role = ?";
+            $params[] = $role;
+        }
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($params);
         return $stmt->fetchColumn();
     }
 
@@ -121,15 +196,27 @@ class User extends Model
      * @param string $query 搜索关键词
      * @param int $limit 每页数量
      * @param int $offset 偏移量
+     * @param string|null $role 角色过滤
      * @return array 用户列表
      */
-    public function search($query, $limit = 10, $offset = 0)
+    public function search($query, $limit = 10, $offset = 0, $role = null)
     {
         $search = "%$query%";
-        $stmt = $this->db->prepare("SELECT id, username, role, created_at FROM users WHERE username LIKE ? ORDER BY created_at DESC LIMIT ? OFFSET ?");
-        $stmt->bindValue(1, $search, PDO::PARAM_STR);
-        $stmt->bindValue(2, $limit, PDO::PARAM_INT);
-        $stmt->bindValue(3, $offset, PDO::PARAM_INT);
+        $sql = "SELECT id, username, role, is_account, first_login_reset_required, temp_password, created_at FROM users WHERE username LIKE ?";
+        $params = [$search];
+        if ($role) {
+            $sql .= " AND role = ?";
+            $params[] = $role;
+        }
+        $sql .= " ORDER BY created_at DESC LIMIT ? OFFSET ?";
+        
+        $stmt = $this->db->prepare($sql);
+        $idx = 1;
+        foreach ($params as $p) {
+            $stmt->bindValue($idx++, $p);
+        }
+        $stmt->bindValue($idx++, $limit, PDO::PARAM_INT);
+        $stmt->bindValue($idx++, $offset, PDO::PARAM_INT);
         $stmt->execute();
         return $stmt->fetchAll();
     }
@@ -137,13 +224,20 @@ class User extends Model
     /**
      * 统计搜索结果数量
      * @param string $query 搜索关键词
+     * @param string|null $role 角色过滤
      * @return int 结果总数
      */
-    public function countSearch($query)
+    public function countSearch($query, $role = null)
     {
         $search = "%$query%";
-        $stmt = $this->db->prepare("SELECT COUNT(*) FROM users WHERE username LIKE ?");
-        $stmt->execute([$search]);
+        $sql = "SELECT COUNT(*) FROM users WHERE username LIKE ?";
+        $params = [$search];
+        if ($role) {
+            $sql .= " AND role = ?";
+            $params[] = $role;
+        }
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($params);
         return $stmt->fetchColumn();
     }
 

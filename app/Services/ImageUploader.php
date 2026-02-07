@@ -457,10 +457,14 @@ class ImageUploader
             
             // 智能压缩（客户端已压缩的跳过，节省服务器资源）
             $fileSize = filesize($tempWebP);
-            $skipCompress = $clientCompressed && $fileSize <= 300 * 1024; // 客户端已压缩且小于300KB
+            $skipCompress = $clientCompressed;
+            $queueCompress = false;
             
             if ($skipCompress) {
                 Logger::info("跳过服务器压缩（客户端已压缩）: " . round($fileSize/1024, 2) . "KB");
+            } elseif ($fileSize > 500 * 1024) {
+                $queueCompress = true;
+                Logger::info("大文件延迟压缩: " . round($fileSize/1024, 2) . "KB");
             } else {
                 $compressResult = $this->compressor->smartCompress($tempWebP);
                 if ($compressResult['success']) {
@@ -501,17 +505,29 @@ class ImageUploader
             // 生成缩略图
             $this->ensureDirectoryWritable($this->tempDir);
             $thumbPath = $this->tempDir . '/' . $hash . '.webp';
+            clearstatcache(true, $targetWebp);
+            $finalSize = file_exists($targetWebp) ? filesize($targetWebp) : 0;
             if (!file_exists($thumbPath)) {
-                $this->generateThumbnail($targetWebp, $thumbPath, 360);
+                if ($finalSize > 400 * 1024) {
+                    $taskQueue = TaskQueue::getInstance();
+                    $taskQueue->addThumbnailTask($targetWebp, $thumbPath, 360);
+                } else {
+                    $this->generateThumbnail($targetWebp, $thumbPath, 360);
+                }
             }
             
             // 保存到数据库
-            $size = filesize($targetWebp);
+            $size = $finalSize > 0 ? $finalSize : (file_exists($targetWebp) ? filesize($targetWebp) : 0);
             $imageModel->create($userId, $type, $hash, $hash . '.webp', $mime, $size);
+            
+            if ($queueCompress) {
+                $taskQueue = TaskQueue::getInstance();
+                $taskQueue->addCompressTask($targetWebp, $hash, ['source' => 'upload']);
+            }
             
             return [
                 'success' => true,
-                'image' => $this->getApiImagePath($username, $type, $hash, $mime),
+                'image' => $this->getServedPath($username, $type, $hash, $mime),
                 'data' => [
                     'hash' => $hash,
                     'url' => $this->getServedPath($username, $type, $hash, $mime),
@@ -887,19 +903,34 @@ class ImageUploader
         if (class_exists('\\Imagick')) {
             try {
                 $im = new \Imagick($source);
-                $wI = $im->getImageWidth();
-                $hI = $im->getImageHeight();
+                $wI = method_exists($im, 'getImageWidth') ? (int)call_user_func([$im, 'getImageWidth']) : 0;
+                $hI = method_exists($im, 'getImageHeight') ? (int)call_user_func([$im, 'getImageHeight']) : 0;
                 
                 if ($wI > 0 && $hI > 0) {
                     $nw = min($maxWidth, $wI);
                     $nh = (int)round($hI * ($nw / $wI));
                     
-                    $im->setImageFormat('webp');
-                    $im->scaleImage($nw, $nh);
-                    $im->setImageCompressionQuality(60);
-                    $im->stripImage();
+                    if (method_exists($im, 'setImageFormat')) {
+                        call_user_func([$im, 'setImageFormat'], 'webp');
+                    }
+                    $resized = false;
+                    if (method_exists($im, 'scaleImage')) {
+                        call_user_func([$im, 'scaleImage'], $nw, $nh);
+                        $resized = true;
+                    }
+                    if (!$resized && method_exists($im, 'resizeImage')) {
+                        $filter = defined('\Imagick::FILTER_LANCZOS') ? constant('\Imagick::FILTER_LANCZOS') : 22;
+                        call_user_func([$im, 'resizeImage'], $nw, $nh, $filter, 1);
+                        $resized = true;
+                    }
+                    if (method_exists($im, 'setImageCompressionQuality')) {
+                        call_user_func([$im, 'setImageCompressionQuality'], 60);
+                    }
+                    if (method_exists($im, 'stripImage')) {
+                        call_user_func([$im, 'stripImage']);
+                    }
                     
-                    $ok = $im->writeImage($destination);
+                    $ok = method_exists($im, 'writeImage') ? (bool)call_user_func([$im, 'writeImage'], $destination) : false;
                     $im->clear();
                     $im->destroy();
                     
@@ -1002,14 +1033,6 @@ class ImageUploader
             }
         }
         return 'cwebp';
-    }
-    
-    /**
-     * 获取API图片路径
-     */
-    private function getApiImagePath(string $username, string $type, string $hash, string $mime): string
-    {
-        return "/api/image/$username/$type/$hash";
     }
     
     /**

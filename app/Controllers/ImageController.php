@@ -19,7 +19,7 @@ class ImageController extends Controller
     }
 
     /**
-     * 上传图片
+     * 上传图片（优化版）
      */
     public function upload()
     {
@@ -38,17 +38,16 @@ class ImageController extends Controller
         $username = $user['username'];
         $browserCompressed = isset($_POST['browser_compressed']) && $_POST['browser_compressed'] === 'true';
 
-        // 验证 MIME 类型
+        // 验证 MIME 类型（使用轻量级检测）
         $allowedMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
-        $finfo = new \finfo(FILEINFO_MIME_TYPE);
-        $mime = $finfo->file($file['tmp_name']);
+        $mime = $this->detectMimeTypeFast($file['tmp_name']);
 
         if (!in_array($mime, $allowedMimes)) {
             $this->json(['status' => 'error', 'message' => '无效的文件类型'], 400);
         }
 
-        // 生成哈希
-        $hash = hash_file('sha256', $file['tmp_name']);
+        // 流式计算哈希（节省内存）
+        $hash = $this->calculateHashStream($file['tmp_name']);
         $fileSize = filesize($file['tmp_name']);
         
         // 验证文件名格式（如果是浏览器压缩的）
@@ -130,10 +129,12 @@ class ImageController extends Controller
 
         $finalSize = file_exists($webpPath) ? filesize($webpPath) : 0;
         
-        // 如果文件超过200KB，加入压缩队列（目标压缩到200KB）
-        if ($finalSize > 200 * 1024) {
+        // 优化：客户端已压缩的文件跳过服务器压缩队列
+        if (!$browserCompressed && $finalSize > 200 * 1024) {
             Logger::warning("上传文件超过200KB: $webpPath, size=" . round($finalSize/1024, 2) . "KB, 加入压缩队列");
             $this->enqueueCompression($webpPath, $hash, $username, $type);
+        } elseif ($browserCompressed) {
+            Logger::info("客户端已压缩，跳过服务器压缩队列: " . round($finalSize/1024, 2) . "KB");
         }
         
         $this->imageModel->create($user['id'], $type, $hash, $file['name'], $mime, $finalSize);
@@ -142,8 +143,66 @@ class ImageController extends Controller
             'hash' => $hash,
             'url' => "/uploads/$username/$type/$hash.webp",
             'size' => $finalSize,
-            'quality' => isset($quality) ? $quality : 'converted'
+            'quality' => isset($quality) ? $quality : 'converted',
+            'server_processing_skipped' => $browserCompressed
         ]]);
+    }
+    
+    /**
+     * 快速检测 MIME 类型（避免 finfo 开销）
+     */
+    private function detectMimeTypeFast($filePath)
+    {
+        // 读取文件头魔数
+        $fp = fopen($filePath, 'rb');
+        if (!$fp) return 'application/octet-stream';
+        
+        $header = fread($fp, 12);
+        fclose($fp);
+        
+        // WebP: RIFF....WEBP
+        if (substr($header, 0, 4) === 'RIFF' && substr($header, 8, 4) === 'WEBP') {
+            return 'image/webp';
+        }
+        
+        // JPEG: FF D8 FF
+        if (substr($header, 0, 3) === "\xFF\xD8\xFF") {
+            return 'image/jpeg';
+        }
+        
+        // PNG: 89 50 4E 47
+        if (substr($header, 0, 4) === "\x89PNG") {
+            return 'image/png';
+        }
+        
+        // GIF: GIF87a or GIF89a
+        if (substr($header, 0, 3) === 'GIF') {
+            return 'image/gif';
+        }
+        
+        // 回退到 getimagesize
+        $info = @getimagesize($filePath);
+        return $info ? $info['mime'] : 'application/octet-stream';
+    }
+    
+    /**
+     * 流式计算哈希（节省内存）
+     */
+    private function calculateHashStream($filePath)
+    {
+        $ctx = hash_init('sha256');
+        $fp = fopen($filePath, 'rb');
+        
+        if (!$fp) {
+            return hash_file('sha256', $filePath); // 回退
+        }
+        
+        while (!feof($fp)) {
+            hash_update($ctx, fread($fp, 8192));
+        }
+        
+        fclose($fp);
+        return hash_final($ctx);
     }
 
     /**

@@ -34,6 +34,7 @@ if (class_exists('App\Core\SecurityMiddleware')) {
 
 $current_user_id = $_SESSION['user_id'] ?? 0;
 $current_username = $_SESSION['username'] ?? '';
+$force_reset = $_SESSION['force_reset'] ?? false;
 ?>
 <!DOCTYPE html>
 <html lang="zh-CN">
@@ -224,7 +225,12 @@ $current_username = $_SESSION['username'] ?? '';
         <div class="modal-content">
             <h3>新增分类</h3>
             <div style="margin-top: 20px;">
-                <input type="text" id="new-username" placeholder="分类名称" style="width: 100%;">
+                <input type="text" id="new-username" placeholder="分类名称" style="width: 100%; margin-bottom: 10px;">
+                <label style="display: flex; align-items: center; margin-bottom: 10px; cursor: pointer;">
+                    <input type="checkbox" id="new-is-account" checked style="margin-right: 8px;">
+                    <span>作为账号（支持登录）</span>
+                </label>
+                <input type="password" id="new-password" placeholder="输入密码（为空则随机生成）" style="width: 100%; margin-bottom: 10px;">
                 <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
                     <button class="btn" onclick="PicAPI.UI.closeModal('userModal')">取消</button>
                     <button class="btn btn-primary" onclick="PicAPI.UserManager.createUser()">保存</button>
@@ -338,7 +344,31 @@ $current_username = $_SESSION['username'] ?? '';
         }
         
         console.log('PicAPI Admin V2 已加载');
-
+    });
     </script>
+    
+    <?php if ($force_reset): ?>
+    <div class="modal active" id="forceResetModal" style="z-index: 9999; display: flex;">
+        <div class="modal-content" style="max-width: 400px;">
+            <h3 style="color: var(--md-error);">需要修改密码</h3>
+            <p style="margin: 10px 0;">这是您的首次登录，系统要求您必须修改密码才能继续使用。</p>
+            <form action="/imgadmin/password" method="POST">
+                 <input type="hidden" name="csrf_token" value="<?php echo $csrf_token; ?>">
+                 <input type="password" name="new_password" placeholder="新密码" required style="width: 100%; margin-top: 10px; padding: 8px; border: 1px solid var(--md-outline); border-radius: 4px;">
+                 <div style="display: flex; justify-content: flex-end; margin-top: 20px;">
+                     <button type="submit" class="btn btn-primary">确认修改</button>
+                 </div>
+            </form>
+        </div>
+    </div>
+    <script>
+        // Prevent closing
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') e.preventDefault();
+        });
+        // Remove close handlers from background click
+        document.getElementById('forceResetModal').onclick = null;
+    </script>
+    <?php endif; ?>
 </body>
 </html>

@@ -538,33 +538,86 @@
             .menu-toggle { display: none; }
         }
 
-        /* 首页 API 展示 */
-        .api-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 24px; }
-        .api-card {
-            background: white;
-            border-radius: var(--radius);
-            overflow: hidden;
-            transition: transform 0.3s;
-            cursor: pointer;
+        /* 首页 API 展示优化 */
+        .api-grid { 
+            display: grid; 
+            grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); 
+            gap: 24px; 
+            padding-bottom: 40px;
         }
-        .api-card:hover { transform: translateY(-5px); box-shadow: 0 10px 20px rgba(0,0,0,0.1); }
+        .api-card {
+            background: rgba(255, 255, 255, 0.8);
+            border-radius: 16px;
+            overflow: hidden;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            border: 1px solid rgba(255, 255, 255, 0.6);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05), 0 10px 15px -3px rgba(0,0,0,0.1);
+            backdrop-filter: blur(10px);
+            display: flex;
+            flex-direction: column;
+        }
+        .api-card:hover { 
+            border-color: var(--md-outline-variant);
+        }
         .api-preview {
             width: 100%;
-            height: 200px;
-            background: #eee;
+            height: 220px;
+            background: linear-gradient(45deg, #f3f4f6 25%, transparent 25%, transparent 75%, #f3f4f6 75%, #f3f4f6), linear-gradient(45deg, #f3f4f6 25%, transparent 25%, transparent 75%, #f3f4f6 75%, #f3f4f6);
+            background-size: 20px 20px;
+            background-position: 0 0, 10px 10px;
             display: flex;
             align-items: center;
             justify-content: center;
             overflow: hidden;
             position: relative;
+            padding: 10px;
         }
-        .api-preview img { width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity 0.2s; }
+        .api-preview img { 
+            width: 100%; 
+            height: 100%; 
+            object-fit: contain; 
+            opacity: 0; 
+            transition: opacity 0.3s ease; 
+        }
         .api-preview.loaded img { opacity: 1; }
-        .api-info { padding: 20px; }
-        .api-title { font-size: 18px; font-weight: bold; margin-bottom: 10px; }
-        .api-code { background: #f5f5f5; padding: 8px; border-radius: 4px; font-size: 12px; color: #666; word-break: break-all; }
-        .api-actions { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
-        .api-actions .btn { padding: 6px 10px; font-size: 12px; height: 28px; }
+        .api-info { 
+            padding: 20px; 
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+        .api-title { 
+            font-size: 18px; 
+            font-weight: 700; 
+            color: var(--md-on-surface);
+            margin-bottom: 8px; 
+            letter-spacing: -0.025em;
+        }
+        .api-code { 
+            background: var(--md-surface-variant); 
+            padding: 10px 12px; 
+            border-radius: 8px; 
+            font-size: 12px; 
+            color: var(--md-on-surface-variant); 
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            word-break: break-all; 
+            margin-bottom: 16px;
+            border: 1px solid rgba(0,0,0,0.05);
+        }
+        .api-actions { 
+            display: flex; 
+            gap: 8px; 
+            flex-wrap: wrap; 
+            margin-top: auto;
+        }
+        .api-actions .btn { 
+            padding: 6px 12px; 
+            font-size: 12px; 
+            height: 32px; 
+            border-radius: 16px;
+            flex: 1;
+            min-width: 80px;
+        }
 
         body.power-save .card,
         body.power-save .sidebar,
@@ -617,18 +670,17 @@
             box-shadow: 0 1px 3px rgba(0,0,0,0.1), 0 1px 2px rgba(0,0,0,0.06);
         }
         .image-item:hover { 
-            transform: translateY(-4px);
-            box-shadow: 0 8px 16px rgba(0,0,0,0.12), 0 4px 8px rgba(0,0,0,0.08);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.12), 0 2px 4px rgba(0,0,0,0.08);
         }
         .image-item img { 
             width: 100%; 
             height: 100%; 
             object-fit: cover; 
             -webkit-user-drag: none;
-            transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: none;
         }
         .image-item:hover img {
-            transform: scale(1.03);
+            transform: none;
         }
         
         /* 模糊图片角标 */
@@ -992,7 +1044,9 @@
         <div class="nav-item active" onclick="switchView('dashboard')">仪表盘</div>
         <div class="nav-item" onclick="switchView('users')">分类管理</div>
         <div class="nav-item" onclick="switchView('images')">图片管理</div>
+        <?php if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin'): ?>
         <div class="nav-item" onclick="switchView('access-control')">访问控制</div>
+        <?php endif; ?>
         <div class="nav-item" onclick="location.href='/imgadmin/logout'" style="margin-top: auto; color: var(--danger-color);">退出登录</div>
     </div>
 
@@ -1118,7 +1172,30 @@
 
         <!-- 访问控制 - 初始为空，SSL握手后动态加载内容 -->
         <div id="access-control-view" class="view-section">
-            <!-- 页面内容将在SSL握手成功后由JavaScript动态生成 -->
+            <div style="padding: 24px;">
+                <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <button class="menu-toggle btn btn-icon mobile-only" onclick="toggleSidebar()"><span class="hamburger"><span></span><span></span><span></span></span></button>
+                        <h2>管理员账户</h2>
+                    </div>
+                    <button class="btn btn-primary" onclick="showModal('adminUserModal')">新增管理员</button>
+                </div>
+                <div class="card">
+                    <div class="table-container">
+                        <table id="admins-table">
+                            <thead><tr><th>ID</th><th>管理员名称</th><th>创建时间</th><th>操作</th></tr></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+                
+                <div style="margin-top: 40px; border-top: 1px solid rgba(0,0,0,0.1); padding-top: 24px;">
+                    <h2>访问控制详情</h2>
+                    <div id="access-control-main">
+                        <!-- 页面内容将在SSL握手成功后由JavaScript动态生成 -->
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -1224,12 +1301,32 @@
             </div>
         </div>
     </div>
+    <!-- 模态框：新增管理员 -->
+    <div class="modal" id="adminUserModal">
+        <div class="modal-content">
+            <h3>新增管理员</h3>
+            <div style="margin-top: 20px;">
+                <input type="text" id="new-admin-username" placeholder="管理员名称" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                <input type="password" id="new-admin-password" placeholder="密码" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                    <button class="btn" onclick="closeModal('adminUserModal')">取消</button>
+                    <button class="btn btn-primary" onclick="createAdminUser()">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- 模态框：新增分类 -->
     <div class="modal" id="userModal">
         <div class="modal-content">
             <h3>新增分类</h3>
             <div style="margin-top: 20px;">
                 <input type="text" id="new-username" placeholder="分类名称" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                <label style="display: flex; align-items: center; margin-bottom: 10px; cursor: pointer;">
+                    <input type="checkbox" id="new-is-account" checked style="margin-right: 8px;">
+                    <span>作为账号（支持登录）</span>
+                </label>
+                <input type="password" id="new-password" placeholder="输入密码（为空则随机生成）" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
                 <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
                     <button class="btn" onclick="closeModal('userModal')">取消</button>
                     <button class="btn btn-primary" onclick="createUser()">保存</button>
@@ -1249,6 +1346,19 @@
                     <button class="btn" onclick="closeModal('editUserModal')">取消</button>
                     <button class="btn btn-primary" onclick="saveEditUser()">保存</button>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 模态框：强制修改密码 -->
+    <div class="modal" id="forceResetModal" data-backdrop="static">
+        <div class="modal-content" style="max-width: 400px;">
+            <h3>首次登录需修改密码</h3>
+            <p style="color: #666; margin-bottom: 20px;">为了您的账户安全，首次登录请设置新密码。</p>
+            <input type="password" id="reset-new-password" placeholder="新密码" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+            <input type="password" id="reset-confirm-password" placeholder="确认新密码" style="width: 100%; padding: 10px; margin-bottom: 20px; border: 1px solid #ddd; border-radius: 8px;">
+            <div style="display: flex; justify-content: flex-end;">
+                <button class="btn btn-primary" onclick="forceResetPassword()">确认修改</button>
             </div>
         </div>
     </div>
@@ -1507,9 +1617,24 @@
         // 页面关闭/刷新时注销令牌
         window.addEventListener('beforeunload', () => {
             if (currentView === 'access-control' && securityTokenId) {
-                // 使用 sendBeacon 确保请求能发出
+                // 使用 fetch with keepalive 替代 sendBeacon 以支持 CSRF 头部
                 const data = JSON.stringify({ token_id: securityTokenId });
-                navigator.sendBeacon('/api/admin/security/token/revoke', new Blob([data], { type: 'application/json' }));
+                try {
+                    fetch('/api/admin/security/token/revoke', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': '<?= $csrf_token ?>'
+                        },
+                        body: data,
+                        keepalive: true
+                    }).catch(() => {});
+                } catch (e) {
+                    // Fallback to sendBeacon if fetch fails (unlikely in modern browsers)
+                    try {
+                        navigator.sendBeacon('/api/admin/security/token/revoke', new Blob([data], { type: 'application/json' }));
+                    } catch (e2) {}
+                }
             }
         });
         
@@ -1778,6 +1903,41 @@
                     const pending = (q.queued || 0) + (q.processing || 0);
                     statQueue.innerText = pending > 0 ? `${pending} 待处理` : '空闲';
                     statQueue.style.color = pending > 0 ? 'var(--md-primary)' : '';
+                }
+                
+                // 处理单个分类（用户）统计 (仅管理员可见)
+                if (data.user_stats && Array.isArray(data.user_stats)) {
+                    let userStatsContainer = document.getElementById('user-stats-card');
+                    if (!userStatsContainer) {
+                        const statsCard = document.querySelector('.card'); // 找到系统统计卡片
+                        userStatsContainer = document.createElement('div');
+                        userStatsContainer.id = 'user-stats-card';
+                        userStatsContainer.className = 'card';
+                        userStatsContainer.style.marginTop = '20px';
+                        userStatsContainer.innerHTML = `
+                            <h3>分类统计</h3>
+                            <div class="table-container" style="margin-top: 16px;">
+                                <table>
+                                    <thead><tr><th>分类名称</th><th>图片数量</th><th>占用空间</th></tr></thead>
+                                    <tbody id="user-stats-body"></tbody>
+                                </table>
+                            </div>
+                        `;
+                        statsCard.parentNode.insertBefore(userStatsContainer, statsCard.nextSibling);
+                    }
+                    
+                    const tbody = document.getElementById('user-stats-body');
+                    tbody.innerHTML = '';
+                    data.user_stats.forEach(stat => {
+                        const sizeMb = (stat.size / 1024 / 1024).toFixed(2);
+                        tbody.innerHTML += `
+                            <tr>
+                                <td>${escapeHtml(stat.username)}</td>
+                                <td>${stat.count}</td>
+                                <td>${sizeMb} MB</td>
+                            </tr>
+                        `;
+                    });
                 }
             } catch (e) { 
                 console.error('加载统计失败:', e); 
@@ -2363,20 +2523,25 @@
             try {
                 const searchEl = document.getElementById('user-search');
                 const search = searchEl ? searchEl.value : '';
-                const res = await fetch(`/api/admin/users?page=${page}&limit=10&search=${search}`);
+                // 强制只加载 role=user
+                const res = await fetch(`/api/admin/users?page=${page}&limit=10&search=${search}&role=user`);
                 const data = await res.json();
                 
                 const tbody = document.querySelector('#users-table tbody');
                 if (!tbody) return;
                 
                 tbody.innerHTML = '';
-                const list = (data.users || []).filter(u => u.role !== 'admin');
+                const list = data.users || [];
                 list.forEach(u => {
                     const canDelete = (u.id !== currentUserId);
+                    let passwordDisplay = '';
+                    if (u.first_login_reset_required == 1 && u.temp_password) {
+                        passwordDisplay = ` <span style="color:#d32f2f; font-weight:bold; font-size:12px; margin-left:8px; background:#ffebee; padding:2px 6px; border-radius:4px;">密码：${escapeHtml(u.temp_password)}</span>`;
+                    }
                     tbody.innerHTML += `
                         <tr>
                             <td>${u.id}</td>
-                            <td>${escapeHtml(u.username)}</td>
+                            <td>${escapeHtml(u.username)}${passwordDisplay}</td>
                             <td class="mobile-hide">${u.created_at}</td>
                             <td>
                                 <div class="action-buttons">
@@ -2394,20 +2559,21 @@
                     `;
                 });
                 renderPagination('users-pagination', data.page, data.pages, loadUsers);
+                
+                // 加载分类列表供 API 总览使用 (只包含普通用户)
                 apiUsers = list;
                 renderApiOverview();
                 const userFilter = document.getElementById('image-user-filter');
                 if (userFilter) {
                     userFilter.innerHTML = '<option value="">选择分类</option>';
                     list.forEach(u => { userFilter.innerHTML += `<option value="${u.username}">${u.username}</option>`; });
-                    // 恢复记忆或默认单一分类
+                    // ... (rest of user filter logic)
                     const savedUser = localStorage.getItem('imageUser');
                     if (savedUser) {
                         userFilter.value = savedUser;
                     } else if (list.length === 1) {
                         userFilter.value = list[0].username;
                     }
-                    // 若已选择分类且非回收站，则自动加载图片
                     if (userFilter.value && !isTrashMode) { loadImages(1); }
                 }
             } catch (e) {
@@ -2472,37 +2638,20 @@
                     code.innerText = `GET ${path}`;
                     const actions = document.createElement('div');
                     actions.className = 'api-actions';
-                    const copyBtn = document.createElement('button');
-                    copyBtn.className = 'btn';
-                    copyBtn.innerText = '复制接口';
-                    copyBtn.onclick = () => copyApiEndpoint(path);
+                    
                     const copyFullBtn = document.createElement('button');
                     copyFullBtn.className = 'btn';
-                    copyFullBtn.innerText = '复制完整';
+                    copyFullBtn.innerText = '复制链接';
                     copyFullBtn.onclick = () => copyApiEndpoint(fullUrl);
-                    const copyMdBtn = document.createElement('button');
-                    copyMdBtn.className = 'btn';
-                    copyMdBtn.innerText = '复制Markdown';
-                    copyMdBtn.onclick = () => copyApiEndpoint(`![${titleText}](${fullUrl})`);
-                    const copyHtmlBtn = document.createElement('button');
-                    copyHtmlBtn.className = 'btn';
-                    copyHtmlBtn.innerText = '复制HTML';
-                    copyHtmlBtn.onclick = () => copyApiEndpoint(`<img src="${fullUrl}" alt="${escapeHtmlAttr(titleText)}">`);
-                    const copyCurlBtn = document.createElement('button');
-                    copyCurlBtn.className = 'btn';
-                    copyCurlBtn.innerText = '复制CURL';
-                    copyCurlBtn.onclick = () => copyApiEndpoint(`curl -L "${fullUrl}"`);
+                    
                     const openBtn = document.createElement('button');
                     openBtn.className = 'btn';
                     openBtn.innerText = '打开';
                     openBtn.onclick = () => window.open(path, '_blank');
+                    
                     info.appendChild(title);
                     info.appendChild(code);
-                    actions.appendChild(copyBtn);
                     actions.appendChild(copyFullBtn);
-                    actions.appendChild(copyMdBtn);
-                    actions.appendChild(copyHtmlBtn);
-                    actions.appendChild(copyCurlBtn);
                     actions.appendChild(openBtn);
                     info.appendChild(actions);
                     card.appendChild(preview);
@@ -2520,7 +2669,15 @@
         }
         async function saveEditUser() {
             const id = parseInt(document.getElementById('edit-user-id').value, 10);
-            const username = document.getElementById('edit-username').value;
+            const usernameInput = document.getElementById('edit-username');
+            const username = usernameInput.value.trim();
+            
+            if (!username) {
+                showToast('分类名称不能为空', 'error');
+                usernameInput.focus();
+                return;
+            }
+
             const res = await fetch('/api/admin/users/update', { method: 'POST', body: JSON.stringify({ id, username }) });
             const data = await res.json();
             if (data.success) { showToast('分类重命名成功'); closeModal('editUserModal'); loadUsers(1); loadUserOptions(); }
@@ -2528,10 +2685,24 @@
         }
 
         async function createUser() {
-            const username = document.getElementById('new-username').value;
+            const usernameInput = document.getElementById('new-username');
+            const username = usernameInput.value.trim();
+            const isAccount = document.getElementById('new-is-account').checked;
+            const password = document.getElementById('new-password').value;
+
+            if (!username) {
+                showToast('分类名称不能为空', 'error');
+                usernameInput.focus();
+                return;
+            }
+
             const res = await fetch('/api/admin/users/create', {
                 method: 'POST',
-                body: JSON.stringify({ username })
+                body: JSON.stringify({ 
+                    username,
+                    is_account: isAccount,
+                    password: password
+                })
             });
             const data = await res.json();
             if (data.success) {
@@ -2539,6 +2710,10 @@
                 closeModal('userModal');
                 loadUsers(1);
                 loadUserOptions(); // 刷新上传用户列表
+                // 清空输入框
+                document.getElementById('new-username').value = '';
+                document.getElementById('new-password').value = '';
+                document.getElementById('new-is-account').checked = true;
             } else {
                 showToast(data.error, 'error');
             }
@@ -2552,11 +2727,77 @@
             });
             const data = await res.json();
             if (data.success) {
-                showToast('分类删除成功');
-                loadUsers(1);
+                showToast('删除成功');
+                if (currentView === 'users') loadUsers(1);
+                if (currentView === 'access-control') loadAdmins();
             } else {
                 showToast(data.error, 'error');
             }
+        }
+        
+        async function loadAdmins() {
+            try {
+                const res = await fetch(`/api/admin/users?role=admin`);
+                const data = await res.json();
+                
+                const tbody = document.querySelector('#admins-table tbody');
+                if (!tbody) return;
+                
+                tbody.innerHTML = '';
+                const list = data.users || [];
+                list.forEach(u => {
+                    const canDelete = (u.id !== currentUserId);
+                    tbody.innerHTML += `
+                        <tr>
+                            <td>${u.id}</td>
+                            <td>${escapeHtml(u.username)}</td>
+                            <td>${u.created_at}</td>
+                            <td>
+                                ${canDelete ? `<button class="btn btn-sm btn-danger" onclick="deleteUser(${u.id})">删除</button>` : `<span class="current-user-badge">当前</span>`}
+                            </td>
+                        </tr>
+                    `;
+                });
+            } catch (e) {
+                console.error('加载管理员失败:', e);
+            }
+        }
+
+        async function createAdminUser() {
+            const usernameInput = document.getElementById('new-admin-username');
+            const username = usernameInput.value.trim();
+            const password = document.getElementById('new-admin-password').value;
+
+            if (!username) {
+                showToast('管理员名称不能为空', 'error');
+                usernameInput.focus();
+                return;
+            }
+
+            const res = await fetch('/api/admin/users/create', {
+                method: 'POST',
+                body: JSON.stringify({ 
+                    username,
+                    is_account: true,
+                    password: password,
+                    role: 'admin'
+                })
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast('管理员创建成功');
+                closeModal('adminUserModal');
+                loadAdmins();
+                usernameInput.value = '';
+                document.getElementById('new-admin-password').value = '';
+            } else {
+                showToast(data.error || '创建失败', 'error');
+            }
+        }
+
+        function initAccessControl() {
+            loadAdmins();
+            // 如果有其他访问控制初始化逻辑，可以在这里添加
         }
         
         async function loadUserOptions() {
@@ -2859,6 +3100,46 @@
                 btn.innerHTML = '刷新';
             }
         }
+
+        async function forceResetPassword() {
+            const password = document.getElementById('reset-new-password').value;
+            const confirm = document.getElementById('reset-confirm-password').value;
+            
+            if (!password) { showToast('请输入新密码', 'error'); return; }
+            if (password.length < 6) { showToast('密码长度至少6位', 'error'); return; }
+            if (password !== confirm) { showToast('两次输入的密码不一致', 'error'); return; }
+            
+            try {
+                const res = await fetch('/api/admin/users/reset-password', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ password })
+                });
+                const data = await res.json();
+                
+                if (data.success) {
+                    showToast('密码修改成功，即将刷新');
+                    setTimeout(() => {
+                        window.location.reload();
+                    }, 1500);
+                } else {
+                    showToast(data.error || '修改失败', 'error');
+                }
+            } catch (e) {
+                showToast('网络错误', 'error');
+            }
+        }
+
+        // Auto-open force reset modal if required
+        document.addEventListener('DOMContentLoaded', () => {
+            const resetRequired = <?= json_encode($first_login_reset_required ?? false) ?>;
+            if (resetRequired) {
+                const modal = document.getElementById('forceResetModal');
+                if (modal) {
+                    modal.classList.add('active');
+                }
+            }
+        });
 
         function initImageControls() {
             const sizeSel = document.getElementById('image-page-size');
@@ -3872,7 +4153,20 @@
                 }
             }
 
-            updateItemStatus(item.id, 'uploading', '上传中...', 0, false);
+            // 优先使用分片上传（断点续传）
+            try {
+                await uploadResumableFile(item);
+            } catch (e) {
+                console.error('分片上传失败，尝试降级上传', e);
+                // 降级到普通上传
+                await uploadImageFileSimple(item);
+            }
+        }
+
+        // 普通上传（降级方案）
+        async function uploadImageFileSimple(item) {
+            let uploadFile = item.file;
+            updateItemStatus(item.id, 'uploading', '普通上传中...', 0, false);
 
             const formData = new FormData();
             formData.append('upload_method', 'file');
@@ -3889,6 +4183,7 @@
             const doUpload = () => new Promise((resolve, reject) => {
                 const xhr = new XMLHttpRequest();
                 xhr.open('POST', '/api/admin/images/upload');
+                xhr.setRequestHeader('X-CSRF-Token', csrfToken);
                 let lastUpdate = 0;
                 xhr.upload.onprogress = (e) => {
                     const now = Date.now();
@@ -3942,10 +4237,10 @@
             await doUpload();
         }
 
-        // 上传ZIP文件（分片上传）
-        async function uploadZipFile(item) {
+        // 通用分片上传（支持图片和ZIP）
+        async function uploadResumableFile(item) {
             const file = item.file;
-            const chunkSize = 1024 * 1024; // 1MB per chunk
+            const chunkSize = 2 * 1024 * 1024; // 2MB per chunk
             const totalChunks = Math.ceil(file.size / chunkSize);
             
             updateItemStatus(item.id, 'uploading', '初始化上传...', 0, false);
@@ -3955,9 +4250,9 @@
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    filename: file.name,
-                    size: file.size,
-                    chunks: totalChunks,
+                    original_name: file.name,
+                    total_size: file.size,
+                    chunk_size: chunkSize,
                     user_id: document.getElementById('upload-user-id').value,
                     manual_type: document.getElementById('upload-type').value
                 })
@@ -3965,7 +4260,7 @@
             
             const initData = await initRes.json();
             if (!initData.upload_id) {
-                throw new Error('初始化上传失败');
+                throw new Error(initData.error || '初始化上传失败');
             }
             
             const uploadId = initData.upload_id;
@@ -3979,12 +4274,25 @@
                 const chunkFormData = new FormData();
                 chunkFormData.append('upload_id', uploadId);
                 chunkFormData.append('chunk_index', i);
-                chunkFormData.append('chunk', chunk);
+                chunkFormData.append('file', chunk); // 使用 file 字段名
                 
-                await fetch('/api/admin/uploads/chunk', {
-                    method: 'POST',
-                    body: chunkFormData
-                });
+                // 带重试的分片上传
+                let retries = 3;
+                while (retries > 0) {
+                    try {
+                        const chunkRes = await fetch('/api/admin/uploads/chunk', {
+                            method: 'POST',
+                            body: chunkFormData
+                        });
+                        const chunkData = await chunkRes.json();
+                        if (!chunkData.success) throw new Error(chunkData.error);
+                        break; // 成功则跳出重试循环
+                    } catch (e) {
+                        retries--;
+                        if (retries === 0) throw e;
+                        await new Promise(r => setTimeout(r, 1000));
+                    }
+                }
                 
                 const progress = Math.floor(((i + 1) / totalChunks) * 90);
                 updateItemStatus(item.id, 'uploading', `上传中 (${i + 1}/${totalChunks})...`, progress, false);
@@ -4005,6 +4313,11 @@
             }
             
             updateItemStatus(item.id, 'success', '上传成功', 100, false);
+        }
+
+        // 上传ZIP文件（分片上传） - 兼容旧调用，实际使用 uploadResumableFile
+        async function uploadZipFile(item) {
+            return uploadResumableFile(item);
         }
 
         // 客户端图片压缩配置
@@ -4540,23 +4853,39 @@
             
             // 音频指纹
             try {
-                const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-                const oscillator = audioContext.createOscillator();
-                const analyser = audioContext.createAnalyser();
-                const gainNode = audioContext.createGain();
-                const scriptProcessor = audioContext.createScriptProcessor(4096, 1, 1);
-                
-                gainNode.gain.value = 0;
-                oscillator.connect(analyser);
-                analyser.connect(scriptProcessor);
-                scriptProcessor.connect(gainNode);
-                gainNode.connect(audioContext.destination);
-                
-                oscillator.start(0);
-                components.push(analyser.frequencyBinCount.toString());
-                
-                oscillator.stop();
-                audioContext.close();
+                // Check if AudioContext is supported and allowed
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (AudioContext) {
+                    // Only try to create if we think it won't be blocked or we handle it gracefully
+                    // Modern browsers block AudioContext from starting without user gesture
+                    // We just create it to check properties if possible, or skip if strict
+                    const audioContext = new AudioContext();
+                    
+                    // If context is suspended (blocked), we might not get audio data, but we can still try-catch
+                    if (audioContext.state === 'suspended') {
+                        // Try to resume? No, needs user gesture.
+                        // Just proceed, the oscillator might not produce data but won't throw
+                    }
+                    
+                    const oscillator = audioContext.createOscillator();
+                    const analyser = audioContext.createAnalyser();
+                    const gainNode = audioContext.createGain();
+                    const scriptProcessor = audioContext.createScriptProcessor(4096, 1, 1);
+                    
+                    gainNode.gain.value = 0;
+                    oscillator.connect(analyser);
+                    analyser.connect(scriptProcessor);
+                    scriptProcessor.connect(gainNode);
+                    gainNode.connect(audioContext.destination);
+                    
+                    oscillator.start(0);
+                    components.push(analyser.frequencyBinCount.toString());
+                    
+                    oscillator.stop();
+                    audioContext.close();
+                } else {
+                    components.push('audio-not-supported');
+                }
             } catch (e) { components.push('audio-error'); }
             
             // 字体检测
@@ -5021,8 +5350,16 @@
                 // 向服务器报告吊销证书
                 if (securityTokenId) {
                     try {
-                        navigator.sendBeacon('/api/admin/security/token/revoke', 
-                            new Blob([JSON.stringify({ token_id: securityTokenId, reason: 'watermark_tampered' })], { type: 'application/json' }));
+                        const data = JSON.stringify({ token_id: securityTokenId, reason: 'watermark_tampered' });
+                        fetch('/api/admin/security/token/revoke', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRF-TOKEN': '<?= $csrf_token ?>'
+                            },
+                            body: data,
+                            keepalive: true
+                        }).catch(() => {});
                     } catch (e) {}
                 }
                 

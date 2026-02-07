@@ -23,18 +23,40 @@ class SecurityToken
     
     public function __construct()
     {
-        $this->storageDir = __DIR__ . '/../../storage/tokens';
-        if (!is_dir($this->storageDir)) {
-            @mkdir($this->storageDir, 0755, true);
+        // Default storage directory
+        $defaultDir = __DIR__ . '/../../storage/tokens';
+        
+        // Try to create/use default directory
+        if (!is_dir($defaultDir)) {
+            @mkdir($defaultDir, 0755, true);
+        }
+        
+        // Check if writable, if not, fallback to temp dir
+        if (is_dir($defaultDir) && is_writable($defaultDir)) {
+            $this->storageDir = $defaultDir;
+        } else {
+            // Fallback to system temp directory
+            $tempDir = sys_get_temp_dir() . '/picapi_tokens';
+            if (!is_dir($tempDir)) {
+                @mkdir($tempDir, 0755, true);
+            }
+            $this->storageDir = $tempDir;
+            Logger::warning("Token storage directory not writable ($defaultDir), using fallback: $tempDir");
         }
         
         // 主密钥
-        $keyFile = __DIR__ . '/../../storage/.secret_key';
+        $keyFile = dirname($this->storageDir) . '/.secret_key';
+        
+        // If using fallback, store key in temp dir too to avoid permission issues
+        if ($this->storageDir !== $defaultDir) {
+            $keyFile = $this->storageDir . '/.secret_key';
+        }
+
         if (file_exists($keyFile)) {
             $this->masterKey = file_get_contents($keyFile);
         } else {
             $this->masterKey = bin2hex(random_bytes(64));
-            file_put_contents($keyFile, $this->masterKey);
+            @file_put_contents($keyFile, $this->masterKey);
             @chmod($keyFile, 0600);
         }
         
@@ -336,7 +358,37 @@ class SecurityToken
     {
         $safeId = preg_replace('/[^a-f0-9]/i', '', $tokenId);
         $file = $this->storageDir . '/' . $safeId . '.json';
-        file_put_contents($file, json_encode($data), LOCK_EX);
+        
+        // Ensure directory exists
+        if (!is_dir($this->storageDir)) {
+            if (!@mkdir($this->storageDir, 0755, true)) {
+                $e = error_get_last();
+                Logger::error("Failed to create token directory: " . ($e['message'] ?? 'unknown'));
+            }
+        }
+        
+        $json = json_encode($data);
+        
+        // Try writing with lock
+        $result = @file_put_contents($file, $json, LOCK_EX);
+        
+        // If failed, try without lock (some filesystems don't support locking)
+        if ($result === false) {
+            $result = @file_put_contents($file, $json);
+        }
+        
+        if ($result === false) {
+            $e = error_get_last();
+            $reason = $e['message'] ?? 'unknown';
+            
+            // Check if directory is writable
+            if (is_dir($this->storageDir) && !is_writable($this->storageDir)) {
+                $reason .= " (Directory not writable: " . $this->storageDir . ")";
+            }
+            
+            Logger::error("Failed to write token file: $file. Reason: $reason");
+            throw new \RuntimeException("Failed to store token: $reason");
+        }
         @chmod($file, 0600);
     }
     

@@ -39,20 +39,41 @@ class AdminController extends Controller
         
         $stats = ['count' => 0, 'size' => 0];
         $images = [];
+        $userId = null;
+        
+        if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
+            $userId = $_SESSION['user_id'];
+        }
         
         try {
             $userModel = new User();
-            $stats = $userModel->getStorageStats();
+            $stats = $userModel->getStorageStats($userId);
             if (!is_array($stats)) {
                 $stats = ['count' => 0, 'size' => 0];
             }
         } catch (\Throwable $e) {
             Logger::error('Dashboard stats error: ' . $e->getMessage());
         }
+
+        $firstLoginResetRequired = false;
+        if ($userId) {
+            try {
+                $currentUser = $userModel->findById($userId);
+                if ($currentUser && isset($currentUser['first_login_reset_required']) && $currentUser['first_login_reset_required']) {
+                    $firstLoginResetRequired = true;
+                }
+            } catch (\Throwable $e) {
+                Logger::error('Fetch user error: ' . $e->getMessage());
+            }
+        }
         
         try {
             $imageModel = new Image();
-            $images = $imageModel->getAll(100);
+            if ($userId) {
+                $images = $imageModel->getList(100, 0, 'all', '', $_SESSION['username']);
+            } else {
+                $images = $imageModel->getAll(100);
+            }
             if (!is_array($images)) {
                 $images = [];
             }
@@ -65,7 +86,8 @@ class AdminController extends Controller
             'images' => $images,
             'csrf_token' => $this->generateCsrfToken(),
             'current_user_id' => $_SESSION['user_id'] ?? 0,
-            'current_username' => $_SESSION['username'] ?? ''
+            'current_username' => $_SESSION['username'] ?? '',
+            'first_login_reset_required' => $firstLoginResetRequired
         ]);
     }
 
@@ -104,10 +126,10 @@ class AdminController extends Controller
         $userModel = new User();
         $user = $userModel->findByUsername($username);
 
-        if ($user && password_verify($password, $user['password']) && isset($user['role']) && $user['role'] === 'admin') {
-            // 检查是否为账号（管理员必须是账号）
+        if ($user && password_verify($password, $user['password'])) {
+            // 检查是否为账号
             if (!isset($user['is_account']) || $user['is_account'] != 1) {
-                Logger::info("Non-account admin attempted login: $username from " . $firewall->getClientIP());
+                Logger::info("Non-account user attempted login: $username from " . $firewall->getClientIP());
                 $this->view('admin/login', ['error' => '此分类不支持登录', 'csrf_token' => $this->generateCsrfToken()]);
                 return;
             }
@@ -116,6 +138,13 @@ class AdminController extends Controller
             $firewall->clearLoginFailures($username);
             $_SESSION['user_id'] = $user['id'];
             $_SESSION['username'] = $user['username'];
+            $_SESSION['role'] = $user['role'];
+            
+            // Check for forced password reset
+            if (!empty($user['first_login_reset_required'])) {
+                $_SESSION['force_reset'] = true;
+            }
+
             $this->redirect('/imgadmin');
         } else {
             // 登录失败，记录
@@ -150,7 +179,16 @@ class AdminController extends Controller
                 return;
             }
             $userModel = new User();
-            $userModel->updatePassword($_SESSION['user_id'], $newPassword);
+            if ($userModel->updatePassword($_SESSION['user_id'], $newPassword)) {
+                // Clear reset flag and temp password
+                if (method_exists($userModel, 'setResetRequired')) {
+                    $userModel->setResetRequired($_SESSION['user_id'], false);
+                }
+                if (method_exists($userModel, 'clearTempPassword')) {
+                    $userModel->clearTempPassword($_SESSION['user_id']);
+                }
+                unset($_SESSION['force_reset']);
+            }
         }
         
         $this->redirect('/imgadmin?message=密码已更新');
@@ -166,6 +204,13 @@ class AdminController extends Controller
         $imageModel = new Image();
         $image = $imageModel->findByHash($hash);
         if ($image) {
+            // Check ownership
+            if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
+                if ($image['user_id'] != $_SESSION['user_id']) {
+                    die('无权操作');
+                }
+            }
+
             $userModel = new User();
             $owner = $userModel->findById($image['user_id']);
             $username = $owner['username'];

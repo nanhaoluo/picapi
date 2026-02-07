@@ -73,7 +73,9 @@ class Database
             $missingTables = array_diff($requiredTables, $tables);
             
             if (empty($missingTables)) {
-                return; // 所有表都存在，无需创建
+                // Check for missing columns in users table even if table exists
+                $this->ensureColumns();
+                return; // All tables exist
             }
             
             // 只有在表不存在时才尝试创建
@@ -83,6 +85,9 @@ class Database
                     username VARCHAR(64) NOT NULL UNIQUE,
                     password VARCHAR(255) NOT NULL,
                     role ENUM('admin','user') DEFAULT 'user',
+                    is_account TINYINT(1) DEFAULT 1 COMMENT '是否为账号(1=账号,0=仅分类)',
+                    first_login_reset_required TINYINT(1) DEFAULT 0 COMMENT '是否需要首次登录重置密码',
+                    temp_password VARCHAR(255) DEFAULT NULL COMMENT '临时密码显示',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
                 $this->pdo->exec($sqlUsers);
@@ -116,6 +121,29 @@ class Database
             // 如果是权限错误，只记录日志但不阻止程序运行
             // 因为表可能已经存在，只是用户没有 SHOW TABLES 或 CREATE 权限
             Logger::error('表结构检查失败: ' . $e->getMessage());
+        }
+    }
+
+    private function ensureColumns()
+    {
+        try {
+            $columns = [];
+            $stmt = $this->pdo->query("SHOW COLUMNS FROM users");
+            while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                $columns[] = $row['Field'];
+            }
+
+            if (!in_array('is_account', $columns)) {
+                $this->pdo->exec("ALTER TABLE users ADD COLUMN is_account TINYINT(1) DEFAULT 1 COMMENT '是否为账号(1=账号,0=仅分类)'");
+            }
+            if (!in_array('first_login_reset_required', $columns)) {
+                $this->pdo->exec("ALTER TABLE users ADD COLUMN first_login_reset_required TINYINT(1) DEFAULT 0 COMMENT '是否需要首次登录重置密码'");
+            }
+            if (!in_array('temp_password', $columns)) {
+                $this->pdo->exec("ALTER TABLE users ADD COLUMN temp_password VARCHAR(255) DEFAULT NULL COMMENT '临时密码显示'");
+            }
+        } catch (PDOException $e) {
+            Logger::error('列结构检查失败: ' . $e->getMessage());
         }
     }
 }

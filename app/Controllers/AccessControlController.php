@@ -23,6 +23,12 @@ class AccessControlController extends Controller
                 $this->json(['error' => '会话已过期'], 401);
                 return;
             }
+
+            // 权限验证：仅管理员可访问
+            if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+                $this->json(['error' => '无权访问'], 403);
+                return;
+            }
             
             // 获取令牌ID
             $tokenId = $_POST['token_id'] ?? '';
@@ -66,6 +72,54 @@ class AccessControlController extends Controller
         }
     }
     
+    /**
+     * 删除管理员账号
+     */
+    public function deleteAdmin()
+    {
+        // 验证会话
+        if (!SecurityMiddleware::validateSession()) {
+            $this->json(['error' => '会话已过期'], 401);
+            return;
+        }
+
+        // 权限验证：仅管理员可访问
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权访问'], 403);
+            return;
+        }
+
+        $data = json_decode(file_get_contents('php://input'), true);
+        if (!$data || !isset($data['id'])) {
+            $this->json(['error' => '无效的数据'], 400);
+            return;
+        }
+
+        if ($data['id'] == $_SESSION['user_id']) {
+            $this->json(['error' => '不能删除自己'], 403);
+            return;
+        }
+
+        $userModel = new \App\Models\User();
+        $user = $userModel->findById($data['id']);
+        
+        if (!$user) {
+            $this->json(['error' => '用户不存在'], 404);
+            return;
+        }
+
+        if ($user['role'] !== 'admin') {
+            $this->json(['error' => '该用户不是管理员'], 400);
+            return;
+        }
+
+        if ($userModel->delete($data['id'])) {
+            $this->json(['success' => true, 'message' => '管理员已删除']);
+        } else {
+            $this->json(['error' => '删除失败'], 500);
+        }
+    }
+
     /**
      * 生成访问控制页面HTML内容
      */

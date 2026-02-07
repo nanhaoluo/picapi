@@ -272,10 +272,16 @@ class Security
         $password = '';
         $max = strlen($chars) - 1;
         
+        // Ensure at least one number if required
+        if (self::PASSWORD_REQUIRE_NUMBER) {
+             $password .= random_int(0, 9);
+             $length--;
+        }
+
         for ($i = 0; $i < $length; $i++) {
             $password .= $chars[random_int(0, $max)];
         }
         
-        return $password;
+        return str_shuffle($password);
     }
 }
