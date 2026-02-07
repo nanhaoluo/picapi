@@ -1,0 +1,44 @@
+<?php
+
+namespace App\Controllers;
+
+use App\Core\Controller;
+use App\Models\User;
+use App\Models\Image;
+
+class HomeController extends Controller
+{
+    /**
+     * 首页
+     */
+    public function index()
+    {
+        $userModel = new User();
+        $users = array_values(array_filter($userModel->getAll(1000, 0), function($u){ return ($u['role'] ?? 'user') !== 'admin'; }));
+        if (isset($_GET['api']) && $_GET['api'] === 'true') {
+            $list = array_map(function ($u) {
+                return [
+                    'username' => $u['username'],
+                    'endpoint' => '/' . $u['username'],
+                    'random_pc' => '/' . $u['username'] . '/pc',
+                    'random_mobile' => '/' . $u['username'] . '/mobile'
+                ];
+            }, $users);
+            $this->json(['categories' => $list]);
+            return;
+        }
+        if (isset($_GET['api']) && $_GET['api'] !== '') {
+            $username = preg_replace('/[^a-zA-Z0-9_\-]/', '', $_GET['api']);
+            if (!$username) { $this->json(['error' => '无效分类'], 400); return; }
+            $u = $userModel->findByUsername($username);
+            if (!$u || ($u['role'] ?? 'user') === 'admin') { $this->json(['error' => '分类不存在'], 404); return; }
+            $imgModel = new Image();
+            $image = $imgModel->getRandom($username, 'pc');
+            if (!$image) { $image = $imgModel->getRandom($username, 'mobile'); }
+            if (!$image) { $this->json(['error' => '无图片'], 404); return; }
+            $this->json(['image' => '/uploads/' . $username . '/' . $image['type'] . '/' . $image['hash'] . '.webp']);
+            return;
+        }
+        $this->view('home', ['users' => $users, 'title' => '元素数据团队图片api服务']);
+    }
+}

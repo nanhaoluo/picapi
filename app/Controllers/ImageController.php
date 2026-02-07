@@ -1,0 +1,597 @@
+<?php
+
+namespace App\Controllers;
+
+use App\Core\Controller;
+use App\Models\Image;
+use App\Models\User;
+use App\Core\Logger;
+
+class ImageController extends Controller
+{
+    private $auth;
+    private $imageModel;
+
+    public function __construct()
+    {
+        $this->auth = new AuthController();
+        $this->imageModel = new Image();
+    }
+
+    /**
+     * 上传图片
+     */
+    public function upload()
+    {
+        $user = $this->auth->authenticate();
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            $this->json(['status' => 'error', 'message' => '方法不允许'], 405);
+        }
+
+        if (!isset($_FILES['image']) || !isset($_POST['type'])) {
+            $this->json(['status' => 'error', 'message' => '缺少图片或类型参数'], 400);
+        }
+
+        $file = $_FILES['image'];
+        $type = preg_replace('/[^a-zA-Z0-9_-]/', '', $_POST['type']);
+        $username = $user['username'];
+        $browserCompressed = isset($_POST['browser_compressed']) && $_POST['browser_compressed'] === 'true';
+
+        // 验证 MIME 类型
+        $allowedMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $mime = $finfo->file($file['tmp_name']);
+
+        if (!in_array($mime, $allowedMimes)) {
+            $this->json(['status' => 'error', 'message' => '无效的文件类型'], 400);
+        }
+
+        // 生成哈希
+        $hash = hash_file('sha256', $file['tmp_name']);
+        $fileSize = filesize($file['tmp_name']);
+        
+        // 验证文件名格式（如果是浏览器压缩的）
+        if ($browserCompressed) {
+            $expectedFilename = $hash . '.webp';
+            if ($file['name'] !== $expectedFilename) {
+                Logger::warning("浏览器压缩文件名不匹配: 期望 $expectedFilename, 实际 {$file['name']}");
+                $this->json(['status' => 'error', 'message' => '文件名必须为哈希值.webp格式'], 400);
+            }
+            
+            // 验证文件大小
+            $maxSize = 250 * 1024; // 250KB 最大容许
+            $targetSize = 200 * 1024; // 200KB 压缩目标
+            $minSize = 1024; // 1KB
+            $optimalSize = 100 * 1024; // 100KB
+            
+            if ($fileSize > $maxSize) {
+                $this->json(['status' => 'error', 'message' => "文件过大，最大允许250KB，当前" . round($fileSize/1024, 2) . "KB"], 400);
+            }
+            
+            if ($fileSize < $minSize) {
+                $this->json(['status' => 'error', 'message' => '文件过小，可能损坏'], 400);
+            }
+            
+            $quality = 'good';
+            if ($fileSize <= $optimalSize) {
+                $quality = 'excellent';
+            } elseif ($fileSize > 200 * 1024) {
+                $quality = 'acceptable';
+            }
+            
+            Logger::info("浏览器压缩上传: hash=$hash, size=" . round($fileSize/1024, 2) . "KB, quality=$quality");
+        }
+        
+        // 检查哈希去重
+        $existing = $this->imageModel->findByHash($hash);
+        if ($existing) {
+             $this->json(['status' => 'success', 'data' => ['url' => "/uploads/$username/$type/$hash.webp", 'hash' => $hash, 'message' => '图片已存在（去重）']]);
+        }
+
+        // 路径处理
+        $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
+        if (!is_dir($uploadDir)) {
+            if (!mkdir($uploadDir, 0755, true)) {
+                Logger::error("Failed to create upload directory: $uploadDir");
+            }
+        }
+
+        $webpPath = $uploadDir . '/' . $hash . '.webp';
+        
+        // 如果是浏览器压缩的webp，直接保存
+        if ($browserCompressed && $mime === 'image/webp') {
+            if (!move_uploaded_file($file['tmp_name'], $webpPath)) {
+                Logger::error("Failed to move uploaded file: {$file['tmp_name']} to $webpPath");
+                $this->json(['status' => 'error', 'message' => '保存文件失败'], 500);
+            }
+        } else {
+            // 否则需要转换
+            $ext = pathinfo($file['name'], PATHINFO_EXTENSION);
+            if (!$ext) {
+                $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
+                $ext = $extMap[$mime] ?? 'bin';
+            }
+            
+            $originalPath = $uploadDir . '/' . $hash . '.' . $ext;
+
+            if (!move_uploaded_file($file['tmp_name'], $originalPath)) {
+                Logger::error("Failed to move uploaded file: {$file['tmp_name']} to $originalPath");
+                $this->json(['status' => 'error', 'message' => '保存文件失败'], 500);
+            }
+
+            if (!$this->convertToWebP($originalPath, $webpPath, $mime)) {
+                Logger::error('WebP conversion failed for ' . $originalPath);
+                if (file_exists($originalPath)) { @unlink($originalPath); }
+                $this->json(['status' => 'error', 'message' => '图片转换失败'], 500);
+            }
+            if (file_exists($originalPath)) { @unlink($originalPath); }
+        }
+
+        $finalSize = file_exists($webpPath) ? filesize($webpPath) : 0;
+        
+        // 如果文件超过200KB，加入压缩队列（目标压缩到200KB）
+        if ($finalSize > 200 * 1024) {
+            Logger::warning("上传文件超过200KB: $webpPath, size=" . round($finalSize/1024, 2) . "KB, 加入压缩队列");
+            $this->enqueueCompression($webpPath, $hash, $username, $type);
+        }
+        
+        $this->imageModel->create($user['id'], $type, $hash, $file['name'], $mime, $finalSize);
+
+        $this->json(['status' => 'success', 'data' => [
+            'hash' => $hash,
+            'url' => "/uploads/$username/$type/$hash.webp",
+            'size' => $finalSize,
+            'quality' => isset($quality) ? $quality : 'converted'
+        ]]);
+    }
+
+    /**
+     * 将文件加入压缩队列
+     */
+    private function enqueueCompression($filePath, $hash, $username, $type)
+    {
+        $queue = new \App\Core\Queue('compression');
+        $queue->push([
+            'action' => 'compress',
+            'file' => $filePath,
+            'hash' => $hash,
+            'username' => $username,
+            'type' => $type,
+            'target_size' => 200 * 1024
+        ]);
+    }
+
+    /**
+     * 转换为 WebP
+     */
+    private function convertToWebP($source, $destination, $mime)
+    {
+        @ini_set('memory_limit', '512M');
+        $execAvailable = function_exists('exec') && !in_array('exec', array_map('trim', explode(',', ini_get('disable_functions'))));
+        
+        Logger::info("Start convertToWebP: $source ($mime) -> $destination");
+
+        // 1. Try GD
+        $image = null;
+        if (extension_loaded('gd')) {
+            switch ($mime) {
+                case 'image/jpeg':
+                    if (function_exists('imagecreatefromjpeg')) $image = @imagecreatefromjpeg($source);
+                    break;
+                case 'image/png':
+                    if (function_exists('imagecreatefrompng')) {
+                        $image = @imagecreatefrompng($source);
+                        if ($image) {
+                            if (function_exists('imagepalettetotruecolor')) imagepalettetotruecolor($image);
+                            if (function_exists('imagealphablending')) imagealphablending($image, true);
+                            if (function_exists('imagesavealpha')) imagesavealpha($image, true);
+                        }
+                    }
+                    break;
+                case 'image/gif':
+                    if (function_exists('imagecreatefromgif')) $image = @imagecreatefromgif($source);
+                    break;
+                case 'image/webp':
+                    @copy($source, $destination);
+                    return true;
+            }
+        } else {
+            Logger::info("GD extension not loaded");
+        }
+
+        if ($image) {
+            if (function_exists('imagewebp')) {
+                $ok = @imagewebp($image, $destination, 92);
+                imagedestroy($image);
+                if ($ok) {
+                    Logger::info("GD convert success");
+                    return true;
+                }
+                Logger::error("GD imagewebp failed");
+            } else {
+                imagedestroy($image);
+                Logger::error("GD imagewebp function missing");
+            }
+        } else {
+             if (extension_loaded('gd') && $mime !== 'image/webp') {
+                 Logger::error("GD create image failed for mime: $mime");
+             }
+        }
+
+        // 2. Try Imagick
+        if (extension_loaded('imagick') && class_exists('\\Imagick')) {
+            try {
+                $im = new \Imagick($source);
+                $im->setImageFormat('webp');
+                $im->setImageCompressionQuality(92);
+                $okI = $im->writeImage($destination);
+                $im->clear();
+                $im->destroy();
+                if ($okI && file_exists($destination)) {
+                    Logger::info("Imagick convert success");
+                    return true;
+                }
+            } catch (\Throwable $e) {
+                Logger::error('Imagick 转换失败: ' . $e->getMessage());
+            }
+        }
+        
+        // 3. Try Exec (cwebp)
+        if ($execAvailable) {
+            $bin = 'cwebp';
+            if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
+                $local = __DIR__ . '/../../bin/cwebp.exe';
+                if (file_exists($local)) $bin = '"' . $local . '"';
+            } else {
+                $local = __DIR__ . '/../../bin/cwebp';
+                if (file_exists($local)) {
+                    if (!is_executable($local)) { 
+                        @chmod($local, 0755); 
+                        clearstatcache(true, $local);
+                    }
+                    if (is_executable($local)) {
+                        $bin = '"' . $local . '"';
+                    } else {
+                        Logger::error("Local cwebp exists but not executable: $local");
+                    }
+                }
+            }
+
+            $cmd = ($mime === 'image/jpeg')
+                ? ($bin . ' -q 100 -m 6 -mt -sharp_yuv ' . escapeshellarg($source) . ' -o ' . escapeshellarg($destination))
+                : ($bin . ' -q 100 -m 6 -mt -near_lossless 80 -alpha_q 90 ' . escapeshellarg($source) . ' -o ' . escapeshellarg($destination));
+            
+            Logger::info("Exec WebP Cmd: " . $cmd);
+            
+            if (function_exists('exec')) { 
+                $out = []; $code = 0;
+                \exec($cmd . ' 2>&1', $out, $code); 
+            } else { 
+                $out = []; $code = 127; 
+                Logger::error('exec() 不可用: ' . $cmd); 
+            }
+            
+            if ($code !== 0 || !file_exists($destination)) { 
+                Logger::error('cwebp 转换失败: ' . $source . ' -> ' . $destination . ' mime=' . $mime . ' code=' . $code . ' out=' . json_encode($out)); 
+            } else {
+                Logger::info("cwebp convert success");
+            }
+            return $code === 0 && file_exists($destination);
+        }
+        
+        Logger::error("convertToWebP: All strategies failed for $source ($mime)");
+        return false;
+    }
+
+    /**
+     * 获取随机图片
+     */
+    public function random($username, $type)
+    {
+        $username = trim($username);
+        if (strtolower($username) === 'temp') { http_response_code(404); echo 'Not Found'; return; }
+        $userModel = new User();
+        $u = $userModel->findByUsername($username);
+        if (!$u || $u['role'] === 'admin') {
+            Logger::info("分类不存在: $username");
+            http_response_code(404);
+            echo '分类不存在';
+            return;
+        }
+        // API 响应缓存 (5分钟)
+        header('Cache-Control: public, max-age=300');
+        header('Expires: ' . gmdate('D, d M Y H:i:s', time() + 300) . ' GMT');
+
+        $tries = 0;
+        $image = null;
+        $allowListPath = __DIR__ . '/../../public/temp/allow_low_res.json';
+        $allow = [];
+        if (file_exists($allowListPath)) { $j = @file_get_contents($allowListPath); $arr = $j ? json_decode($j, true) : []; if (is_array($arr)) $allow = array_map('strtolower', $arr); }
+        while ($tries < 10) {
+            $candidate = $this->imageModel->getRandom($username, $type);
+            if (!$candidate) { break; }
+            $dirFs = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
+            $src = file_exists($dirFs . '/' . $candidate['hash'] . '.webp')
+                ? ($dirFs . '/' . $candidate['hash'] . '.webp')
+                : (file_exists($dirFs . '/' . $candidate['hash'] . '.jpg') ? ($dirFs . '/' . $candidate['hash'] . '.jpg') : (file_exists($dirFs . '/' . $candidate['hash'] . '.png') ? ($dirFs . '/' . $candidate['hash'] . '.png') : (file_exists($dirFs . '/' . $candidate['hash'] . '.gif') ? ($dirFs . '/' . $candidate['hash'] . '.gif') : null)));
+            $info = $src ? @getimagesize($src) : null;
+            $minSide = ($info && $info[0] > 0 && $info[1] > 0) ? min($info[0], $info[1]) : null;
+            if ($minSide === null || $minSide >= 480 || in_array(strtolower($candidate['hash']), $allow, true)) { $image = $candidate; break; }
+            $tries++;
+        }
+        
+        if (!$image) {
+             // 错误不缓存，或短时间缓存
+             header('Cache-Control: no-cache');
+             Logger::info("随机图片未找到: 用户 $username, 类型 $type");
+             http_response_code(404);
+             echo "图片未找到";
+             return;
+        }
+
+        // 301 Redirect 处理
+        if ($image['mime_type'] === 'application/x-url-redirect') {
+            $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
+            $urlFile = $uploadDir . '/' . $image['hash'] . '.url';
+            if (file_exists($urlFile)) {
+                $url = trim(file_get_contents($urlFile));
+                header("Location: $url", true, 301);
+                exit;
+            }
+        }
+
+        $ext = ($image['mime_type'] === 'image/jpeg') ? 'jpg' : 'png';
+        $publicBase = "/$username/$type/" . $image['hash'] . ".$ext";
+        if (isset($_GET['api']) && $_GET['api'] === 'true') {
+            $this->json(['image' => $publicBase . '@webp']);
+            return;
+        }
+        $dir = "/uploads/$username/$type";
+        $webp = $dir . "/" . $image['hash'] . ".webp";
+        $fsDir = __DIR__ . '/../../public' . $dir;
+        if (file_exists($fsDir . "/" . $image['hash'] . ".webp")) {
+            $this->redirect($webp);
+        } else {
+            $orig = $dir . "/" . $image['hash'] . ".$ext";
+            if (file_exists($fsDir . "/" . $image['hash'] . ".$ext")) {
+                $this->redirect($orig);
+            } else {
+                Logger::error("图片文件缺失: hash={$image['hash']} path=$orig");
+                http_response_code(404);
+                echo '图片文件缺失';
+            }
+        }
+    }
+
+    public function adaptive($username)
+    {
+        $username = trim($username);
+        if (strtolower($username) === 'temp') { http_response_code(404); echo 'Not Found'; return; }
+        if (session_status() == PHP_SESSION_NONE) {
+            session_start();
+        }
+        $userModel = new User();
+        $u = $userModel->findByUsername($username);
+        if (!$u || $u['role'] === 'admin') {
+            Logger::info("分类不存在: $username");
+            http_response_code(404);
+            echo '分类不存在';
+            return;
+        }
+        $now = microtime(true);
+        $last = $_SESSION['last_random_ts'] ?? 0;
+        if ($now - $last < 1) {
+            Logger::info("Rate limit (adaptive) exceeded for user: $username IP: " . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+            http_response_code(429);
+            echo 'Too Many Requests';
+            return;
+        }
+        $_SESSION['last_random_ts'] = $now;
+
+        $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
+        $isMobile = preg_match('/Mobile|Android|iPhone|iPad|Windows Phone/i', $ua);
+        $type = $isMobile ? 'mobile' : 'pc';
+
+        $image = null;
+        $tries = 0;
+        $allowListPath = __DIR__ . '/../../public/temp/allow_low_res.json';
+        $allow = [];
+        if (file_exists($allowListPath)) { $j = @file_get_contents($allowListPath); $arr = $j ? json_decode($j, true) : []; if (is_array($arr)) $allow = array_map('strtolower', $arr); }
+        while ($tries < 10) {
+            $candidate = $this->imageModel->getRandom($username, $type);
+            if (!$candidate) break;
+            $dirFs = __DIR__ . '/../../public/uploads/' . $username . '/' . $candidate['type'];
+            $src = file_exists($dirFs . '/' . $candidate['hash'] . '.webp')
+                ? ($dirFs . '/' . $candidate['hash'] . '.webp')
+                : (file_exists($dirFs . '/' . $candidate['hash'] . '.jpg') ? ($dirFs . '/' . $candidate['hash'] . '.jpg') : (file_exists($dirFs . '/' . $candidate['hash'] . '.png') ? ($dirFs . '/' . $candidate['hash'] . '.png') : (file_exists($dirFs . '/' . $candidate['hash'] . '.gif') ? ($dirFs . '/' . $candidate['hash'] . '.gif') : null)));
+            $info = $src ? @getimagesize($src) : null;
+            $minSide = ($info && $info[0] > 0 && $info[1] > 0) ? min($info[0], $info[1]) : null;
+            if ($minSide === null || $minSide >= 480 || in_array(strtolower($candidate['hash']), $allow, true)) { $image = $candidate; break; }
+            $tries++;
+        }
+        if (!$image) {
+            $tries = 0;
+            while ($tries < 10) {
+                $candidate = $this->imageModel->getRandom($username, $isMobile ? 'pc' : 'mobile');
+                if (!$candidate) break;
+                $dirFs = __DIR__ . '/../../public/uploads/' . $username . '/' . $candidate['type'];
+                $src = file_exists($dirFs . '/' . $candidate['hash'] . '.webp')
+                    ? ($dirFs . '/' . $candidate['hash'] . '.webp')
+                    : (file_exists($dirFs . '/' . $candidate['hash'] . '.jpg') ? ($dirFs . '/' . $candidate['hash'] . '.jpg') : (file_exists($dirFs . '/' . $candidate['hash'] . '.png') ? ($dirFs . '/' . $candidate['hash'] . '.png') : (file_exists($dirFs . '/' . $candidate['hash'] . '.gif') ? ($dirFs . '/' . $candidate['hash'] . '.gif') : null)));
+                $info = $src ? @getimagesize($src) : null;
+                $minSide = ($info && $info[0] > 0 && $info[1] > 0) ? min($info[0], $info[1]) : null;
+                if ($minSide === null || $minSide >= 480 || in_array(strtolower($candidate['hash']), $allow, true)) { $image = $candidate; break; }
+                $tries++;
+            }
+        }
+        if (!$image) {
+            Logger::info("随机图片未找到 (adaptive): 用户 $username");
+            http_response_code(404);
+            echo '图片未找到';
+            return;
+        }
+
+        if ($image['mime_type'] === 'application/x-url-redirect') {
+            $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $image['type'];
+            $urlFile = $uploadDir . '/' . $image['hash'] . '.url';
+            if (file_exists($urlFile)) {
+                $url = trim(file_get_contents($urlFile));
+                if (isset($_GET['api']) && $_GET['api'] === 'true') {
+                    $ext = 'png';
+                    $publicBase = "/$username/" . $image['type'] . "/" . $image['hash'] . ".$ext";
+                    $this->json(['image' => $publicBase . '@webp']);
+                } else {
+                    header("Location: $url", true, 301);
+                }
+                exit;
+            }
+        }
+
+        $ext = ($image['mime_type'] === 'image/jpeg') ? 'jpg' : 'png';
+        $publicBase = "/$username/" . $image['type'] . "/" . $image['hash'] . ".$ext";
+        if (isset($_GET['api']) && $_GET['api'] === 'true') {
+            $this->json(['image' => $publicBase . '@webp']);
+            return;
+        }
+        $dir = "/uploads/$username/" . $image['type'];
+        $webp = $dir . "/" . $image['hash'] . ".webp";
+        $fsDir = __DIR__ . '/../../public' . $dir;
+        if (file_exists($fsDir . "/" . $image['hash'] . ".webp")) {
+            $this->redirect($webp);
+        } else {
+            $orig = $dir . "/" . $image['hash'] . ".$ext";
+            if (file_exists($fsDir . "/" . $image['hash'] . ".$ext")) {
+                $this->redirect($orig);
+            } else {
+                http_response_code(404);
+                echo '图片文件缺失';
+            }
+        }
+    }
+
+    public function previewRandom($username, $type)
+    {
+        $userModel = new User();
+        $u = $userModel->findByUsername($username);
+        if (!$u || $u['role'] === 'admin') { http_response_code(404); echo '分类不存在'; return; }
+        $type = in_array($type, ['pc','mobile']) ? $type : 'pc';
+        $image = $this->imageModel->getRandom($username, $type);
+        if (!$image) { $image = $this->imageModel->getRandom($username, $type === 'pc' ? 'mobile' : 'pc'); }
+        if (!$image) { http_response_code(404); echo '图片未找到'; return; }
+        if ($image['mime_type'] === 'application/x-url-redirect') {
+            $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
+            $urlFile = $uploadDir . '/' . $image['hash'] . '.url';
+            if (file_exists($urlFile)) { $url = trim(file_get_contents($urlFile)); header("Location: $url", true, 301); exit; }
+        }
+        $dir = "/uploads/$username/" . $image['type'];
+        $fsDir = __DIR__ . '/../../public' . $dir;
+        $hash = $image['hash'];
+        if (file_exists($fsDir . "/$hash.webp")) {
+            $this->redirect($dir . "/$hash.webp");
+        }
+        $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
+        $ext = $extMap[$image['mime_type']] ?? null;
+        if ($ext && file_exists($fsDir . "/$hash.$ext")) {
+            $this->redirect($dir . "/$hash.$ext");
+        }
+        $fallbacks = ['jpg', 'png', 'gif'];
+        foreach ($fallbacks as $ext) {
+            if (file_exists($fsDir . "/$hash.$ext")) {
+                $this->redirect($dir . "/$hash.$ext");
+            }
+        }
+        http_response_code(404);
+        echo '图片文件缺失';
+    }
+
+    public function serveByFilename($username, $type, $filename)
+    {
+        $userModel = new User();
+        $u = $userModel->findByUsername($username);
+        if (!$u || $u['role'] === 'admin') { http_response_code(404); echo '分类不存在'; return; }
+        $wantWebp = false;
+        if (substr($filename, -6) === '@webp') { $wantWebp = true; $filename = substr($filename, 0, -6); }
+        $m = [];
+        if (!preg_match('/^([A-Za-z0-9]+)\.(png|jpg)$/', $filename, $m)) { http_response_code(404); echo '格式不支持'; return; }
+        $hash = $m[1];
+        $ext = $m[2];
+        $dir = "/uploads/$username/$type";
+        $fsDir = __DIR__ . '/../../public' . $dir;
+        if ($wantWebp) {
+            $path = $dir . "/$hash.webp";
+            if (file_exists($fsDir . "/$hash.webp")) { $this->redirect($path); return; }
+            // 回退到原图
+            $orig = $dir . "/$hash.$ext";
+            if (file_exists($fsDir . "/$hash.$ext")) { $this->redirect($orig); return; }
+            http_response_code(404); echo '图片文件缺失'; return;
+        } else {
+            $orig = $dir . "/$hash.$ext";
+            if (file_exists($fsDir . "/$hash.$ext")) { $this->redirect($orig); return; }
+            http_response_code(404); echo '图片文件缺失'; return;
+        }
+    }
+
+    public function serveAlias($alias, $filename)
+    {
+        $type = null;
+        if ($alias === 'images_pc') $type = 'pc';
+        if ($alias === 'images_mobile') $type = 'mobile';
+        if (!$type) { http_response_code(404); echo '分类不存在'; return; }
+        $m = [];
+        if (!preg_match('/^([A-Za-z0-9]+)\.webp$/', $filename, $m)) { http_response_code(404); echo '格式不支持'; return; }
+        $hash = $m[1];
+        $image = $this->imageModel->findByHash($hash);
+        if (!$image || $image['type'] !== $type || ($image['deleted_at'] ?? null)) { http_response_code(404); echo '图片未找到'; return; }
+        $userModel = new User();
+        $user = $userModel->findById($image['user_id']);
+        if (!$user || ($user['role'] ?? 'user') === 'admin') { http_response_code(404); echo '分类不存在'; return; }
+        $dir = "/uploads/" . $user['username'] . "/" . $type;
+        $fsDir = __DIR__ . '/../../public' . $dir;
+        if (file_exists($fsDir . "/$hash.webp")) { $this->redirect($dir . "/$hash.webp"); return; }
+        $extMap = ['image/jpeg' => 'jpg','image/png' => 'png','image/gif' => 'gif','image/webp' => 'webp'];
+        $ext = $extMap[$image['mime_type']] ?? 'bin';
+        if (file_exists($fsDir . "/$hash.$ext")) { $this->redirect($dir . "/$hash.$ext"); return; }
+        http_response_code(404); echo '图片文件缺失';
+    }
+
+    /**
+     * 删除图片（管理员）
+     */
+    public function delete($hash)
+    {
+        $user = $this->auth->authenticate();
+        
+        if ($user['role'] !== 'admin') {
+            $this->json(['status' => 'error', 'message' => '禁止访问'], 403);
+        }
+
+        $image = $this->imageModel->findByHash($hash);
+        if (!$image) {
+            $this->json(['status' => 'error', 'message' => '未找到'], 404);
+        }
+
+        $userModel = new User();
+        $owner = $userModel->findById($image['user_id']);
+        $username = $owner['username'];
+        $type = $image['type'];
+        
+        $ext = pathinfo($image['original_name'], PATHINFO_EXTENSION);
+        if (!$ext) {
+             // 如果扩展名丢失，尝试根据 MIME 类型猜测
+             $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
+             $ext = $extMap[$image['mime_type']] ?? 'bin';
+        }
+
+        $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
+        $originalPath = $uploadDir . '/' . $hash . '.' . $ext;
+        $webpPath = $uploadDir . '/' . $hash . '.webp';
+
+        if (file_exists($originalPath)) unlink($originalPath);
+        if (file_exists($webpPath)) unlink($webpPath);
+
+        $this->imageModel->delete($hash);
+
+        $this->json(['status' => 'success', 'message' => '已删除']);
+    }
+}

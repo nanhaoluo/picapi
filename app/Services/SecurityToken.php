@@ -1,0 +1,432 @@
+<?php
+
+namespace App\Services;
+
+use App\Core\Logger;
+
+/**
+ * 高安全性令牌服务
+ * 多层加密 + 多重验证 + 防重放攻击
+ */
+class SecurityToken
+{
+    private static ?SecurityToken $instance = null;
+    private string $storageDir;
+    private string $masterKey;
+    private string $hmacKey;
+    private string $encryptionKey;
+    
+    const DEFAULT_VALIDITY = 1800; // 默认30分钟
+    const MIN_VALIDITY = 60;       // 最小1分钟
+    const MAX_VALIDITY = 1800;     // 最大30分钟
+    const ALGORITHM = 'aes-256-gcm';
+    
+    public function __construct()
+    {
+        $this->storageDir = __DIR__ . '/../../storage/tokens';
+        if (!is_dir($this->storageDir)) {
+            @mkdir($this->storageDir, 0755, true);
+        }
+        
+        // 主密钥
+        $keyFile = __DIR__ . '/../../storage/.secret_key';
+        if (file_exists($keyFile)) {
+            $this->masterKey = file_get_contents($keyFile);
+        } else {
+            $this->masterKey = bin2hex(random_bytes(64));
+            file_put_contents($keyFile, $this->masterKey);
+            @chmod($keyFile, 0600);
+        }
+        
+        // 派生子密钥
+        $this->encryptionKey = hash_pbkdf2('sha256', $this->masterKey, 'enc_salt_v3', 5000, 32, true);
+        $this->hmacKey = hash_pbkdf2('sha256', $this->masterKey, 'hmac_salt_v3', 5000, 32, true);
+    }
+    
+    public static function getInstance(): self
+    {
+        if (self::$instance === null) {
+            self::$instance = new self();
+        }
+        return self::$instance;
+    }
+    
+    /**
+     * 生成安全令牌
+     * @param array $clientInfo 客户端信息
+     * @param int $userId 用户ID
+     * @param string $username 用户名
+     * @param int $validitySeconds 有效期（秒），1-30分钟
+     */
+    public function generateToken(array $clientInfo, int $userId, string $username = '', int $validitySeconds = self::DEFAULT_VALIDITY): array
+    {
+        // 限制有效期范围
+        $validitySeconds = max(self::MIN_VALIDITY, min(self::MAX_VALIDITY, $validitySeconds));
+        
+        $tokenId = bin2hex(random_bytes(16));
+        $now = time();
+        $expiresAt = $now + $validitySeconds;
+        $nonce = bin2hex(random_bytes(16));
+        
+        // 客户端信息哈希
+        $uaHash = hash('sha256', $clientInfo['user_agent'] ?? '');
+        $ipHash = hash('sha256', $clientInfo['ip'] ?? '');
+        
+        // 生成时间戳字符串（年月日时）
+        $timeStr = date('YmdH', $now);
+        
+        // 硬件信息（从device_info中提取）
+        $deviceInfo = $clientInfo['device_info'] ?? [];
+        $hardwareInfo = implode('|', [
+            $deviceInfo['screen'] ?? '',
+            $deviceInfo['timezone'] ?? '',
+            $deviceInfo['language'] ?? '',
+        ]);
+        $hardwareHash = hash('sha256', $hardwareInfo);
+        
+        // HTTPS证书信息哈希（仅HTTPS环境）
+        $certInfo = $clientInfo['cert_info'] ?? [];
+        $certHash = '';
+        $isSecure = ($certInfo['isSecure'] ?? false) === true;
+        
+        // 只有在HTTPS环境下才使用证书信息
+        if ($isSecure && !empty($certInfo)) {
+            $certData = implode('|', [
+                $certInfo['protocol'] ?? '',
+                $certInfo['host'] ?? '',
+                $certInfo['port'] ?? '',
+                $certInfo['fingerprint'] ?? '',
+                $certInfo['nextHopProtocol'] ?? ''
+            ]);
+            $certHash = hash('sha256', $certData);
+        }
+        
+        // 增强绑定信息：用户名 + 年月日时 + UA哈希 + 指纹 + IP哈希 + 硬件哈希 + [证书哈希(仅HTTPS)]
+        $bindingComponents = [
+            $username,
+            $timeStr,
+            $uaHash,
+            $clientInfo['fingerprint'] ?? '',
+            $ipHash,
+            $hardwareHash
+        ];
+        
+        // 仅HTTPS环境下加入证书哈希
+        if ($certHash) {
+            $bindingComponents[] = $certHash;
+        }
+        
+        $bindingData = implode('|', $bindingComponents);
+        $bindingHash = hash('sha256', $bindingData);
+        
+        $tokenData = [
+            'v' => 3,
+            'id' => $tokenId,
+            'uid' => $userId,
+            'uname' => $username,
+            'iat' => $now,
+            'exp' => $expiresAt,
+            'nonce' => $nonce,
+            'ua' => $uaHash,
+            'ip' => $ipHash,
+            'hw' => $hardwareHash,
+            'cert' => $certHash, // 证书哈希
+            'bind' => $bindingHash, // 绑定哈希
+            'ts' => $timeStr,       // 时间戳
+        ];
+        
+        // 签名
+        $signature = $this->sign($tokenData);
+        $tokenData['sig'] = $signature;
+        
+        // 加密
+        $encrypted = $this->encrypt(json_encode($tokenData));
+        
+        // 服务端存储
+        $this->storeToken($tokenId, [
+            'id' => $tokenId,
+            'user_id' => $userId,
+            'username' => $username,
+            'expires_at' => $expiresAt,
+            'nonce' => $nonce,
+            'ua_hash' => $uaHash,
+            'binding_hash' => $bindingHash,
+            'cert_hash' => $certHash,
+            'time_str' => $timeStr,
+            'ip' => $clientInfo['ip'] ?? '',
+            'fingerprint' => $clientInfo['fingerprint'] ?? '',
+            'created_at' => $now,
+        ]);
+        
+        return [
+            'token' => $encrypted,
+            'token_id' => $tokenId,
+            'expires_at' => $expiresAt,
+            'expires_in' => $validitySeconds,
+            'issued_at' => $now,
+            'binding_info' => [
+                'username' => $username,
+                'time_str' => $timeStr,
+            ]
+        ];
+    }
+    
+    /**
+     * 验证令牌
+     */
+    public function verifyToken(string $token, array $clientInfo): array
+    {
+        try {
+            $decrypted = $this->decrypt($token);
+            if (!$decrypted) {
+                Logger::warning("Token decrypt failed");
+                return ['valid' => false, 'reason' => 'decrypt_failed'];
+            }
+            
+            $tokenData = json_decode($decrypted, true);
+            if (!$tokenData || !isset($tokenData['id'], $tokenData['exp'], $tokenData['sig'])) {
+                return ['valid' => false, 'reason' => 'invalid_format'];
+            }
+            
+            // 检查过期
+            if (time() > $tokenData['exp']) {
+                return ['valid' => false, 'reason' => 'expired'];
+            }
+            
+            // 验证签名
+            $storedSig = $tokenData['sig'];
+            unset($tokenData['sig']);
+            $expectedSig = $this->sign($tokenData);
+            
+            if (!hash_equals($expectedSig, $storedSig)) {
+                Logger::warning("Token signature mismatch");
+                return ['valid' => false, 'reason' => 'signature_invalid'];
+            }
+            
+            // 验证UA（严格模式）
+            $currentUaHash = hash('sha256', $clientInfo['user_agent'] ?? '');
+            if ($tokenData['ua'] !== $currentUaHash) {
+                Logger::security('token_ua_mismatch', [
+                    'token_id' => $tokenData['id'],
+                    'user_id' => $tokenData['uid'],
+                    'expected' => $tokenData['ua'],
+                    'actual' => $currentUaHash,
+                    'ip' => $clientInfo['ip'] ?? 'unknown'
+                ]);
+                return ['valid' => false, 'reason' => 'ua_mismatch'];
+            }
+            
+            // 验证IP（严格模式）
+            $currentIpHash = hash('sha256', $clientInfo['ip'] ?? '');
+            if ($tokenData['ip'] !== $currentIpHash) {
+                Logger::security('token_ip_mismatch', [
+                    'token_id' => $tokenData['id'],
+                    'user_id' => $tokenData['uid'],
+                    'expected' => $tokenData['ip'],
+                    'actual' => $currentIpHash
+                ]);
+                return ['valid' => false, 'reason' => 'ip_mismatch'];
+            }
+            
+            // 服务端验证
+            $storedToken = $this->getStoredToken($tokenData['id']);
+            if (!$storedToken) {
+                return ['valid' => false, 'reason' => 'token_revoked'];
+            }
+            
+            // 验证nonce
+            if (($storedToken['nonce'] ?? '') !== $tokenData['nonce']) {
+                return ['valid' => false, 'reason' => 'nonce_mismatch'];
+            }
+            
+            return [
+                'valid' => true,
+                'token_id' => $tokenData['id'],
+                'user_id' => $tokenData['uid'],
+                'expires_at' => $tokenData['exp'],
+                'remaining' => $tokenData['exp'] - time()
+            ];
+            
+        } catch (\Throwable $e) {
+            Logger::error("Token verification error: " . $e->getMessage());
+            return ['valid' => false, 'reason' => 'error: ' . $e->getMessage()];
+        }
+    }
+    
+    /**
+     * 续签令牌
+     */
+    public function renewToken(string $token, array $clientInfo, int $userId, string $username = '', int $validitySeconds = self::DEFAULT_VALIDITY): array
+    {
+        $verification = $this->verifyToken($token, $clientInfo);
+        
+        if (!$verification['valid'] && $verification['reason'] !== 'expired') {
+            return ['success' => false, 'reason' => $verification['reason']];
+        }
+        
+        // 撤销旧令牌
+        if (isset($verification['token_id'])) {
+            $this->revokeToken($verification['token_id']);
+        }
+        
+        // 生成新令牌
+        $newToken = $this->generateToken($clientInfo, $userId, $username, $validitySeconds);
+        
+        return [
+            'success' => true,
+            'token' => $newToken['token'],
+            'token_id' => $newToken['token_id'],
+            'expires_at' => $newToken['expires_at'],
+            'expires_in' => $newToken['expires_in'],
+            'binding_info' => $newToken['binding_info']
+        ];
+    }
+    
+    /**
+     * 撤销令牌
+     */
+    public function revokeToken(string $tokenId): void
+    {
+        $safeId = preg_replace('/[^a-f0-9]/i', '', $tokenId);
+        if (strlen($safeId) !== 32) return;
+        
+        $file = $this->storageDir . '/' . $safeId . '.json';
+        if (file_exists($file)) {
+            @unlink($file);
+            Logger::info("Token revoked: $safeId");
+        }
+    }
+    
+    private function sign(array $data): string
+    {
+        ksort($data);
+        return hash_hmac('sha256', json_encode($data), $this->hmacKey);
+    }
+    
+    private function encrypt(string $data): string
+    {
+        $iv = random_bytes(12);
+        $tag = '';
+        $encrypted = openssl_encrypt($data, self::ALGORITHM, $this->encryptionKey, OPENSSL_RAW_DATA, $iv, $tag, '', 16);
+        
+        if ($encrypted === false) {
+            throw new \Exception('Encryption failed: ' . openssl_error_string());
+        }
+        
+        return base64_encode($iv . $tag . $encrypted);
+    }
+    
+    private function decrypt(string $data): ?string
+    {
+        $decoded = base64_decode($data, true);
+        if ($decoded === false || strlen($decoded) < 28) {
+            return null;
+        }
+        
+        $iv = substr($decoded, 0, 12);
+        $tag = substr($decoded, 12, 16);
+        $ciphertext = substr($decoded, 28);
+        
+        $decrypted = openssl_decrypt($ciphertext, self::ALGORITHM, $this->encryptionKey, OPENSSL_RAW_DATA, $iv, $tag);
+        
+        return $decrypted !== false ? $decrypted : null;
+    }
+    
+    private function storeToken(string $tokenId, array $data): void
+    {
+        $safeId = preg_replace('/[^a-f0-9]/i', '', $tokenId);
+        $file = $this->storageDir . '/' . $safeId . '.json';
+        file_put_contents($file, json_encode($data), LOCK_EX);
+        @chmod($file, 0600);
+    }
+    
+    private function getStoredToken(string $tokenId): ?array
+    {
+        $safeId = preg_replace('/[^a-f0-9]/i', '', $tokenId);
+        $file = $this->storageDir . '/' . $safeId . '.json';
+        
+        if (!file_exists($file)) {
+            return null;
+        }
+        
+        $data = json_decode(file_get_contents($file), true);
+        
+        if ($data && ($data['expires_at'] ?? 0) < time()) {
+            @unlink($file);
+            return null;
+        }
+        
+        return $data;
+    }
+    
+    public function cleanup(): int
+    {
+        $deleted = 0;
+        foreach (glob($this->storageDir . '/*.json') ?: [] as $file) {
+            $data = @json_decode(@file_get_contents($file), true);
+            if (!$data || ($data['expires_at'] ?? 0) < time()) {
+                @unlink($file);
+                $deleted++;
+            }
+        }
+        return $deleted;
+    }
+    
+    public function getCurrentClientInfo(): array
+    {
+        return [
+            'ip' => \App\Core\Firewall::getInstance()->getClientIP(),
+            'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
+            'fingerprint' => $_POST['fingerprint'] ?? $_GET['fingerprint'] ?? ''
+        ];
+    }
+    
+    /**
+     * 解密客户端加密的数据（双重加密）
+     * @param array $encryptedPackage 加密数据包 {key, iv, data}
+     * @return array|null 解密后的数据
+     */
+    public function decryptClientData(array $encryptedPackage): ?array
+    {
+        try {
+            if (!isset($encryptedPackage['key'], $encryptedPackage['iv'], $encryptedPackage['data'])) {
+                return null;
+            }
+            
+            // 解析十六进制字符串
+            $key = hex2bin($encryptedPackage['key']);
+            $iv = hex2bin($encryptedPackage['iv']);
+            $ciphertext = hex2bin($encryptedPackage['data']);
+            
+            if ($key === false || $iv === false || $ciphertext === false) {
+                return null;
+            }
+            
+            // Web Crypto API的AES-GCM会自动附加tag到密文末尾（16字节）
+            // 但PHP的openssl_decrypt需要单独传入tag
+            $tag = substr($ciphertext, -16);
+            $ciphertext = substr($ciphertext, 0, -16);
+            
+            $decrypted = openssl_decrypt(
+                $ciphertext,
+                'aes-256-gcm',
+                $key,
+                OPENSSL_RAW_DATA,
+                $iv,
+                $tag
+            );
+            
+            if ($decrypted === false) {
+                Logger::warning("Client data decryption failed: " . openssl_error_string());
+                return null;
+            }
+            
+            $data = json_decode($decrypted, true);
+            return is_array($data) ? $data : null;
+            
+        } catch (\Throwable $e) {
+            Logger::error("Client decryption error: " . $e->getMessage());
+            return null;
+        }
+    }
+}

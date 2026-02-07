@@ -1,0 +1,164 @@
+/**
+ * PicAPI Admin - API模块
+ * 封装所有API调用，统一错误处理和安全验证
+ */
+
+'use strict';
+
+PicAPI.API = {
+    // 基础请求方法
+    async request(url, options = {}) {
+        const defaultOptions = {
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': PicAPI.State.csrfToken
+            },
+            credentials: 'same-origin'
+        };
+        
+        const mergedOptions = {
+            ...defaultOptions,
+            ...options,
+            headers: {
+                ...defaultOptions.headers,
+                ...options.headers
+            }
+        };
+        
+        // 速率限制检查
+        const now = Date.now();
+        if (now - PicAPI.State.lastApiCall < 100) {
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        PicAPI.State.lastApiCall = now;
+        
+        try {
+            const response = await fetch(url, mergedOptions);
+            
+            // 处理HTTP错误
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => ({}));
+                throw new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
+            }
+            
+            return await response.json();
+        } catch (error) {
+            console.error('API请求失败:', url, error);
+            throw error;
+        }
+    },
+    
+    // GET请求
+    async get(url) {
+        return this.request(url, { method: 'GET' });
+    },
+    
+    // POST请求
+    async post(url, data) {
+        return this.request(url, {
+            method: 'POST',
+            body: JSON.stringify(data)
+        });
+    },
+    
+    // PUT请求
+    async put(url, data) {
+        return this.request(url, {
+            method: 'PUT',
+            body: JSON.stringify(data)
+        });
+    },
+    
+    // DELETE请求
+    async delete(url, data) {
+        return this.request(url, {
+            method: 'DELETE',
+            body: JSON.stringify(data)
+        });
+    },
+    
+    // ==================== 统计相关 ====================
+    async getStats() {
+        return this.get('/api/admin/stats');
+    },
+    
+    // ==================== 图片相关 ====================
+    async getImages(page = 1, pageSize = 50, filters = {}) {
+        const params = new URLSearchParams({
+            page,
+            page_size: pageSize,
+            ...filters
+        });
+        return this.get(`/api/admin/images?${params}`);
+    },
+    
+    async deleteImage(hash) {
+        return this.delete('/api/admin/images/delete', { hash });
+    },
+    
+    async batchDeleteImages(hashes) {
+        return this.delete('/api/admin/images/batch-delete', { hashes });
+    },
+    
+    async restoreImage(hash) {
+        return this.post('/api/admin/images/restore', { hash });
+    },
+    
+    async permanentDeleteImage(hash) {
+        return this.delete('/api/admin/images/permanent-delete', { hash });
+    },
+    
+    // ==================== 用户相关 ====================
+    async getUsers() {
+        return this.get('/api/admin/users');
+    },
+    
+    async createUser(userData) {
+        return this.post('/api/admin/users/create', userData);
+    },
+    
+    async updateUser(userId, userData) {
+        return this.put(`/api/admin/users/${userId}`, userData);
+    },
+    
+    async deleteUser(userId) {
+        return this.delete(`/api/admin/users/${userId}`);
+    },
+    
+    async resetUserPassword(userId) {
+        return this.post(`/api/admin/users/${userId}/reset-password`);
+    },
+    
+    // ==================== 安全相关 ====================
+    async requestSecurityToken() {
+        return this.post('/api/admin/security/token', {});
+    },
+    
+    async verifySecurityToken(tokenId, code) {
+        return this.post('/api/admin/security/token/verify', { token_id: tokenId, code });
+    },
+    
+    async revokeSecurityToken(tokenId) {
+        return this.post('/api/admin/security/token/revoke', { token_id: tokenId });
+    },
+    
+    async getFirewallRules() {
+        return this.get('/api/admin/firewall/rules');
+    },
+    
+    async addFirewallRule(rule) {
+        return this.post('/api/admin/firewall/rules', rule);
+    },
+    
+    async deleteFirewallRule(ruleId) {
+        return this.delete(`/api/admin/firewall/rules/${ruleId}`);
+    },
+    
+    // ==================== 队列相关 ====================
+    async tickQueue(max = 3) {
+        return this.post('/api/admin/thumbs/tick', { max });
+    }
+};
+
+window.PicAPI = window.PicAPI || {};
+window.PicAPI.API = PicAPI.API;

@@ -1,0 +1,20 @@
+{
+    "guest_rate_limit": 30,
+    "user_rate_limit": 120,
+    "heavy_rate_limit": 60,
+    "upload_rate_limit": 120,
+    "login_max_attempts": 5,
+    "login_lockout_time": 300,
+    "auto_ban_threshold": 200,
+    "auto_ban_duration": 3600,
+    "suspicious_threshold": 20,
+    "suspicious_window": 300,
+    "enabled": true,
+    "rate_limit_enabled": true,
+    "auto_ban_enabled": true,
+    "suspicious_detection_enabled": true,
+    "ip_whitelist": [],
+    "ip_blacklist": [],
+    "token_validity_minutes": 5,
+    "updated_at": 1766689230
+}

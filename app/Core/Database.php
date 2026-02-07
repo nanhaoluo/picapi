@@ -1,0 +1,121 @@
+<?php
+
+namespace App\Core;
+
+use PDO;
+use PDOException;
+
+class Database
+{
+    private static $instance = null;
+    private $pdo;
+
+    private function __construct()
+    {
+        try {
+            // 尝试从配置文件读取
+            $config = $this->loadConfig();
+            
+            $host = $config['host'] ?? '127.0.0.1';
+            $port = $config['port'] ?? '3306';
+            $name = $config['name'] ?? 'imgapi';
+            $user = $config['user'] ?? 'imgapi';
+            $pass = $config['pass'] ?? 'imgapi';
+            
+            $dsn = "mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4";
+            $this->pdo = new PDO($dsn, $user, $pass, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                PDO::ATTR_EMULATE_PREPARES => true
+            ]);
+            $this->ensureTables();
+        } catch (PDOException $e) {
+            Logger::error("数据库连接失败: " . $e->getMessage());
+            die("系统错误：无法连接到数据库。请运行 install.php 进行安装。");
+        }
+    }
+    
+    private function loadConfig()
+    {
+        $configFile = __DIR__ . '/../../storage/config.php';
+        if (file_exists($configFile)) {
+            $config = require $configFile;
+            return $config['db'] ?? [];
+        }
+        return [];
+    }
+
+    public static function getInstance()
+    {
+        if (self::$instance === null) {
+            self::$instance = new self();
+        }
+        return self::$instance;
+    }
+
+    public function getConnection()
+    {
+        return $this->pdo;
+    }
+
+    private function ensureTables()
+    {
+        // 先检查表是否存在，避免在没有 CREATE 权限时报错
+        try {
+            $tables = [];
+            $result = $this->pdo->query("SHOW TABLES");
+            while ($row = $result->fetch(PDO::FETCH_NUM)) {
+                $tables[] = $row[0];
+            }
+            
+            // 如果所有必需的表都存在，直接返回
+            $requiredTables = ['users', 'images', 'rate_limits'];
+            $missingTables = array_diff($requiredTables, $tables);
+            
+            if (empty($missingTables)) {
+                return; // 所有表都存在，无需创建
+            }
+            
+            // 只有在表不存在时才尝试创建
+            if (in_array('users', $missingTables)) {
+                $sqlUsers = "CREATE TABLE IF NOT EXISTS users (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    username VARCHAR(64) NOT NULL UNIQUE,
+                    password VARCHAR(255) NOT NULL,
+                    role ENUM('admin','user') DEFAULT 'user',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+                $this->pdo->exec($sqlUsers);
+            }
+            
+            if (in_array('images', $missingTables)) {
+                $sqlImages = "CREATE TABLE IF NOT EXISTS images (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    user_id INT NOT NULL,
+                    type ENUM('pc','mobile') NOT NULL,
+                    hash CHAR(64) NOT NULL UNIQUE,
+                    original_name VARCHAR(255) NOT NULL,
+                    mime_type VARCHAR(64) NOT NULL,
+                    size INT NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    deleted_at DATETIME DEFAULT NULL,
+                    CONSTRAINT fk_images_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+                $this->pdo->exec($sqlImages);
+            }
+            
+            if (in_array('rate_limits', $missingTables)) {
+                $sqlRate = "CREATE TABLE IF NOT EXISTS rate_limits (
+                    ip VARCHAR(45) PRIMARY KEY,
+                    count INT NOT NULL,
+                    start_time INT NOT NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+                $this->pdo->exec($sqlRate);
+            }
+        } catch (PDOException $e) {
+            // 如果是权限错误，只记录日志但不阻止程序运行
+            // 因为表可能已经存在，只是用户没有 SHOW TABLES 或 CREATE 权限
+            Logger::error('表结构检查失败: ' . $e->getMessage());
+        }
+    }
+}

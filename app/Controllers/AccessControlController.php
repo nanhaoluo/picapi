@@ -1,0 +1,254 @@
+<?php
+
+namespace App\Controllers;
+
+use App\Core\Controller;
+use App\Core\SecurityMiddleware;
+use App\Core\Logger;
+
+/**
+ * 访问控制控制器
+ * 使用SSL令牌加密传输敏感HTML内容
+ */
+class AccessControlController extends Controller
+{
+    /**
+     * 获取加密的访问控制页面内容
+     */
+    public function getEncryptedContent()
+    {
+        try {
+            // 验证会话
+            if (!SecurityMiddleware::validateSession()) {
+                $this->json(['error' => '会话已过期'], 401);
+                return;
+            }
+            
+            // 获取令牌ID
+            $tokenId = $_POST['token_id'] ?? '';
+            if (empty($tokenId)) {
+                $this->json(['error' => '缺少令牌ID'], 400);
+                return;
+            }
+            
+            // 验证令牌
+            $tokenFile = __DIR__ . '/../../storage/tokens/' . $tokenId . '.json';
+            if (!file_exists($tokenFile)) {
+                $this->json(['error' => '令牌无效或已过期'], 403);
+                return;
+            }
+            
+            $tokenData = json_decode(file_get_contents($tokenFile), true);
+            
+            // 检查令牌是否已验证
+            if (!isset($tokenData['verified']) || !$tokenData['verified']) {
+                $this->json(['error' => '令牌未验证'], 403);
+                return;
+            }
+            
+            // 生成访问控制页面HTML
+            $html = $this->generateAccessControlHTML($tokenData);
+            
+            // 使用令牌ID作为密钥加密HTML
+            $encrypted = $this->encryptContent($html, $tokenId);
+            
+            Logger::info("访问控制内容已加密下发: token=$tokenId");
+            
+            $this->json([
+                'success' => true,
+                'encrypted_content' => $encrypted,
+                'token_id' => $tokenId
+            ]);
+            
+        } catch (\Throwable $e) {
+            Logger::error('获取访问控制内容失败: ' . $e->getMessage());
+            $this->json(['error' => '获取内容失败'], 500);
+        }
+    }
+    
+    /**
+     * 生成访问控制页面HTML内容
+     */
+    private function generateAccessControlHTML($tokenData)
+    {
+        $tokenId = $tokenData['token_id'] ?? '';
+        $username = $tokenData['username'] ?? '';
+        $ip = $tokenData['ip'] ?? '';
+        $userAgent = $tokenData['user_agent'] ?? '';
+        $fingerprint = $tokenData['fingerprint'] ?? '';
+        $issuedAt = $tokenData['issued_at'] ?? '';
+        $expiresAt = $tokenData['expires_at'] ?? '';
+        
+        // 生成HTML（这部分内容会被加密传输）
+        $html = <<<HTML
+<div class="access-control-panel">
+    <div class="panel-header">
+        <h2>🔐 访问控制详情</h2>
+        <p class="panel-subtitle">敏感信息已加密传输</p>
+    </div>
+    
+    <div class="detail-section">
+        <h3>令牌信息</h3>
+        <div class="detail-grid">
+            <div class="detail-item">
+                <span class="detail-label">令牌ID:</span>
+                <span class="detail-value" id="detail-token-id">{$tokenId}</span>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">用户名:</span>
+                <span class="detail-value" id="detail-username">{$username}</span>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">签发时间:</span>
+                <span class="detail-value" id="detail-issued-at">{$issuedAt}</span>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">过期时间:</span>
+                <span class="detail-value" id="detail-expires-at">{$expiresAt}</span>
+            </div>
+        </div>
+    </div>
+    
+    <div class="detail-section">
+        <h3>客户端信息</h3>
+        <div class="detail-grid">
+            <div class="detail-item">
+                <span class="detail-label">IP地址:</span>
+                <span class="detail-value" id="detail-ip">{$ip}</span>
+            </div>
+            <div class="detail-item">
+                <span class="detail-label">浏览器指纹:</span>
+                <span class="detail-value" id="detail-fingerprint">{$fingerprint}</span>
+            </div>
+            <div class="detail-item full-width">
+                <span class="detail-label">User Agent:</span>
+                <span class="detail-value" id="detail-user-agent">{$userAgent}</span>
+            </div>
+        </div>
+    </div>
+    
+    <div class="detail-section">
+        <h3>防火墙规则</h3>
+        <div id="firewall-rules-container">
+            <p class="loading">加载中...</p>
+        </div>
+        <button class="btn btn-primary" onclick="PicAPI.Security.showAddRuleDialog()">
+            添加规则
+        </button>
+    </div>
+    
+    <div class="panel-footer">
+        <button class="btn btn-secondary" onclick="PicAPI.Security.revokeToken('{$tokenId}')">
+            注销令牌
+        </button>
+    </div>
+</div>
+
+<style>
+.access-control-panel {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 24px;
+}
+
+.panel-header {
+    text-align: center;
+    margin-bottom: 32px;
+}
+
+.panel-header h2 {
+    font-size: 24px;
+    margin-bottom: 8px;
+}
+
+.panel-subtitle {
+    color: var(--on-surface-variant);
+    font-size: 14px;
+}
+
+.detail-section {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin-bottom: 20px;
+    box-shadow: var(--shadow-1);
+}
+
+.detail-section h3 {
+    font-size: 18px;
+    margin-bottom: 16px;
+    color: var(--primary-color);
+}
+
+.detail-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+}
+
+.detail-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.detail-item.full-width {
+    grid-column: 1 / -1;
+}
+
+.detail-label {
+    font-size: 12px;
+    color: var(--on-surface-variant);
+    font-weight: 500;
+}
+
+.detail-value {
+    font-size: 14px;
+    color: var(--on-surface);
+    word-break: break-all;
+    padding: 8px 12px;
+    background: var(--surface-variant);
+    border-radius: var(--radius-sm);
+}
+
+.panel-footer {
+    text-align: center;
+    margin-top: 24px;
+}
+
+@media (max-width: 768px) {
+    .detail-grid {
+        grid-template-columns: 1fr;
+    }
+}
+</style>
+HTML;
+        
+        return $html;
+    }
+    
+    /**
+     * 加密内容
+     * 使用AES-256-CBC加密
+     */
+    private function encryptContent($content, $key)
+    {
+        // 生成密钥（使用令牌ID的SHA256哈希）
+        $encryptionKey = hash('sha256', $key, true);
+        
+        // 生成随机IV
+        $iv = openssl_random_pseudo_bytes(16);
+        
+        // 加密
+        $encrypted = openssl_encrypt(
+            $content,
+            'AES-256-CBC',
+            $encryptionKey,
+            OPENSSL_RAW_DATA,
+            $iv
+        );
+        
+        // 返回Base64编码的 IV + 加密内容
+        return base64_encode($iv . $encrypted);
+    }
+}

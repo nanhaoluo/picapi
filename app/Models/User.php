@@ -1,0 +1,160 @@
+<?php
+
+namespace App\Models;
+
+use App\Core\Model;
+use PDO;
+
+class User extends Model
+{
+    /**
+     * 根据用户名查找用户
+     * @param string $username 用户名
+     * @return array|false 用户数据或 false
+     */
+    public function findByUsername($username)
+    {
+        $stmt = $this->db->prepare("SELECT * FROM users WHERE username = ?");
+        $stmt->execute([$username]);
+        return $stmt->fetch();
+    }
+
+    /**
+     * 根据 ID 查找用户
+     * @param int $id 用户 ID
+     * @return array|false 用户数据或 false
+     */
+    public function findById($id)
+    {
+        $stmt = $this->db->prepare("SELECT * FROM users WHERE id = ?");
+        $stmt->execute([$id]);
+        return $stmt->fetch();
+    }
+
+    /**
+     * 创建新用户
+     * @param string $username 用户名
+     * @param string $password 密码（将被哈希）
+     * @param string $role 角色 (默认: user)
+     * @param bool $isAccount 是否为账号（默认: true）
+     * @return bool 是否创建成功
+     */
+    public function create($username, $password, $role = 'user', $isAccount = true)
+    {
+        $hash = password_hash($password, PASSWORD_DEFAULT);
+        $stmt = $this->db->prepare("INSERT INTO users (username, password, role, is_account) VALUES (?, ?, ?, ?)");
+        return $stmt->execute([$username, $hash, $role, $isAccount ? 1 : 0]);
+    }
+    
+    /**
+     * 更新用户密码
+     * @param int $id 用户 ID
+     * @param string $newPassword 新密码
+     * @return bool 是否更新成功
+     */
+    public function updatePassword($id, $newPassword)
+    {
+        $hash = password_hash($newPassword, PASSWORD_DEFAULT);
+        $stmt = $this->db->prepare("UPDATE users SET password = ? WHERE id = ?");
+        return $stmt->execute([$hash, $id]);
+    }
+    
+    /**
+     * 更新用户isAccount字段
+     * @param int $id 用户 ID
+     * @param bool $isAccount 是否为账号
+     * @return bool 是否更新成功
+     */
+    public function updateIsAccount($id, $isAccount)
+    {
+        $stmt = $this->db->prepare("UPDATE users SET is_account = ? WHERE id = ?");
+        return $stmt->execute([$isAccount ? 1 : 0, $id]);
+    }
+
+    /**
+     * 获取存储统计信息
+     * @return array 包含 count (总数) 和 size (总大小)
+     */
+    public function getStorageStats()
+    {
+        try {
+            // 统计图片总数和总大小
+            $stmt = $this->db->query("SELECT COUNT(*) as count, SUM(size) as size FROM images WHERE deleted_at IS NULL");
+            $result = $stmt->fetch();
+            return [
+                'count' => (int)($result['count'] ?? 0),
+                'size' => (int)($result['size'] ?? 0)
+            ];
+        } catch (\PDOException $e) {
+            \App\Core\Logger::error('getStorageStats 失败: ' . $e->getMessage());
+            return ['count' => 0, 'size' => 0];
+        }
+    }
+
+    /**
+     * 获取所有用户（分页）
+     * @param int $limit 每页数量
+     * @param int $offset 偏移量
+     * @return array 用户列表
+     */
+    public function getAll($limit = 10, $offset = 0)
+    {
+        $stmt = $this->db->prepare("SELECT id, username, role, created_at FROM users ORDER BY created_at DESC LIMIT ? OFFSET ?");
+        $stmt->bindValue(1, $limit, PDO::PARAM_INT);
+        $stmt->bindValue(2, $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * 统计所有用户数量
+     * @return int 用户总数
+     */
+    public function countAll()
+    {
+        $stmt = $this->db->query("SELECT COUNT(*) FROM users");
+        return $stmt->fetchColumn();
+    }
+
+    /**
+     * 搜索用户
+     * @param string $query 搜索关键词
+     * @param int $limit 每页数量
+     * @param int $offset 偏移量
+     * @return array 用户列表
+     */
+    public function search($query, $limit = 10, $offset = 0)
+    {
+        $search = "%$query%";
+        $stmt = $this->db->prepare("SELECT id, username, role, created_at FROM users WHERE username LIKE ? ORDER BY created_at DESC LIMIT ? OFFSET ?");
+        $stmt->bindValue(1, $search, PDO::PARAM_STR);
+        $stmt->bindValue(2, $limit, PDO::PARAM_INT);
+        $stmt->bindValue(3, $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * 统计搜索结果数量
+     * @param string $query 搜索关键词
+     * @return int 结果总数
+     */
+    public function countSearch($query)
+    {
+        $search = "%$query%";
+        $stmt = $this->db->prepare("SELECT COUNT(*) FROM users WHERE username LIKE ?");
+        $stmt->execute([$search]);
+        return $stmt->fetchColumn();
+    }
+
+    /**
+     * 删除用户
+     * @param int $id 用户 ID
+     * @return bool 是否删除成功
+     */
+    public function delete($id)
+    {
+        $stmt = $this->db->prepare("DELETE FROM users WHERE id = ?");
+        return $stmt->execute([$id]);
+    }
+}

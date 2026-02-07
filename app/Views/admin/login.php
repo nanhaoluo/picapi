@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="X-Content-Type-Options" content="nosniff">
+    <meta http-equiv="X-Frame-Options" content="DENY">
+    <meta http-equiv="X-XSS-Protection" content="1; mode=block">
+    <title>PicAPI 管理员登录</title>
+    <style>
+        :root {
+            --primary: #007AFF;
+            --primary-hover: #0056b3;
+            --bg-gradient-1: #e0c3fc;
+            --bg-gradient-2: #8ec5fc;
+            --surface: rgba(255, 255, 255, 0.7);
+            --shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.2);
+            --border: 1px solid rgba(255, 255, 255, 0.4);
+            --text: #2c3e50;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; outline: none; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: linear-gradient(135deg, var(--bg-gradient-1) 0%, var(--bg-gradient-2) 100%);
+            background-size: 400% 400%;
+            animation: gradientBG 15s ease infinite;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text);
+            overflow: hidden;
+        }
+        @keyframes gradientBG {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+        .login-card {
+            background: var(--surface);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: var(--border);
+            border-radius: 24px;
+            padding: 48px;
+            width: 100%;
+            max-width: 400px;
+            box-shadow: var(--shadow);
+            animation: floatUp 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+            position: relative;
+            z-index: 1;
+        }
+        @keyframes floatUp { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .logo-area { text-align: center; margin-bottom: 32px; }
+        .logo-icon { width: 48px; height: 48px; background: var(--primary); border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; color: white; font-size: 24px; font-weight: bold; margin-bottom: 16px; box-shadow: 0 4px 12px rgba(0,122,255,0.3); }
+        h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.5px; color: #333; }
+        
+        .form-group { margin-bottom: 24px; position: relative; }
+        .form-group label { display: block; font-size: 12px; font-weight: 600; color: #666; margin-bottom: 8px; margin-left: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+        input {
+            width: 100%;
+            padding: 14px 16px;
+            border: 2px solid transparent;
+            border-radius: 12px;
+            font-size: 16px;
+            background: rgba(255,255,255,0.6);
+            transition: all 0.2s;
+            color: #333;
+        }
+        input:hover { background: rgba(255,255,255,0.8); }
+        input:focus {
+            border-color: var(--primary);
+            background: #fff;
+            box-shadow: 0 0 0 4px rgba(0,122,255,0.1);
+        }
+        
+        .btn {
+            width: 100%;
+            padding: 14px;
+            background: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            margin-top: 12px;
+            box-shadow: 0 4px 12px rgba(0,122,255,0.2);
+        }
+        .btn:hover { background: var(--primary-hover); transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0,122,255,0.3); }
+        .btn:active { transform: scale(0.98); }
+        
+        .error-msg {
+            background: rgba(255, 77, 79, 0.1);
+            border: 1px solid rgba(255, 77, 79, 0.2);
+            color: #ff4d4f;
+            padding: 12px;
+            border-radius: 12px;
+            font-size: 14px;
+            margin-bottom: 24px;
+            text-align: center;
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            animation: shake 0.3s ease-in-out;
+        }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+        
+        .footer { margin-top: 32px; text-align: center; font-size: 12px; color: #888; opacity: 0.8; }
+        
+        /* Decorative background circles */
+        .circle { position: absolute; border-radius: 50%; filter: blur(40px); opacity: 0.4; z-index: 0; }
+        .c1 { top: -10%; left: -10%; width: 300px; height: 300px; background: #a18cd1; }
+        .c2 { bottom: -10%; right: -10%; width: 250px; height: 250px; background: #fbc2eb; }
+    </style>
+</head>
+<body>
+    <div class="circle c1"></div>
+    <div class="circle c2"></div>
+    
+    <div class="login-card">
+        <div class="logo-area">
+            <div class="logo-icon">P</div>
+            <h1>PicAPI 管理后台</h1>
+        </div>
+        
+        <?php if (isset($error)): ?>
+            <div class="error-msg">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                <?= htmlspecialchars($error) ?>
+            </div>
+        <?php endif; ?>
+        
+        <form method="POST" action="/imgadmin/login" autocomplete="off">
+            <input type="hidden" name="csrf_token" value="<?= $csrf_token ?>">
+            <div class="form-group">
+                <label>用户名</label>
+                <input type="text" name="username" required autocomplete="username" autocapitalize="off" autofocus>
+            </div>
+            <div class="form-group">
+                <label>密码</label>
+                <input type="password" name="password" required autocomplete="current-password">
+            </div>
+            <button type="submit" class="btn">登 录</button>
+        </form>
+        
+        <div class="footer">
+            &copy; <?= date('Y') ?> PicAPI System.
+        </div>
+    </div>
+</body>
+</html>

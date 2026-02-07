@@ -1,0 +1,214 @@
+<?php
+
+namespace App\Controllers;
+
+use App\Core\Controller;
+use App\Models\User;
+use App\Models\Image;
+use App\Core\Logger;
+use App\Config\Security;
+
+class AdminController extends Controller
+{
+    /**
+     * 构造函数，初始化 Session
+     */
+    public function __construct()
+    {
+        if (session_status() == PHP_SESSION_NONE) {
+            session_start();
+        }
+    }
+
+    /**
+     * 检查是否已登录
+     */
+    private function checkAuth()
+    {
+        if (!isset($_SESSION['user_id'])) {
+            $this->redirect('/imgadmin/login');
+        }
+    }
+
+    /**
+     * 后台首页
+     */
+    public function index()
+    {
+        $this->checkAuth();
+        
+        $stats = ['count' => 0, 'size' => 0];
+        $images = [];
+        
+        try {
+            $userModel = new User();
+            $stats = $userModel->getStorageStats();
+            if (!is_array($stats)) {
+                $stats = ['count' => 0, 'size' => 0];
+            }
+        } catch (\Throwable $e) {
+            Logger::error('Dashboard stats error: ' . $e->getMessage());
+        }
+        
+        try {
+            $imageModel = new Image();
+            $images = $imageModel->getAll(100);
+            if (!is_array($images)) {
+                $images = [];
+            }
+        } catch (\Throwable $e) {
+            Logger::error('Dashboard images error: ' . $e->getMessage());
+        }
+        
+        $this->view('admin/dashboard', [
+            'stats' => $stats,
+            'images' => $images,
+            'csrf_token' => $this->generateCsrfToken(),
+            'current_user_id' => $_SESSION['user_id'] ?? 0,
+            'current_username' => $_SESSION['username'] ?? ''
+        ]);
+    }
+
+    /**
+     * 登录页面
+     */
+    public function login()
+    {
+        if (isset($_SESSION['user_id'])) {
+            $this->redirect('/imgadmin');
+        }
+        $this->view('admin/login', ['csrf_token' => $this->generateCsrfToken()]);
+    }
+
+    /**
+     * 处理登录请求
+     */
+    public function doLogin()
+    {
+        $username = $_POST['username'] ?? '';
+        $password = $_POST['password'] ?? '';
+        
+        // 防火墙登录保护
+        $firewall = \App\Core\Firewall::getInstance();
+        $loginCheck = $firewall->checkLoginAttempt($username);
+        if (!$loginCheck['allowed']) {
+            $this->view('admin/login', [
+                'error' => $loginCheck['reason'], 
+                'csrf_token' => $this->generateCsrfToken()
+            ]);
+            return;
+        }
+        
+        $this->verifyCsrfToken();
+
+        $userModel = new User();
+        $user = $userModel->findByUsername($username);
+
+        if ($user && password_verify($password, $user['password']) && isset($user['role']) && $user['role'] === 'admin') {
+            // 检查是否为账号（管理员必须是账号）
+            if (!isset($user['is_account']) || $user['is_account'] != 1) {
+                Logger::info("Non-account admin attempted login: $username from " . $firewall->getClientIP());
+                $this->view('admin/login', ['error' => '此分类不支持登录', 'csrf_token' => $this->generateCsrfToken()]);
+                return;
+            }
+            
+            // 登录成功，清除失败记录
+            $firewall->clearLoginFailures($username);
+            $_SESSION['user_id'] = $user['id'];
+            $_SESSION['username'] = $user['username'];
+            $this->redirect('/imgadmin');
+        } else {
+            // 登录失败，记录
+            $firewall->recordLoginFailure($username);
+            Logger::info("Admin login failed for username: $username from " . $firewall->getClientIP());
+            $this->view('admin/login', ['error' => '无效的凭据', 'csrf_token' => $this->generateCsrfToken()]);
+        }
+    }
+
+    /**
+     * 退出登录
+     */
+    public function logout()
+    {
+        session_destroy();
+        $this->redirect('/imgadmin/login');
+    }
+
+    /**
+     * 修改密码
+     */
+    public function changePassword()
+    {
+        $this->checkAuth();
+        $this->verifyCsrfToken();
+        
+        $newPassword = $_POST['new_password'] ?? '';
+        if (!empty($newPassword)) {
+            $validation = Security::validatePassword($newPassword, false);
+            if (!$validation['valid']) {
+                $this->redirect('/imgadmin?message=' . urlencode('密码不符合要求: ' . implode(', ', $validation['errors'])));
+                return;
+            }
+            $userModel = new User();
+            $userModel->updatePassword($_SESSION['user_id'], $newPassword);
+        }
+        
+        $this->redirect('/imgadmin?message=密码已更新');
+    }
+
+    /**
+     * 删除图片
+     */
+    public function deleteImage($hash)
+    {
+        $this->checkAuth();
+        
+        $imageModel = new Image();
+        $image = $imageModel->findByHash($hash);
+        if ($image) {
+            $userModel = new User();
+            $owner = $userModel->findById($image['user_id']);
+            $username = $owner['username'];
+            $type = $image['type'];
+            
+            $ext = pathinfo($image['original_name'], PATHINFO_EXTENSION);
+            if (!$ext) {
+                 $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
+                 $ext = $extMap[$image['mime_type']] ?? 'bin';
+            }
+
+            $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
+            $originalPath = $uploadDir . '/' . $hash . '.' . $ext;
+            $webpPath = $uploadDir . '/' . $hash . '.webp';
+
+            if (file_exists($originalPath)) unlink($originalPath);
+            if (file_exists($webpPath)) unlink($webpPath);
+
+            $imageModel->delete($hash);
+        }
+        
+        $this->redirect('/imgadmin');
+    }
+
+    /**
+     * 生成 CSRF Token
+     */
+    private function generateCsrfToken()
+    {
+        if (empty($_SESSION['csrf_token'])) {
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        }
+        return $_SESSION['csrf_token'];
+    }
+
+    /**
+     * 验证 CSRF Token
+     */
+    private function verifyCsrfToken()
+    {
+        if (!isset($_POST['csrf_token']) || $_POST['csrf_token'] !== $_SESSION['csrf_token']) {
+            Logger::error('CSRF 验证失败: ' . ($_SESSION['username'] ?? 'unknown') . ' IP: ' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+            die('CSRF 验证失败');
+        }
+    }
+}

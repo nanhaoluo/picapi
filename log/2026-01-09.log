@@ -1,0 +1,265 @@
+[01:32:32] [INFO] 分类不存在: favicon.ico
+[01:32:32] [INFO] 分类不存在: favicon.ico
+[05:06:59] [INFO] 分类不存在: favicon.ico
+[05:06:59] [INFO] 分类不存在: favicon.ico
+[05:31:38] [INFO] 分类不存在: favicon.ico
+[05:31:38] [INFO] 分类不存在: favicon.ico
+[07:24:20] [INFO] 分类不存在: favicon.ico
+[07:24:20] [INFO] 分类不存在: favicon.ico
+[09:06:27] [INFO] 分类不存在: favicon.ico
+[09:06:27] [INFO] 分类不存在: favicon.ico
+[09:06:28] [INFO] 分类不存在: favicon.ico
+[09:06:28] [INFO] 分类不存在: favicon.ico
+[09:06:29] [INFO] 分类不存在: favicon.ico
+[09:06:29] [INFO] 分类不存在: favicon.ico
+[09:58:22] [INFO] 分类不存在: favicon.ico
+[09:58:22] [INFO] 分类不存在: favicon.ico
+[11:16:45] [INFO] 分类不存在: favicon.ico
+[11:16:45] [INFO] 分类不存在: favicon.ico
+[11:16:46] [INFO] 分类不存在: favicon.ico
+[11:16:46] [INFO] 分类不存在: favicon.ico
+[11:16:47] [INFO] 分类不存在: favicon.ico
+[11:16:47] [INFO] 分类不存在: favicon.ico
+[11:26:36] [INFO] 分类不存在: favicon.ico
+[11:26:36] [INFO] 分类不存在: favicon.ico
+[12:22:23] [INFO] 分类不存在: favicon.ico
+[12:22:23] [INFO] 分类不存在: favicon.ico
+[12:24:17] [INFO] 分类不存在: favicon.ico
+[12:24:17] [INFO] 分类不存在: favicon.ico
+[12:24:18] [INFO] 分类不存在: favicon.ico
+[12:24:18] [INFO] 分类不存在: favicon.ico
+[14:33:48] [INFO] 分类不存在: favicon.ico
+[14:33:48] [INFO] 分类不存在: favicon.ico
+[14:35:39] [INFO] 分类不存在: favicon.ico
+[14:35:39] [INFO] 分类不存在: favicon.ico
+[15:58:50] [INFO] 分类不存在: favicon.ico
+[15:58:50] [INFO] 分类不存在: favicon.ico
+[15:59:05] [WARNING] 登录失败: IP=223.104.87.108, username=admin
+[15:59:05] [INFO] Admin login failed for username: admin from 223.104.87.108
+[15:59:46] [INFO] Token revoked: 7a69607d68d4d29aaae01427467c9f68
+[15:59:46] [INFO] 安全令牌已注销: 7a69607d68d4d29aaae01427467c9f68
+[16:01:49] [INFO] Token revoked: a1cb5a776efd0b2c263ea9b6ea690e9e
+[16:01:49] [INFO] 安全令牌已注销: a1cb5a776efd0b2c263ea9b6ea690e9e
+[16:02:11] [INFO] GD convert success (quality=85)
+[16:02:11] [INFO] smartCompress开始: /tmp/webp_yTxYoO, 大小: 24.14KB
+[16:02:11] [INFO] smartCompress: 文件已符合大小要求，无需压缩
+[16:02:11] [INFO] 压缩成功: 24.14KB -> 24.14KB
+[16:02:14] [INFO] 使用文件名中的哈希: 00d56a978c640450dd4cc3d6bd4ee9c40f6300a43c93d4979840336a2c16ed6f
+[16:02:14] [INFO] 使用文件名中的哈希: 138ea4393379ff3bf2a8d48f702d092cef725d97faa0e73bb0c99893a06f4cf0
+[16:02:14] [INFO] 使用文件名中的哈希: 16e2b4d6c884b3d123dfa76938947db81189796c2f156041c41077124cfbd25d
+[16:02:14] [INFO] 使用文件名中的哈希: 17bd8634f7666bca4d8fbe5c8b8a3e174b81874916e6581941974209c85deba0
+[16:02:14] [INFO] 使用文件名中的哈希: 18c61f83431e90cd14ae22cbf181a68798b1d64f19a8a836b5f1ef9abaef89c3
+[16:02:14] [INFO] 使用文件名中的哈希: 1f5ca4f5b382dedbbc94394be46939f983000c8ae3d8c0d7441cd8bbb2bc2c8d
+[16:02:14] [INFO] 使用文件名中的哈希: 215ed105af93454ab1d8357b24beb62224881f76b0fefa151767c34c865937ec
+[16:02:15] [INFO] 使用文件名中的哈希: 2fe91094c2aa8cddffd847321ba05524001bcf8b88631a5437c0fc85c9f4cc9d
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/2fe91094c2aa8cddffd847321ba05524001bcf8b88631a5437c0fc85c9f4cc9d.webp (284.8KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: 3167434b5669805ec27947b823a85a717f0f93cea972cdfa313e2e8425f0f9e0
+[16:02:15] [INFO] 使用文件名中的哈希: 369313bc6c78d1f953debab80871d4724b6cd765bdccc59f363571b3d1b83e25
+[16:02:15] [INFO] 使用文件名中的哈希: 39deac5eed8acb3a3fef241e1e7f4993dc340f73880e12294f00448f367cbc6c
+[16:02:15] [INFO] 使用文件名中的哈希: 3afd4310eab19af7e5fa7da8d117182784dac33299bc673dad215cbeda0f88de
+[16:02:15] [INFO] 使用文件名中的哈希: 49870033b677d743834e5a05218efe603cad7d92a98a06e61a159bc95d75dca8
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/49870033b677d743834e5a05218efe603cad7d92a98a06e61a159bc95d75dca8.webp (298.45KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: 5637108d8c83b0242b81aef29ae840b4776ee2ebdeab8a804fadf915b60150ff
+[16:02:15] [INFO] 使用文件名中的哈希: 56c1d1fd049176e119a36f1e385eaba102d019f960fa27d9293cf4df39898975
+[16:02:15] [INFO] 使用文件名中的哈希: 601d009746c11b58e9ca3ae72e73b8b632cd7abef2b7ad8de6da5924d2a8be6a
+[16:02:15] [INFO] 使用文件名中的哈希: 620b08d90137bd4723161a1759bfa968143f171587892978e1ec94c393baa86f
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/620b08d90137bd4723161a1759bfa968143f171587892978e1ec94c393baa86f.webp (272.55KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: 635d89c46c6cfce25457a44519f8e4f8f6d57b1aa7327661dcda58787949c97b
+[16:02:15] [INFO] 使用文件名中的哈希: 6ad75f0efbbcb158d7bd0353a4f6c3649760a021aa589a8c718231f206cb579b
+[16:02:15] [INFO] 使用文件名中的哈希: 6e9a0293b325ed1e69e394e5fe3b170f1c8387b9fc06546a9a185f24b1d6ab9f
+[16:02:15] [INFO] 使用文件名中的哈希: 701e6f5a4c192bddf60168cb0b4c91a64aadf23a650f7e4bcbf6529da574d4be
+[16:02:15] [INFO] 使用文件名中的哈希: 75d2f25e2165d8a627f90bf6a069bc5fbb3cfad6caef8dbcda91ef16e29434e8
+[16:02:15] [INFO] 使用文件名中的哈希: 7b7c10cba7f8003c3e3224efc1346aab77876d8d1e143785a5e797773cc712b2
+[16:02:15] [INFO] 使用文件名中的哈希: 872c81fb6e0729d6535a071f6abc484afe97120fed077ecacf3a76262d6ca5a8
+[16:02:15] [INFO] 使用文件名中的哈希: 87772c2366138436f0762dc0539d4b4606440560a8d943b434055002241030c2
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/87772c2366138436f0762dc0539d4b4606440560a8d943b434055002241030c2.webp (288.81KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: 8c9954c726c2220efe20a127aefa5026d06407ab53b757940939c07db64da586
+[16:02:15] [INFO] 使用文件名中的哈希: 8fe7cb39f42469b5e6dfccd26084a84f4f559d271fa2e13277066a80213d23f6
+[16:02:15] [INFO] 使用文件名中的哈希: 935e000520d714e4a531daaf49f8d5795918e82338e3e2aecf008f2cc9098112
+[16:02:15] [INFO] 使用文件名中的哈希: 97bb90458df23449ac3e26b31281c8616cc47e2165b446253e9f9843e66a037c
+[16:02:15] [INFO] 使用文件名中的哈希: 99bdd18bc8ccc1e0c95ee39f5371df6e13f5a9ec2b2232df731a70a15df8f53f
+[16:02:15] [INFO] 使用文件名中的哈希: 9a6d897f0afab9a358d4051c01da29b654f54b3c3c7a8cf2fc1f5ff9cc84af8e
+[16:02:15] [INFO] 使用文件名中的哈希: 9c071b581599b7e240f5b781e73282f632bebd33d148260d6a23039cbeb1f2ca
+[16:02:15] [INFO] 使用文件名中的哈希: 9e30d7281ba07a816d20d3c2e283dbad5475067b039fd1991c3b0333760f4a05
+[16:02:15] [INFO] 使用文件名中的哈希: a00d8b8bf59028dd79f8c741ada1e2354e69edb2f77de4cc3549aadc6c1cdfee
+[16:02:15] [INFO] 使用文件名中的哈希: a31479a784b9e293fb1d39e321760944a03a30f7e355d48e547bd15324586f0b
+[16:02:15] [INFO] 使用文件名中的哈希: a51b17f35640f05baa119f0e9d8f19c26fdd0ebc8a9aa92dc105942aeea669b9
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/a51b17f35640f05baa119f0e9d8f19c26fdd0ebc8a9aa92dc105942aeea669b9.webp (253.87KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: a5b24f13e19f149401df4d811773607d648faeb55c6228a61d99308476ca6c42
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/a5b24f13e19f149401df4d811773607d648faeb55c6228a61d99308476ca6c42.webp (277.05KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: a5b85f138c2df992d59657fb8524d9202b9a00d44332e91134754546eac81f4c
+[16:02:15] [INFO] 使用文件名中的哈希: a7bb88e52f0fa95d9a35598b3e57087492e0a79f1c963fc578173abbd9d5df0d
+[16:02:15] [INFO] 使用文件名中的哈希: a8991e1380282cc93d207e373509fffcb7812162bbd246705a8906ed788529ed
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/a8991e1380282cc93d207e373509fffcb7812162bbd246705a8906ed788529ed.webp (259.21KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: a8d668584bc568b3e7ada10a35214af9ad6eb3da0c8dc30dd33bb01154354ea3
+[16:02:15] [INFO] 使用文件名中的哈希: ab51b967023dd0d3726466a85decda713beb64600320929152f6ea441321e1c3
+[16:02:15] [INFO] 使用文件名中的哈希: ab807e3b89f636aa5f2957de98e585c1c3accc5a2585a601b165e4334ed5158a
+[16:02:15] [INFO] 使用文件名中的哈希: ad7a40d2d64b6072eeb98fb467c20515ef47feab8c9d3f6a709f9ab8e4bce8bb
+[16:02:15] [INFO] 使用文件名中的哈希: af3756324d45019b2e239a207e3b43a10588069e5e31c629fbebba7528aff36c
+[16:02:15] [INFO] 使用文件名中的哈希: b1272dc079eae7f93913ac23057c3361c7b9785f575c483c651166197be4d42c
+[16:02:15] [INFO] 使用文件名中的哈希: b331eb66841b823e2c625fe5dc8e4ece2506dc025f4d54bac75271952ba0c388
+[16:02:15] [INFO] 使用文件名中的哈希: c0efd517b27cea3a6480696759283abec2f7fe2e28bdd12150977c0214fdb53f
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/c0efd517b27cea3a6480696759283abec2f7fe2e28bdd12150977c0214fdb53f.webp (256.04KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: c3090d7bd6c35900da344036b4f1d92b868928a206489596f693f3dffafe0291
+[16:02:15] [INFO] 使用文件名中的哈希: c8ccb5931720662d65296aa834ac2b4bf5adec881b3513dfbbc60b99f9de2ec2
+[16:02:15] [INFO] 使用文件名中的哈希: cf7708fb096a123d055c2a9c9ab9bfb5c441e8930f441acd053554a17a2ab90e
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/cf7708fb096a123d055c2a9c9ab9bfb5c441e8930f441acd053554a17a2ab90e.webp (298.56KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: d0e9dedbfb9486d65175364753e22cad9705c0aa7cd8918945b6d74e61d95edb
+[16:02:15] [INFO] 使用文件名中的哈希: d11ecbdd23de0bdaf1bb7ba474c5f02fc31826b03d7615c446918b72871f9e45
+[16:02:15] [INFO] 使用文件名中的哈希: d70cb9d4e3c41054c23c853321aaa624decc73dde1604d5bd847878e18074e91
+[16:02:15] [INFO] 使用文件名中的哈希: da63aad0b96e4999ccacd5edaaa5a3ee6b618b0eca80ae1b8e01902ae5b0b69b
+[16:02:15] [INFO] 使用文件名中的哈希: da8022f85608c7b82ac1f4186dd64b051f526339d4703b00846b7e47df73fc5d
+[16:02:15] [INFO] 使用文件名中的哈希: dd1b512f50db6e369d0113d2827624a78a69b91a9e5160d9c7183c957c7f8c86
+[16:02:15] [INFO] 使用文件名中的哈希: e61f8b6c68490ef04b7e556ee28021947a1ce7dc036a75cfa09b23857e7051be
+[16:02:15] [INFO] 使用文件名中的哈希: e794f353b265a9e574aa69e4fdf3b97b267976cbf454a51d7b1544627af607c9
+[16:02:15] [INFO] 使用文件名中的哈希: ed3a7d2ef6eeeb0b3614c06e4187ae138cd8f19a3f56f7e8dff3dafa96f4edf5
+[16:02:15] [INFO] 使用文件名中的哈希: ee2c0b26735474466bd6feb64ef629654110ff982217a6f795164c07d70be4a4
+[16:02:15] [INFO] 使用文件名中的哈希: f19f275be584c07ae158e5d7a13ddab53b4b6ce72bb01a049ee6899fc4772f31
+[16:02:15] [INFO] 使用文件名中的哈希: f4ee9f616b16eeb1adfc38464932916a62b64b4d7c9c019fbebc5fbcd7386e1e
+[16:02:15] [INFO] 使用文件名中的哈希: f55e6b9aaf9685f75875513ae9f1ba6cf16fa41c06910fde7d5d9fd0ed667eca
+[16:02:15] [INFO] 使用文件名中的哈希: f7887e24dd9760a2fe943b1c53d188df325a2eb8f19e7eec03acbf60bb4025d9
+[16:02:15] [INFO] 使用文件名中的哈希: fe4515157138d074824393b5bbeb50c89832f2f3786b81cb7dcd9cb374be2211
+[16:02:15] [INFO] 使用文件名中的哈希: 00fb903646814dd1eee9d61b6469758f7336f3d1aecafc7b83f17c7461d69554
+[16:02:15] [INFO] 使用文件名中的哈希: 0750364d9b826074bdbb9f2ee4ed5bcd63413a104f33976bf25ccf7e4b883fd0
+[16:02:15] [INFO] 使用文件名中的哈希: 07cfd07efbc842c5b2b8ff3b2301bce2e69d2ee678a6719ff827ff3f7a7d9e57
+[16:02:15] [INFO] 使用文件名中的哈希: 092f5a02d31c6f28c280a26b3944841fd969f8ab4e1828b9b102b4a10dad954a
+[16:02:15] [INFO] 使用文件名中的哈希: 12c9e2045c5c5dd598d12f36783e5f7d27fcce1e6a11c8cafdf84902862ab8ab
+[16:02:15] [INFO] 使用文件名中的哈希: 1a961d1c3e66cd30b2b12935252b0b58fea9f3337fa6f9aa9bddd0b88b712e7d
+[16:02:15] [INFO] 使用文件名中的哈希: 1f4911e60883d07abd00001e71ae679039641827233f1afd58db820cd12f82be
+[16:02:15] [INFO] 使用文件名中的哈希: 25dec9e4e31e8d0a41d05ce7aee68b201fa19fbe4b00615d09e73f8abdc836d8
+[16:02:15] [INFO] 使用文件名中的哈希: 26a288319143be174c59e1dd7157814ca7e5a61a92cc67e6e80976dc829e1ca7
+[16:02:15] [INFO] 使用文件名中的哈希: 2a7fd543df65ef5508e2a9fc7abc2c7b0c6afdb7cf36705031b1f319036c3c44
+[16:02:15] [INFO] 使用文件名中的哈希: 2cd2c89c42267d710cd66780f1971fbf653bbfba906f6fbde94b3d3a06e121c8
+[16:02:15] [INFO] 使用文件名中的哈希: 34c14a263721bd554fd9b12309fc9229bf282b861211175df335cceb5c2b57ac
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/34c14a263721bd554fd9b12309fc9229bf282b861211175df335cceb5c2b57ac.webp (284.93KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: 35ef23a8234f4f2308af3372b3ae1f9109b06991a6e58335a2eb43071372310c
+[16:02:15] [INFO] 使用文件名中的哈希: 38168b26217a3f8e1e834c9636c292da9e774c8a7c7ac8ae37dbd8a9e2c6bb34
+[16:02:15] [INFO] 使用文件名中的哈希: 4019e17a025d4131dca50432a8f48307154220a616ffd26c8072aa9aef1d6767
+[16:02:15] [INFO] 使用文件名中的哈希: 44eca1d7c2dede6e9c78295ab99dc81f9e72ce75990a4ddcec25821e4b046688
+[16:02:15] [INFO] 使用文件名中的哈希: 453eff209f9b6c14e69e65ddc1debed21d600c1a39e4081e9947db4e8d66164e
+[16:02:15] [INFO] 使用文件名中的哈希: 539c39b85b0fae48673d8c2b0e5216b290d21206f17955ef67bf8dd1a235a02e
+[16:02:15] [INFO] 使用文件名中的哈希: 548277256825afa7e85e2e7036d29c7f9924d3ac4e56468b7ccc758130bc94d4
+[16:02:15] [INFO] 使用文件名中的哈希: 56c54f1f86cac797b080bdbef653aaecbe15355adaf1b51202bac192f5261871
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/56c54f1f86cac797b080bdbef653aaecbe15355adaf1b51202bac192f5261871.webp (269.41KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: 5e25a5f08c90265307c26e0d2481bc25be37d32e4ecb1f2ff81d0bb47b53d516
+[16:02:15] [INFO] 使用文件名中的哈希: 6247622f411e08519ba7979bc6a3b2b407777e2e05371dcd0735cba3027cc388
+[16:02:15] [INFO] 使用文件名中的哈希: 637a853d23c2e16832e7411d5622c987475be623cb2d172fe0426e9a9f57169d
+[16:02:15] [INFO] 使用文件名中的哈希: 6bfa687d6a9ff023d7abebc9dce28d48c4971134c6c43a34bb1fe0c3c0e4bc62
+[16:02:15] [INFO] 使用文件名中的哈希: 71fedf6f03fe91fe2f9c87282daa55cffe69419b3f5e3fca4ea7f244bcf00e17
+[16:02:15] [INFO] 使用文件名中的哈希: 773f87ed8ae997f368aa7eafd1d567dae31c6017cb5021352c91bc3b2a20fbd5
+[16:02:15] [INFO] 使用文件名中的哈希: 787b9833f1ebf51cbf3e84335ce5beea0196d923449e57e0046fa90f97ecf673
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/787b9833f1ebf51cbf3e84335ce5beea0196d923449e57e0046fa90f97ecf673.webp (289.89KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: 7f3fe08c206f8f2ef42821ec947b0e16548eefabbfa1561d35169e4db2bb5629
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/7f3fe08c206f8f2ef42821ec947b0e16548eefabbfa1561d35169e4db2bb5629.webp (276.11KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: 83c50cc27d9348672a9cfc4280dc2f768da81518e9ffca5e1e70885c82982cfa
+[16:02:15] [INFO] 使用文件名中的哈希: 876a54a3f2aca78989e19d851e65f9dbc7ab2430d638f36e81014769d953878a
+[16:02:15] [INFO] 使用文件名中的哈希: 8e348af74252a37e9e9e96446f45aefad1711b8de4320925b4a90aa58bac67b5
+[16:02:15] [INFO] 使用文件名中的哈希: 963911ed0060a34cdd3bde1e056d14d986bc7636f7dfdc41be7c0f164b8882b9
+[16:02:15] [INFO] 使用文件名中的哈希: 9a126fa3e82d38e0c1a5f4068cb87ae605fbd016822d219667b5d9b104d5e2cc
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/9a126fa3e82d38e0c1a5f4068cb87ae605fbd016822d219667b5d9b104d5e2cc.webp (296.5KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: a2109573c09ad1d3453069dbcd8ee9c1f96e1f4ec1e116812e8524a41121279d
+[16:02:15] [INFO] 使用文件名中的哈希: ac9ac2cf943bed3242896cea25177886e93484ab2d8a878e2490dea1b494d58f
+[16:02:15] [INFO] 使用文件名中的哈希: ad0439303e4707029b75bce420581df4170444cae5b69e3be2ce370f924b6ed7
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/ad0439303e4707029b75bce420581df4170444cae5b69e3be2ce370f924b6ed7.webp (272.6KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: b0dd0269891bec79b836b3c139773b33af06fd1b5f2696fa58c39b5c9f7a4971
+[16:02:15] [INFO] 使用文件名中的哈希: b8f4aab9b53245abe97650e5476d9d85d8547bee326a182c9d368e47733286f2
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/b8f4aab9b53245abe97650e5476d9d85d8547bee326a182c9d368e47733286f2.webp (290.94KB)，加入压缩队列
+[16:02:15] [INFO] 使用文件名中的哈希: b98582512e23fb3720bb2731905849b20a076efd60b10c2e421d1ce04b812ac2
+[16:02:15] [INFO] 使用文件名中的哈希: bc00fbe6c0b076b771906401d8dd93f9990fec65d5facc7e5c983df464343fe6
+[16:02:15] [INFO] 使用文件名中的哈希: cba43187c03b062945b4a4530e16b932841c856f544e33b9728abd27bde2f126
+[16:02:15] [INFO] 使用文件名中的哈希: cdd77be33544377cc9bb686788e2704f4784cf3b039556abac827750e1e59565
+[16:02:15] [INFO] 使用文件名中的哈希: ce0c4eeb1b44d41ea642195111b1cd687b4e97952301085779eba59cd8b62eb9
+[16:02:15] [INFO] 使用文件名中的哈希: cede591da5c68e2fb2d8f8d12f897eb28d7e98592d3fdca38d276f54dc5b54d5
+[16:02:15] [INFO] 使用文件名中的哈希: d93495181cfcf4b3936d8ab8535ae3a6e8c2cec9b8f775510a405896fa3b7f92
+[16:02:15] [INFO] 使用文件名中的哈希: da2eed733414773af3bc8a3cf29e0f9128cc251cc44d459d0928b9ac8123985f
+[16:02:15] [INFO] 使用文件名中的哈希: e14ebee033239d885e052bdfbdc62757b329bd5f2e4af3aa942b719f947abb4f
+[16:02:15] [INFO] 使用文件名中的哈希: f2baf5c793a4767045d840f760a8928b83bc0a8c140c55b079a8a08016870a45
+[16:02:15] [INFO] 使用文件名中的哈希: f8491327d19c9d1a3fd32693a2a61f65033eebf0f3cc4f39c2d20704dba185a1
+[16:02:15] [INFO] 使用文件名中的哈希: f9a4de0850a5054f886302e81805d35ec7671c4edfdd026d6f59db48424b0011
+[16:02:15] [INFO] 刷新发现超大文件: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/f9a4de0850a5054f886302e81805d35ec7671c4edfdd026d6f59db48424b0011.webp (299.67KB)，加入压缩队列
+[16:02:20] [INFO] smartCompress开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/b8f4aab9b53245abe97650e5476d9d85d8547bee326a182c9d368e47733286f2.webp, 大小: 290.94KB
+[16:02:20] [WARNING] 文件超过最大容许250KB (290.94KB)，开始智能压缩
+[16:02:20] [INFO] 压缩工具检测: Imagick=YES, GD=YES, exec=YES
+[16:02:21] [INFO] 开始质量压缩...
+[16:02:21] [INFO] compressWithImagick开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/b8f4aab9b53245abe97650e5476d9d85d8547bee326a182c9d368e47733286f2.webp, 原始大小: 290.94KB, 目标: 200KB
+[16:02:21] [INFO] Imagick检测到格式: WEBP, 尺寸: 1920x1080
+[16:02:22] [INFO] Imagick压缩成功: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/b8f4aab9b53245abe97650e5476d9d85d8547bee326a182c9d368e47733286f2.webp, 297920B -> 173898B, quality=80, mode=aggressive
+[16:02:23] [INFO] 压缩后降噪完成: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/b8f4aab9b53245abe97650e5476d9d85d8547bee326a182c9d368e47733286f2.webp
+[16:02:23] [INFO] smartCompress开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/34c14a263721bd554fd9b12309fc9229bf282b861211175df335cceb5c2b57ac.webp, 大小: 284.93KB
+[16:02:23] [WARNING] 文件超过最大容许250KB (284.93KB)，开始智能压缩
+[16:02:23] [INFO] 压缩工具检测: Imagick=YES, GD=YES, exec=YES
+[16:02:23] [INFO] 开始质量压缩...
+[16:02:23] [INFO] compressWithImagick开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/34c14a263721bd554fd9b12309fc9229bf282b861211175df335cceb5c2b57ac.webp, 原始大小: 284.93KB, 目标: 200KB
+[16:02:23] [INFO] Imagick检测到格式: WEBP, 尺寸: 2560x1707
+[16:02:52] [INFO] Imagick压缩成功: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/34c14a263721bd554fd9b12309fc9229bf282b861211175df335cceb5c2b57ac.webp, 291770B -> 174274B, quality=80, mode=aggressive
+[16:02:53] [INFO] 压缩后降噪完成: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/34c14a263721bd554fd9b12309fc9229bf282b861211175df335cceb5c2b57ac.webp
+[16:02:53] [INFO] smartCompress开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/620b08d90137bd4723161a1759bfa968143f171587892978e1ec94c393baa86f.webp, 大小: 272.55KB
+[16:02:53] [WARNING] 文件超过最大容许250KB (272.55KB)，开始智能压缩
+[16:02:53] [INFO] 压缩工具检测: Imagick=YES, GD=YES, exec=YES
+[16:02:53] [INFO] 开始质量压缩...
+[16:02:53] [INFO] compressWithImagick开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/620b08d90137bd4723161a1759bfa968143f171587892978e1ec94c393baa86f.webp, 原始大小: 272.55KB, 目标: 200KB
+[16:02:53] [INFO] Imagick检测到格式: WEBP, 尺寸: 1726x2560
+[16:03:20] [INFO] Imagick压缩成功: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/620b08d90137bd4723161a1759bfa968143f171587892978e1ec94c393baa86f.webp, 279094B -> 147712B, quality=80, mode=aggressive
+[16:03:21] [INFO] 压缩后降噪完成: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/620b08d90137bd4723161a1759bfa968143f171587892978e1ec94c393baa86f.webp
+[16:03:21] [INFO] smartCompress开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/87772c2366138436f0762dc0539d4b4606440560a8d943b434055002241030c2.webp, 大小: 288.81KB
+[16:03:21] [WARNING] 文件超过最大容许250KB (288.81KB)，开始智能压缩
+[16:03:21] [INFO] 压缩工具检测: Imagick=YES, GD=YES, exec=YES
+[16:03:21] [INFO] 开始质量压缩...
+[16:03:21] [INFO] compressWithImagick开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/87772c2366138436f0762dc0539d4b4606440560a8d943b434055002241030c2.webp, 原始大小: 288.81KB, 目标: 200KB
+[16:03:21] [INFO] Imagick检测到格式: WEBP, 尺寸: 1810x2560
+[16:03:44] [INFO] cwebp压缩成功: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/87772c2366138436f0762dc0539d4b4606440560a8d943b434055002241030c2.webp, 295742B -> 189376B, quality=35, mode=aggressive
+[16:03:45] [INFO] 压缩后降噪完成: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/87772c2366138436f0762dc0539d4b4606440560a8d943b434055002241030c2.webp
+[16:03:45] [INFO] smartCompress开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/a8991e1380282cc93d207e373509fffcb7812162bbd246705a8906ed788529ed.webp, 大小: 259.21KB
+[16:03:45] [WARNING] 文件超过最大容许250KB (259.21KB)，开始智能压缩
+[16:03:45] [INFO] 压缩工具检测: Imagick=YES, GD=YES, exec=YES
+[16:03:45] [INFO] 开始质量压缩...
+[16:03:45] [INFO] compressWithImagick开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/a8991e1380282cc93d207e373509fffcb7812162bbd246705a8906ed788529ed.webp, 原始大小: 259.21KB, 目标: 200KB
+[16:03:45] [INFO] Imagick检测到格式: WEBP, 尺寸: 1809x2560
+[16:04:16] [INFO] cwebp压缩成功: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/a8991e1380282cc93d207e373509fffcb7812162bbd246705a8906ed788529ed.webp, 265426B -> 203888B, quality=45, mode=aggressive
+[16:04:17] [INFO] 压缩后降噪完成: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/a8991e1380282cc93d207e373509fffcb7812162bbd246705a8906ed788529ed.webp
+[16:04:17] [INFO] smartCompress开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/787b9833f1ebf51cbf3e84335ce5beea0196d923449e57e0046fa90f97ecf673.webp, 大小: 289.89KB
+[16:04:17] [WARNING] 文件超过最大容许250KB (289.89KB)，开始智能压缩
+[16:04:17] [INFO] 压缩工具检测: Imagick=YES, GD=YES, exec=YES
+[16:04:17] [INFO] 开始质量压缩...
+[16:04:17] [INFO] compressWithImagick开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/787b9833f1ebf51cbf3e84335ce5beea0196d923449e57e0046fa90f97ecf673.webp, 原始大小: 289.89KB, 目标: 200KB
+[16:04:17] [INFO] Imagick检测到格式: WEBP, 尺寸: 2560x1512
+[16:04:29] [INFO] cwebp压缩成功: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/787b9833f1ebf51cbf3e84335ce5beea0196d923449e57e0046fa90f97ecf673.webp, 296846B -> 204374B, quality=40, mode=aggressive
+[16:04:31] [INFO] 压缩后降噪完成: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/pc/787b9833f1ebf51cbf3e84335ce5beea0196d923449e57e0046fa90f97ecf673.webp
+[16:04:31] [INFO] smartCompress开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/49870033b677d743834e5a05218efe603cad7d92a98a06e61a159bc95d75dca8.webp, 大小: 298.45KB
+[16:04:31] [WARNING] 文件超过最大容许250KB (298.45KB)，开始智能压缩
+[16:04:31] [INFO] 压缩工具检测: Imagick=YES, GD=YES, exec=YES
+[16:04:31] [INFO] 开始质量压缩...
+[16:04:31] [INFO] compressWithImagick开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/49870033b677d743834e5a05218efe603cad7d92a98a06e61a159bc95d75dca8.webp, 原始大小: 298.45KB, 目标: 200KB
+[16:04:31] [INFO] Imagick检测到格式: WEBP, 尺寸: 1000x1400
+[16:04:32] [INFO] Imagick压缩成功: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/49870033b677d743834e5a05218efe603cad7d92a98a06e61a159bc95d75dca8.webp, 305612B -> 146682B, quality=80, mode=aggressive
+[16:04:33] [INFO] 压缩后降噪完成: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/49870033b677d743834e5a05218efe603cad7d92a98a06e61a159bc95d75dca8.webp
+[16:04:33] [INFO] smartCompress开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/a51b17f35640f05baa119f0e9d8f19c26fdd0ebc8a9aa92dc105942aeea669b9.webp, 大小: 253.87KB
+[16:04:33] [WARNING] 文件超过最大容许250KB (253.87KB)，开始智能压缩
+[16:04:33] [INFO] 压缩工具检测: Imagick=YES, GD=YES, exec=YES
+[16:04:33] [INFO] 开始质量压缩...
+[16:04:33] [INFO] compressWithImagick开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/a51b17f35640f05baa119f0e9d8f19c26fdd0ebc8a9aa92dc105942aeea669b9.webp, 原始大小: 253.87KB, 目标: 200KB
+[16:04:33] [INFO] Imagick检测到格式: WEBP, 尺寸: 1440x2560
+[16:04:37] [INFO] Imagick压缩成功: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/a51b17f35640f05baa119f0e9d8f19c26fdd0ebc8a9aa92dc105942aeea669b9.webp, 259958B -> 166718B, quality=80, mode=aggressive
+[16:04:38] [INFO] 压缩后降噪完成: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/a51b17f35640f05baa119f0e9d8f19c26fdd0ebc8a9aa92dc105942aeea669b9.webp
+[16:04:38] [INFO] smartCompress开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/2fe91094c2aa8cddffd847321ba05524001bcf8b88631a5437c0fc85c9f4cc9d.webp, 大小: 284.8KB
+[16:04:38] [WARNING] 文件超过最大容许250KB (284.8KB)，开始智能压缩
+[16:04:38] [INFO] 压缩工具检测: Imagick=YES, GD=YES, exec=YES
+[16:04:38] [INFO] 开始质量压缩...
+[16:04:38] [INFO] compressWithImagick开始: /www/wwwroot/img.api.cartol.top/public/uploads/cartol/mobile/2fe91094c2aa8cddffd847321ba05524001bcf8b88631a5437c0fc85c9f4cc9d.webp, 原始大小: 284.8KB, 目标: 200KB
+[16:04:38] [INFO] Imagick检测到格式: WEBP, 尺寸: 2102x2560
+[17:36:07] [INFO] 分类不存在: favicon.ico
+[17:36:07] [INFO] 分类不存在: favicon.ico
+[18:32:04] [INFO] 分类不存在: favicon.ico
+[18:32:04] [INFO] 分类不存在: favicon.ico
+[19:43:13] [INFO] 分类不存在: favicon.ico
+[19:43:13] [INFO] 分类不存在: favicon.ico
+[20:12:42] [INFO] 分类不存在: favicon.ico
+[20:12:42] [INFO] 分类不存在: favicon.ico
+[20:12:46] [INFO] 分类不存在: favicon.ico
+[20:12:46] [INFO] 分类不存在: favicon.ico
+[21:27:22] [INFO] 分类不存在: favicon.ico
+[21:27:22] [INFO] 分类不存在: favicon.ico
+[23:31:16] [INFO] 分类不存在: favicon.ico
+[23:31:16] [INFO] 分类不存在: favicon.ico
+[23:43:16] [INFO] 分类不存在: favicon.ico
+[23:43:16] [INFO] 分类不存在: favicon.ico
