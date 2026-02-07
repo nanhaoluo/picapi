@@ -199,6 +199,11 @@ class BackgroundTaskProcessor
 	 */
 	private function getPendingTasks(int $limit = 10): array
 	{
+		if ($limit <= 0) {
+			Logger::warning('Invalid limit value, using default: 10');
+			$limit = 10;
+		}
+		
 		$tasks = [];
 		$files = glob($this->queueDir . '/*.json') ?: [];
 		
@@ -208,10 +213,21 @@ class BackgroundTaskProcessor
 			}
 			
 			$content = @file_get_contents($file);
-			if (!$content) continue;
+			if ($content === false) {
+				Logger::warning("Failed to read task file: $file");
+				continue;
+			}
 			
 			$task = json_decode($content, true);
-			if (!$task || !isset($task['status'])) continue;
+			if (!is_array($task)) {
+				Logger::warning("Invalid task JSON: $file");
+				continue;
+			}
+			
+			if (!isset($task['status'])) {
+				Logger::warning("Task missing status field: $file");
+				continue;
+			}
 			
 			if ($task['status'] === 'pending') {
 				$tasks[] = $task;
@@ -231,8 +247,25 @@ class BackgroundTaskProcessor
 	 */
 	private function saveTask(array $task): void
 	{
+		if (!isset($task['id'])) {
+			Logger::error('Task ID is required');
+			throw new \InvalidArgumentException('Task ID is required');
+		}
+		
 		$filePath = $this->queueDir . '/' . $task['id'] . '.json';
-		file_put_contents($filePath, json_encode($task, JSON_PRETTY_PRINT));
+		$json = json_encode($task, JSON_PRETTY_PRINT);
+		
+		if ($json === false) {
+			Logger::error('Failed to encode task JSON');
+			throw new \RuntimeException('Failed to encode task JSON');
+		}
+		
+		$result = @file_put_contents($filePath, $json, LOCK_EX);
+		
+		if ($result === false) {
+			Logger::error("Failed to save task file: $filePath");
+			throw new \RuntimeException("Failed to save task file: $filePath");
+		}
 	}
 	
 	/**
@@ -240,17 +273,48 @@ class BackgroundTaskProcessor
 	 */
 	private function updateTaskStatus(string $taskId, string $status): void
 	{
-		$filePath = $this->queueDir . '/' . $taskId . '.json';
-		
-		if (!file_exists($filePath)) {
+		if (empty($taskId)) {
+			Logger::error('Task ID cannot be empty');
 			return;
 		}
 		
-		$task = json_decode(file_get_contents($filePath), true);
+		if (empty($status)) {
+			Logger::error('Status cannot be empty');
+			return;
+		}
+		
+		$filePath = $this->queueDir . '/' . $taskId . '.json';
+		
+		if (!file_exists($filePath)) {
+			Logger::warning("Task file not found: $filePath");
+			return;
+		}
+		
+		$content = @file_get_contents($filePath);
+		if ($content === false) {
+			Logger::error("Failed to read task file: $filePath");
+			return;
+		}
+		
+		$task = json_decode($content, true);
+		if (!is_array($task)) {
+			Logger::error("Invalid task JSON: $filePath");
+			return;
+		}
+		
 		$task['status'] = $status;
 		$task['updated_at'] = time();
 		
-		file_put_contents($filePath, json_encode($task, JSON_PRETTY_PRINT));
+		$json = json_encode($task, JSON_PRETTY_PRINT);
+		if ($json === false) {
+			Logger::error("Failed to encode task JSON: $filePath");
+			return;
+		}
+		
+		$result = @file_put_contents($filePath, $json, LOCK_EX);
+		if ($result === false) {
+			Logger::error("Failed to update task file: $filePath");
+		}
 	}
 	
 	/**
@@ -258,17 +322,43 @@ class BackgroundTaskProcessor
 	 */
 	private function updateTaskResult(string $taskId, array $result): void
 	{
-		$filePath = $this->queueDir . '/' . $taskId . '.json';
-		
-		if (!file_exists($filePath)) {
+		if (empty($taskId)) {
+			Logger::error('Task ID cannot be empty');
 			return;
 		}
 		
-		$task = json_decode(file_get_contents($filePath), true);
+		$filePath = $this->queueDir . '/' . $taskId . '.json';
+		
+		if (!file_exists($filePath)) {
+			Logger::warning("Task file not found: $filePath");
+			return;
+		}
+		
+		$content = @file_get_contents($filePath);
+		if ($content === false) {
+			Logger::error("Failed to read task file: $filePath");
+			return;
+		}
+		
+		$task = json_decode($content, true);
+		if (!is_array($task)) {
+			Logger::error("Invalid task JSON: $filePath");
+			return;
+		}
+		
 		$task['result'] = $result;
 		$task['updated_at'] = time();
 		
-		file_put_contents($filePath, json_encode($task, JSON_PRETTY_PRINT));
+		$json = json_encode($task, JSON_PRETTY_PRINT);
+		if ($json === false) {
+			Logger::error("Failed to encode task JSON: $filePath");
+			return;
+		}
+		
+		$writeResult = @file_put_contents($filePath, $json, LOCK_EX);
+		if ($writeResult === false) {
+			Logger::error("Failed to update task result: $filePath");
+		}
 	}
 	
 	/**
@@ -276,19 +366,50 @@ class BackgroundTaskProcessor
 	 */
 	private function markTaskFailed(string $taskId, string $error): void
 	{
-		$filePath = $this->queueDir . '/' . $taskId . '.json';
-		
-		if (!file_exists($filePath)) {
+		if (empty($taskId)) {
+			Logger::error('Task ID cannot be empty');
 			return;
 		}
 		
-		$task = json_decode(file_get_contents($filePath), true);
+		if (empty($error)) {
+			Logger::error('Error message cannot be empty');
+			return;
+		}
+		
+		$filePath = $this->queueDir . '/' . $taskId . '.json';
+		
+		if (!file_exists($filePath)) {
+			Logger::warning("Task file not found: $filePath");
+			return;
+		}
+		
+		$content = @file_get_contents($filePath);
+		if ($content === false) {
+			Logger::error("Failed to read task file: $filePath");
+			return;
+		}
+		
+		$task = json_decode($content, true);
+		if (!is_array($task)) {
+			Logger::error("Invalid task JSON: $filePath");
+			return;
+		}
+		
 		$task['status'] = 'failed';
 		$task['error'] = $error;
 		$task['attempts'] = ($task['attempts'] ?? 0) + 1;
 		$task['updated_at'] = time();
 		
-		file_put_contents($filePath, json_encode($task, JSON_PRETTY_PRINT));
+		$json = json_encode($task, JSON_PRETTY_PRINT);
+		if ($json === false) {
+			Logger::error("Failed to encode task JSON: $filePath");
+			return;
+		}
+		
+		$writeResult = @file_put_contents($filePath, $json, LOCK_EX);
+		if ($writeResult === false) {
+			Logger::error("Failed to mark task as failed: $filePath");
+		}
 	}
 	
 	/**
@@ -348,10 +469,21 @@ class BackgroundTaskProcessor
 		
 		foreach ($files as $file) {
 			$content = @file_get_contents($file);
-			if (!$content) continue;
+			if ($content === false) {
+				Logger::warning("Failed to read task file: $file");
+				continue;
+			}
 			
 			$task = json_decode($content, true);
-			if (!$task || !isset($task['status'])) continue;
+			if (!is_array($task)) {
+				Logger::warning("Invalid task JSON: $file");
+				continue;
+			}
+			
+			if (!isset($task['status'])) {
+				Logger::warning("Task missing status field: $file");
+				continue;
+			}
 			
 			$status = $task['status'];
 			if (isset($stats[$status])) {
