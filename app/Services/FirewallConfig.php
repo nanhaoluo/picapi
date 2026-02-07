@@ -180,6 +180,8 @@ class FirewallConfig
     
     /**
      * 加载配置
+     * 
+     * @return array 配置数组
      */
     private function loadConfig(): array
     {
@@ -188,15 +190,37 @@ class FirewallConfig
         }
         
         $content = @file_get_contents($this->configFile);
-        return $content ? (json_decode($content, true) ?: []) : [];
+        if ($content === false) {
+            Logger::error("Failed to read firewall config file: {$this->configFile}");
+            return [];
+        }
+        
+        $data = @json_decode($content, true);
+        if (!is_array($data)) {
+            Logger::warning("Invalid JSON in firewall config file: {$this->configFile}");
+            return [];
+        }
+        
+        return $data;
     }
     
     /**
      * 保存配置
+     * 
+     * @param array $config 配置数组
      */
     private function saveConfig(array $config): void
     {
-        @file_put_contents($this->configFile, json_encode($config, JSON_PRETTY_PRINT), LOCK_EX);
+        $json = json_encode($config, JSON_PRETTY_PRINT);
+        if ($json === false) {
+            Logger::error("Failed to encode firewall config to JSON");
+            return;
+        }
+        
+        $result = @file_put_contents($this->configFile, $json, LOCK_EX);
+        if ($result === false) {
+            Logger::error("Failed to write firewall config file: {$this->configFile}");
+        }
     }
     
     /**

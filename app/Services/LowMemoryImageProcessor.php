@@ -181,17 +181,28 @@ class LowMemoryImageProcessor
     
     /**
      * 检测MIME类型（不使用finfo扩展）
+     * 
+     * @param string $filePath 文件路径
+     * @return string MIME类型
      */
     public static function detectMimeType(string $filePath): string
     {
         // 读取文件头
-        $handle = fopen($filePath, 'rb');
-        if (!$handle) {
+        $handle = @fopen($filePath, 'rb');
+        if ($handle === false) {
+            Logger::error("Cannot open file for MIME detection: $filePath");
             return 'application/octet-stream';
         }
         
-        $header = fread($handle, 16);
+        $header = @fread($handle, 16);
         fclose($handle);
+        
+        if ($header === false || strlen($header) < 4) {
+            Logger::warning("Failed to read file header: $filePath");
+            // 使用getimagesize作为备选
+            $info = @getimagesize($filePath);
+            return $info && isset($info['mime']) ? $info['mime'] : 'application/octet-stream';
+        }
         
         // 检查魔数
         if (substr($header, 0, 3) === "\xFF\xD8\xFF") {
@@ -209,56 +220,89 @@ class LowMemoryImageProcessor
         
         // 使用getimagesize作为备选
         $info = @getimagesize($filePath);
-        if ($info && isset($info['mime'])) {
-            return $info['mime'];
-        }
-        
-        return 'application/octet-stream';
+        return $info && isset($info['mime']) ? $info['mime'] : 'application/octet-stream';
     }
     
     /**
      * 流式复制文件（低内存）
+     * 
+     * @param string $source 源文件路径
+     * @param string $destination 目标文件路径
+     * @param int $chunkSize 块大小
+     * @return bool 是否成功
      */
     public static function streamCopy(string $source, string $destination, int $chunkSize = 8192): bool
     {
-        $src = fopen($source, 'rb');
-        if (!$src) return false;
-        
-        $dst = fopen($destination, 'wb');
-        if (!$dst) {
-            fclose($src);
+        $src = @fopen($source, 'rb');
+        if ($src === false) {
+            Logger::error("Cannot open source file: $source");
             return false;
         }
         
-        while (!feof($src)) {
-            $chunk = fread($src, $chunkSize);
-            if ($chunk === false) break;
-            fwrite($dst, $chunk);
+        $dst = @fopen($destination, 'wb');
+        if ($dst === false) {
+            fclose($src);
+            Logger::error("Cannot open destination file: $destination");
+            return false;
         }
         
-        fclose($src);
-        fclose($dst);
+        try {
+            while (!feof($src)) {
+                $chunk = @fread($src, $chunkSize);
+                if ($chunk === false) {
+                    Logger::error("Failed to read chunk from: $source");
+                    break;
+                }
+                
+                $written = @fwrite($dst, $chunk);
+                if ($written === false) {
+                    Logger::error("Failed to write chunk to: $destination");
+                    break;
+                }
+            }
+        } finally {
+            fclose($src);
+            fclose($dst);
+        }
         
         return file_exists($destination);
     }
     
     /**
      * 计算文件哈希（流式，低内存）
+     * 
+     * @param string $filePath 文件路径
+     * @param string $algo 哈希算法
+     * @return string|null 哈希值，失败返回null
      */
     public static function streamHash(string $filePath, string $algo = 'sha256'): ?string
     {
         $ctx = hash_init($algo);
-        $handle = fopen($filePath, 'rb');
-        
-        if (!$handle) return null;
-        
-        while (!feof($handle)) {
-            $chunk = fread($handle, 8192);
-            if ($chunk === false) break;
-            hash_update($ctx, $chunk);
+        if ($ctx === false) {
+            Logger::error("Failed to initialize hash context");
+            return null;
         }
         
-        fclose($handle);
+        $handle = @fopen($filePath, 'rb');
+        if ($handle === false) {
+            Logger::error("Cannot open file for hashing: $filePath");
+            return null;
+        }
+        
+        try {
+            while (!feof($handle)) {
+                $chunk = @fread($handle, 8192);
+                if ($chunk === false) {
+                    Logger::error("Failed to read chunk for hashing: $filePath");
+                    fclose($handle);
+                    return null;
+                }
+                hash_update($ctx, $chunk);
+            }
+        } finally {
+            fclose($handle);
+        }
+        
         return hash_final($ctx);
     }
 }
