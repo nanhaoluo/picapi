@@ -53,11 +53,22 @@ class SecurityToken
         }
 
         if (file_exists($keyFile)) {
-            $this->masterKey = file_get_contents($keyFile);
+            $content = @file_get_contents($keyFile);
+            if ($content === false) {
+                Logger::error("Failed to read secret key file: $keyFile");
+                // 生成新密钥
+                $this->masterKey = bin2hex(random_bytes(64));
+            } else {
+                $this->masterKey = $content;
+            }
         } else {
             $this->masterKey = bin2hex(random_bytes(64));
-            @file_put_contents($keyFile, $this->masterKey);
-            @chmod($keyFile, 0600);
+            $result = @file_put_contents($keyFile, $this->masterKey);
+            if ($result === false) {
+                Logger::error("Failed to write secret key file: $keyFile");
+            } else {
+                @chmod($keyFile, 0600);
+            }
         }
         
         // 派生子密钥
@@ -392,6 +403,12 @@ class SecurityToken
         @chmod($file, 0600);
     }
     
+    /**
+     * 获取存储的令牌
+     * 
+     * @param string $tokenId 令牌ID
+     * @return array|null 令牌数据，不存在或过期返回null
+     */
     private function getStoredToken(string $tokenId): ?array
     {
         $safeId = preg_replace('/[^a-f0-9]/i', '', $tokenId);
@@ -401,9 +418,20 @@ class SecurityToken
             return null;
         }
         
-        $data = json_decode(file_get_contents($file), true);
+        $content = @file_get_contents($file);
+        if ($content === false) {
+            Logger::error("Failed to read token file: $file");
+            return null;
+        }
         
-        if ($data && ($data['expires_at'] ?? 0) < time()) {
+        $data = @json_decode($content, true);
+        if (!is_array($data)) {
+            Logger::warning("Invalid token data in file: $file");
+            @unlink($file);
+            return null;
+        }
+        
+        if (($data['expires_at'] ?? 0) < time()) {
             @unlink($file);
             return null;
         }
@@ -411,16 +439,33 @@ class SecurityToken
         return $data;
     }
     
+    /**
+     * 清理过期令牌
+     * 
+     * @return int 删除的令牌数量
+     */
     public function cleanup(): int
     {
         $deleted = 0;
-        foreach (glob($this->storageDir . '/*.json') ?: [] as $file) {
-            $data = @json_decode(@file_get_contents($file), true);
+        $files = @glob($this->storageDir . '/*.json');
+        if ($files === false) {
+            Logger::warning("Failed to glob token directory: {$this->storageDir}");
+            return 0;
+        }
+        
+        foreach ($files as $file) {
+            $content = @file_get_contents($file);
+            if ($content === false) {
+                continue;
+            }
+            
+            $data = @json_decode($content, true);
             if (!$data || ($data['expires_at'] ?? 0) < time()) {
                 @unlink($file);
                 $deleted++;
             }
         }
+        
         return $deleted;
     }
     

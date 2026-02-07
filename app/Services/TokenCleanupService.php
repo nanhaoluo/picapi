@@ -83,6 +83,8 @@ class TokenCleanupService
     
     /**
      * 检查是否应该执行清理
+     * 
+     * @return bool 是否需要清理
      */
     private function shouldCleanup(): bool
     {
@@ -91,7 +93,13 @@ class TokenCleanupService
             return true;
         }
         
-        $lastCleanup = (int)@file_get_contents($this->lastCleanupFile);
+        $content = @file_get_contents($this->lastCleanupFile);
+        if ($content === false) {
+            Logger::warning("Failed to read last cleanup file: {$this->lastCleanupFile}");
+            return true;
+        }
+        
+        $lastCleanup = (int)$content;
         $elapsed = time() - $lastCleanup;
         
         return $elapsed >= $this->cleanupInterval;
@@ -99,23 +107,38 @@ class TokenCleanupService
     
     /**
      * 获取锁（非阻塞）
+     * 
+     * @return bool 是否成功获取锁
      */
     private function acquireLock(): bool
     {
         // 检查锁文件是否存在
         if (file_exists($this->lockFile)) {
-            $lockTime = (int)@file_get_contents($this->lockFile);
-            
-            // 如果锁超时，删除旧锁
-            if (time() - $lockTime > $this->lockTimeout) {
+            $content = @file_get_contents($this->lockFile);
+            if ($content === false) {
+                Logger::warning("Failed to read lock file: {$this->lockFile}");
+                // 无法读取锁文件，尝试删除
                 @unlink($this->lockFile);
             } else {
-                return false; // 锁被占用
+                $lockTime = (int)$content;
+                
+                // 如果锁超时，删除旧锁
+                if (time() - $lockTime > $this->lockTimeout) {
+                    @unlink($this->lockFile);
+                } else {
+                    return false; // 锁被占用
+                }
             }
         }
         
         // 创建锁文件
-        return @file_put_contents($this->lockFile, time(), LOCK_EX) !== false;
+        $result = @file_put_contents($this->lockFile, time(), LOCK_EX);
+        if ($result === false) {
+            Logger::error("Failed to create lock file: {$this->lockFile}");
+            return false;
+        }
+        
+        return true;
     }
     
     /**
@@ -161,7 +184,10 @@ class TokenCleanupService
             }
             
             // 更新最后清理时间
-            @file_put_contents($this->lastCleanupFile, time());
+            $result = @file_put_contents($this->lastCleanupFile, time());
+            if ($result === false) {
+                Logger::error("Failed to update last cleanup file: {$this->lastCleanupFile}");
+            }
             
             return $result;
             
@@ -177,6 +203,8 @@ class TokenCleanupService
     /**
      * 清理其他过期数据
      * 可以扩展清理其他临时文件、缓存等
+     * 
+     * @return int 删除的文件数量
      */
     private function cleanupOtherExpiredData(): int
     {
@@ -186,8 +214,24 @@ class TokenCleanupService
         $tempDir = __DIR__ . '/../../storage/temp';
         if (is_dir($tempDir)) {
             $cutoff = time() - 86400; // 24小时前
-            foreach (glob($tempDir . '/*') ?: [] as $file) {
-                if (is_file($file) && filemtime($file) < $cutoff) {
+            $files = @glob($tempDir . '/*');
+            if ($files === false) {
+                Logger::warning("Failed to glob temp directory: $tempDir");
+                $files = [];
+            }
+            
+            foreach ($files as $file) {
+                if (!is_file($file)) {
+                    continue;
+                }
+                
+                $mtime = @filemtime($file);
+                if ($mtime === false) {
+                    Logger::warning("Failed to get mtime for file: $file");
+                    continue;
+                }
+                
+                if ($mtime < $cutoff) {
                     @unlink($file);
                     $deleted++;
                 }
@@ -198,8 +242,24 @@ class TokenCleanupService
         $logDir = __DIR__ . '/../../log';
         if (is_dir($logDir)) {
             $cutoff = time() - (86400 * 30); // 30天前
-            foreach (glob($logDir . '/*.log') ?: [] as $file) {
-                if (is_file($file) && filemtime($file) < $cutoff) {
+            $files = @glob($logDir . '/*.log');
+            if ($files === false) {
+                Logger::warning("Failed to glob log directory: $logDir");
+                $files = [];
+            }
+            
+            foreach ($files as $file) {
+                if (!is_file($file)) {
+                    continue;
+                }
+                
+                $mtime = @filemtime($file);
+                if ($mtime === false) {
+                    Logger::warning("Failed to get mtime for file: $file");
+                    continue;
+                }
+                
+                if ($mtime < $cutoff) {
                     @unlink($file);
                     $deleted++;
                 }
@@ -211,12 +271,17 @@ class TokenCleanupService
     
     /**
      * 获取清理统计信息
+     * 
+     * @return array 统计信息
      */
     public function getCleanupStats(): array
     {
         $lastCleanup = 0;
         if (file_exists($this->lastCleanupFile)) {
-            $lastCleanup = (int)@file_get_contents($this->lastCleanupFile);
+            $content = @file_get_contents($this->lastCleanupFile);
+            if ($content !== false) {
+                $lastCleanup = (int)$content;
+            }
         }
         
         $tokenDir = __DIR__ . '/../../storage/tokens';
@@ -224,9 +289,20 @@ class TokenCleanupService
         $expiredCount = 0;
         
         if (is_dir($tokenDir)) {
-            foreach (glob($tokenDir . '/*.json') ?: [] as $file) {
+            $files = @glob($tokenDir . '/*.json');
+            if ($files === false) {
+                Logger::warning("Failed to glob token directory: $tokenDir");
+                $files = [];
+            }
+            
+            foreach ($files as $file) {
                 $tokenCount++;
-                $data = @json_decode(@file_get_contents($file), true);
+                $content = @file_get_contents($file);
+                if ($content === false) {
+                    continue;
+                }
+                
+                $data = @json_decode($content, true);
                 if ($data && ($data['expires_at'] ?? 0) < time()) {
                     $expiredCount++;
                 }

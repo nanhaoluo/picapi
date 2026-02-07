@@ -286,16 +286,25 @@ class TaskQueue
     
     /**
      * 获取锁文件路径（跨平台）
+     * 
+     * @return string 锁文件路径
      */
     private function getLockFile(): string
     {
         $dir = __DIR__ . '/../../storage/queue';
-        if (!is_dir($dir)) @mkdir($dir, 0755, true);
+        if (!is_dir($dir)) {
+            $result = @mkdir($dir, 0755, true);
+            if (!$result) {
+                Logger::error("Failed to create queue directory: $dir");
+            }
+        }
         return $dir . '/task_worker.lock';
     }
     
     /**
      * 获取并发锁
+     * 
+     * @return bool 是否成功获取锁
      */
     private function acquireLock(): bool
     {
@@ -304,14 +313,23 @@ class TaskQueue
         // 检查锁是否过期（超过5分钟认为是死锁）
         if (file_exists($lockFile)) {
             $lockTime = @filemtime($lockFile);
-            if ($lockTime && (time() - $lockTime) > 300) {
+            if ($lockTime === false) {
+                Logger::warning("Failed to get lock file mtime: $lockFile");
+                @unlink($lockFile);
+            } elseif ((time() - $lockTime) > 300) {
                 @unlink($lockFile);
             } else {
                 return false;
             }
         }
         
-        return @file_put_contents($lockFile, getmypid()) !== false;
+        $result = @file_put_contents($lockFile, getmypid());
+        if ($result === false) {
+            Logger::error("Failed to create lock file: $lockFile");
+            return false;
+        }
+        
+        return true;
     }
     
     /**
@@ -324,19 +342,38 @@ class TaskQueue
     
     /**
      * 获取队列统计信息
+     * 
+     * @return array 统计信息
      */
     public function getStats(): array
     {
         $dir = __DIR__ . '/../../storage/queue/tasks';
-        if (!is_dir($dir)) return ['queued' => 0, 'processing' => 0, 'done' => 0, 'failed' => 0];
+        if (!is_dir($dir)) {
+            return ['queued' => 0, 'processing' => 0, 'done' => 0, 'failed' => 0];
+        }
         
         $stats = ['queued' => 0, 'processing' => 0, 'done' => 0, 'failed' => 0];
-        $files = glob($dir . '/*.json') ?: [];
+        $files = @glob($dir . '/*.json');
+        if ($files === false) {
+            Logger::warning("Failed to glob queue directory: $dir");
+            return $stats;
+        }
         
         foreach ($files as $file) {
-            $data = @json_decode(@file_get_contents($file), true);
+            $content = @file_get_contents($file);
+            if ($content === false) {
+                continue;
+            }
+            
+            $data = @json_decode($content, true);
+            if (!is_array($data)) {
+                continue;
+            }
+            
             $status = $data['status'] ?? 'unknown';
-            if (isset($stats[$status])) $stats[$status]++;
+            if (isset($stats[$status])) {
+                $stats[$status]++;
+            }
         }
         
         return $stats;
@@ -344,18 +381,36 @@ class TaskQueue
     
     /**
      * 清理已完成的任务（保留最近1小时的）
+     * 
+     * @return int 删除的任务数量
      */
     public function cleanup(): int
     {
         $dir = __DIR__ . '/../../storage/queue/tasks';
-        if (!is_dir($dir)) return 0;
+        if (!is_dir($dir)) {
+            return 0;
+        }
         
         $deleted = 0;
-        $files = glob($dir . '/*.json') ?: [];
+        $files = @glob($dir . '/*.json');
+        if ($files === false) {
+            Logger::warning("Failed to glob queue directory: $dir");
+            return 0;
+        }
+        
         $cutoff = time() - 3600; // 1小时前
         
         foreach ($files as $file) {
-            $data = @json_decode(@file_get_contents($file), true);
+            $content = @file_get_contents($file);
+            if ($content === false) {
+                continue;
+            }
+            
+            $data = @json_decode($content, true);
+            if (!is_array($data)) {
+                continue;
+            }
+            
             $status = $data['status'] ?? '';
             $updatedAt = $data['updated_at'] ?? 0;
             
