@@ -7,7 +7,16 @@ use App\Core\Logger;
 
 /**
  * 防火墙自动清理服务
- * 定期清理过期的速率限制文件和封禁记录
+ * 
+ * 功能说明：
+ * - 定期清理过期的速率限制文件
+ * - 清理过期的IP封禁记录
+ * - 支持普通清理和深度清理模式
+ * - 自动记录最后清理时间
+ * 
+ * 使用方式：
+ * $service = FirewallCleanupService::getInstance();
+ * $stats = $service->checkAndCleanup();
  */
 class FirewallCleanupService
 {
@@ -15,11 +24,19 @@ class FirewallCleanupService
 	private string $lastCleanupFile;
 	private int $cleanupInterval = 3600; // 默认每小时清理一次
 	
+	/**
+	 * 构造函数
+	 * 初始化清理时间记录文件路径
+	 */
 	public function __construct()
 	{
 		$this->lastCleanupFile = __DIR__ . '/../../storage/.last_firewall_cleanup';
 	}
 	
+	/**
+	 * 获取服务单例
+	 * @return self 服务实例
+	 */
 	public static function getInstance(): self
 	{
 		if (self::$instance === null) {
@@ -122,7 +139,8 @@ class FirewallCleanupService
 	
 	/**
 	 * 设置清理间隔
-	 * @param int $seconds 清理间隔（秒）
+	 * @param int $seconds 清理间隔（秒），最小5分钟
+	 * @return void
 	 */
 	public function setCleanupInterval(int $seconds): void
 	{
@@ -131,6 +149,7 @@ class FirewallCleanupService
 	
 	/**
 	 * 获取清理间隔
+	 * @return int 清理间隔（秒）
 	 */
 	public function getCleanupInterval(): int
 	{
@@ -139,6 +158,7 @@ class FirewallCleanupService
 	
 	/**
 	 * 获取下次清理时间
+	 * @return int|null 下次清理时间戳，如果从未清理过则返回当前时间
 	 */
 	public function getNextCleanupTime(): ?int
 	{
@@ -152,6 +172,7 @@ class FirewallCleanupService
 	
 	/**
 	 * 获取清理统计信息
+	 * @return array 包含最后清理时间、下次清理时间等信息
 	 */
 	public function getCleanupStats(): array
 	{

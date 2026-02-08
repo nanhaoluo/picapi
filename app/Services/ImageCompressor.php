@@ -764,7 +764,15 @@ class ImageCompressor
 
     /**
      * 压缩不兼容的WebP文件
-     * 优先使用Imagick，然后尝试cwebp命令行工具或PNG转换方式
+     * 
+     * 针对某些WebP文件格式不兼容的情况，使用多种方法尝试压缩：
+     * 1. 优先使用Imagick（支持更多WebP格式）
+     * 2. 尝试cwebp命令行工具
+     * 3. 通过PNG中转（dwebp -> PNG -> WebP）
+     * 
+     * @param string $filePath 文件路径
+     * @param int $targetSize 目标大小（字节）
+     * @return array 压缩结果
      */
     public function compressIncompatibleWebP(string $filePath, int $targetSize): array
     {
@@ -992,6 +1000,12 @@ class ImageCompressor
     
     /**
      * 检查exec函数是否可用
+     * 
+     * 检查项：
+     * 1. exec函数是否存在
+     * 2. exec是否在disable_functions中被禁用
+     * 
+     * @return bool 是否可用
      */
     public function isExecAvailable(): bool
     {
@@ -1005,6 +1019,11 @@ class ImageCompressor
     
     /**
      * 检查cwebp命令是否可用
+     * 
+     * 通过执行 cwebp -version 检测命令是否存在
+     * 结果会被缓存以提高性能
+     * 
+     * @return bool 是否可用
      */
     public function isCwebpAvailable(): bool
     {
@@ -1035,6 +1054,12 @@ class ImageCompressor
     
     /**
      * 检查dwebp命令是否可用
+     * 
+     * 通过执行 dwebp -version 检测命令是否存在
+     * 结果会被缓存以提高性能
+     * dwebp用于将WebP转换为PNG
+     * 
+     * @return bool 是否可用
      */
     public function isDwebpAvailable(): bool
     {
@@ -1064,7 +1089,14 @@ class ImageCompressor
     }
     
     /**
-     * 获取cwebp路径
+     * 获取cwebp命令路径
+     * 
+     * 查找顺序：
+     * 1. Windows: bin/cwebp.exe
+     * 2. Linux/Mac: bin/cwebp（需要可执行权限）
+     * 3. 系统PATH中的cwebp
+     * 
+     * @return string cwebp命令路径
      */
     private function getCwebpPath(): string
     {
@@ -1082,7 +1114,19 @@ class ImageCompressor
     
     /**
      * 应用轻微图像增强（降噪+锐化）
-     * 目的是在压缩后保持更好的清晰度，避免涂抹感
+     * 
+     * 目的：在压缩后保持更好的清晰度，避免涂抹感
+     * 
+     * 处理步骤：
+     * 1. despeckleImage - 轻量级降噪，不会造成涂抹
+     * 2. unsharpMaskImage - 自适应锐化
+     *    - radius=0: 让Imagick自动选择
+     *    - sigma=0.5: 轻微模糊半径
+     *    - amount=0.8: 锐化强度80%（适中）
+     *    - threshold=0.03: 只锐化对比度高于3%的边缘，避免锐化噪点
+     * 
+     * @param \Imagick $im Imagick对象
+     * @return void
      */
     private function applyEnhancement(\Imagick $im): void
     {
@@ -1107,7 +1151,12 @@ class ImageCompressor
     
     /**
      * 压缩后自动降噪
+     * 
      * 使用轻微降噪减少压缩产生的噪点，不会显著增加文件大小
+     * 使用 despeckle 进行轻微降噪，这是最保守的降噪方法，不会造成涂抹
+     * 
+     * @param string $filePath 文件路径
+     * @return bool 是否成功
      */
     public function applyDenoise(string $filePath): bool
     {

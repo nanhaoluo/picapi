@@ -57,7 +57,12 @@ class ImageUploader
     
     /**
      * 处理单文件上传
+     * 
+     * @param array $file 上传文件信息（$_FILES格式）
+     * @param int $userId 用户ID
+     * @param string|null $manualType 手动指定类型（pc/mobile），null则自动判断
      * @param bool $clientCompressed 是否已在客户端压缩
+     * @return array 上传结果
      */
     public function uploadSingleFile(array $file, int $userId, ?string $manualType = null, bool $clientCompressed = false): array
     {
@@ -98,6 +103,11 @@ class ImageUploader
     
     /**
      * 处理多文件上传
+     * 
+     * @param array $files 多文件上传信息（$_FILES格式）
+     * @param int $userId 用户ID
+     * @param string|null $manualType 手动指定类型（pc/mobile），null则自动判断
+     * @return array 上传结果，包含所有文件的处理结果
      */
     public function uploadMultipleFiles(array $files, int $userId, ?string $manualType = null): array
     {
@@ -119,6 +129,14 @@ class ImageUploader
     
     /**
      * 处理URL上传
+     * 
+     * 从远程URL下载图片并上传
+     * 
+     * @param string $url 图片URL
+     * @param int $userId 用户ID
+     * @param string|null $manualType 手动指定类型（pc/mobile），null则自动判断
+     * @param string|null $taskId 任务ID，用于跟踪下载进度
+     * @return array 上传结果
      */
     public function uploadFromUrl(string $url, int $userId, ?string $manualType = null, ?string $taskId = null): array
     {
@@ -158,6 +176,14 @@ class ImageUploader
 
     /**
      * 处理301跳转链接
+     * 
+     * 创建一个.url文件存储跳转目标URL
+     * 访问时会返回301重定向到目标URL
+     * 
+     * @param string $url 跳转目标URL
+     * @param int $userId 用户ID
+     * @param string|null $manualType 手动指定类型（pc/mobile），null则默认pc
+     * @return array 创建结果
      */
     public function create301Redirect(string $url, int $userId, ?string $manualType = null): array
     {
@@ -208,6 +234,13 @@ class ImageUploader
     
     /**
      * 处理ZIP批量导入
+     * 
+     * 从ZIP文件中提取所有图片并批量上传
+     * 
+     * @param array $file ZIP文件信息（$_FILES格式）
+     * @param int $userId 用户ID
+     * @param string|null $manualType 手动指定类型（pc/mobile），null则自动判断
+     * @return array 导入结果，包含导入数量、低分辨率数量、跳过数量等
      */
     public function uploadFromZip(array $file, int $userId, ?string $manualType = null): array
     {
@@ -276,6 +309,14 @@ class ImageUploader
     
     /**
      * 处理ZIP中的单个文件
+     * 
+     * @param \ZipArchive $zip ZIP对象
+     * @param string $zipPath ZIP文件路径
+     * @param string $entry 文件条目名称
+     * @param int $userId 用户ID
+     * @param string $username 用户名
+     * @param string|null $manualType 手动指定类型（pc/mobile），null则自动判断
+     * @return array 处理结果
      */
     private function processZipEntry(\ZipArchive $zip, string $zipPath, string $entry, int $userId, string $username, ?string $manualType): array
     {
@@ -412,7 +453,24 @@ class ImageUploader
 
     /**
      * 处理图片文件（核心方法）
+     * 
+     * 完整的图片处理流程：
+     * 1. 验证用户和MIME类型
+     * 2. 获取图片信息并确定类型（PC/Mobile）
+     * 3. 转换为WebP格式
+     * 4. 智能压缩（客户端已压缩的跳过）
+     * 5. 计算哈希并检查去重
+     * 6. 保存文件到目标目录
+     * 7. 生成缩略图
+     * 8. 保存到数据库
+     * 
+     * @param string $filePath 文件路径
+     * @param string $originalName 原始文件名
+     * @param int $userId 用户ID
+     * @param string|null $manualType 手动指定类型（pc/mobile），null则自动判断
+     * @param string|null $mimeFromHttp HTTP头中的MIME类型
      * @param bool $clientCompressed 是否已在客户端压缩
+     * @return array 处理结果
      */
     public function processImageFile(string $filePath, string $originalName, int $userId, ?string $manualType = null, ?string $mimeFromHttp = null, bool $clientCompressed = false): array
     {
@@ -576,6 +634,18 @@ class ImageUploader
     
     /**
      * 检测MIME类型（不依赖finfo扩展）
+     * 
+     * 检测方法（按优先级）：
+     * 1. LowMemoryImageProcessor的魔数检测（不需要finfo）
+     * 2. finfo扩展（如果可用）
+     * 3. getimagesize函数
+     * 4. HTTP头中的MIME类型
+     * 5. 文件扩展名映射
+     * 
+     * @param string $filePath 文件路径
+     * @param string $originalName 原始文件名
+     * @param string|null $mimeFromHttp HTTP头中的MIME类型
+     * @return string MIME类型
      */
     private function detectMimeType(string $filePath, string $originalName, ?string $mimeFromHttp = null): string
     {
@@ -613,6 +683,17 @@ class ImageUploader
 
     /**
      * 下载URL到临时文件
+     * 
+     * 使用cURL下载远程图片，支持：
+     * - 进度跟踪
+     * - 大小限制
+     * - 超时控制
+     * - SSL验证
+     * - 自动重定向
+     * 
+     * @param string $url 图片URL
+     * @param string $taskId 任务ID，用于跟踪进度
+     * @return array 下载结果，包含临时文件路径、原始文件名、MIME类型
      */
     private function downloadUrlToTemp(string $url, string $taskId): array
     {
@@ -724,6 +805,18 @@ class ImageUploader
         }
     }
 
+    /**
+     * 检查远程URL是否安全
+     * 
+     * 安全检查：
+     * 1. URL格式验证
+     * 2. 协议检查（仅允许http/https）
+     * 3. IP地址检查（禁止内网IP）
+     * 4. DNS解析检查（禁止解析到内网IP）
+     * 
+     * @param string $url URL地址
+     * @return bool 是否安全
+     */
     private function isSafeRemoteUrl(string $url): bool
     {
         $parts = parse_url($url);
@@ -760,6 +853,16 @@ class ImageUploader
         return true;
     }
 
+    /**
+     * 检查IP是否为公网IP
+     * 
+     * 排除：
+     * - 私有IP（10.x.x.x, 172.16-31.x.x, 192.168.x.x）
+     * - 保留IP（127.x.x.x, 0.0.0.0等）
+     * 
+     * @param string $ip IP地址
+     * @return bool 是否为公网IP
+     */
     private function isPublicIp(string $ip): bool
     {
         return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
@@ -767,6 +870,20 @@ class ImageUploader
     
     /**
      * 转换为WebP格式
+     * 
+     * 转换策略（按优先级）：
+     * 1. WebP文件直接复制（如果小于300KB）
+     * 2. 大文件优先使用cwebp命令行（不占用PHP内存）
+     * 3. 小文件使用GD库
+     * 4. 使用Imagick
+     * 5. 最后尝试cwebp命令行
+     * 
+     * 目标：生成小于300KB的WebP文件
+     * 
+     * @param string $source 源文件路径
+     * @param string $destination 目标文件路径
+     * @param string $mime 源文件MIME类型
+     * @return bool 是否成功
      */
     public function convertToWebP(string $source, string $destination, string $mime): bool
     {
@@ -936,6 +1053,16 @@ class ImageUploader
 
     /**
      * 生成缩略图
+     * 
+     * 生成策略（按优先级）：
+     * 1. 使用Imagick（质量最好）
+     * 2. 使用GD库
+     * 3. 使用cwebp命令行
+     * 
+     * @param string $source 源文件路径
+     * @param string $destination 目标文件路径
+     * @param int $maxWidth 最大宽度，默认300px
+     * @return bool 是否成功
      */
     public function generateThumbnail(string $source, string $destination, int $maxWidth = 300): bool
     {
@@ -1042,6 +1169,11 @@ class ImageUploader
     
     /**
      * 确保目录可写
+     * 
+     * 检查并创建目录，设置正确的权限
+     * 
+     * @param string $dir 目录路径
+     * @return bool 是否成功
      */
     public function ensureDirectoryWritable(string $dir): bool
     {
@@ -1064,7 +1196,14 @@ class ImageUploader
     }
     
     /**
-     * 获取cwebp路径
+     * 获取cwebp命令路径
+     * 
+     * 查找顺序：
+     * 1. Windows: bin/cwebp.exe
+     * 2. Linux/Mac: bin/cwebp（需要可执行权限）
+     * 3. 系统PATH中的cwebp
+     * 
+     * @return string cwebp命令路径
      */
     private function getCwebpPath(): string
     {
@@ -1082,6 +1221,14 @@ class ImageUploader
     
     /**
      * 获取服务路径
+     * 
+     * 生成图片的访问URL路径
+     * 
+     * @param string $username 用户名
+     * @param string $type 类型（pc/mobile）
+     * @param string $hash 文件哈希
+     * @param string $mime MIME类型（未使用，保留用于扩展）
+     * @return string URL路径
      */
     private function getServedPath(string $username, string $type, string $hash, string $mime): string
     {

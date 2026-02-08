@@ -6,7 +6,21 @@ use App\Services\FirewallConfig;
 
 /**
  * API 防火墙
- * 防止API被恶意调用导致服务器资源耗尽
+ * 
+ * 功能说明：
+ * - 防止API被恶意调用导致服务器资源耗尽
+ * - 提供IP黑白名单管理
+ * - 提供速率限制（Rate Limiting）
+ * - 提供登录失败保护
+ * - 提供可疑请求检测
+ * - 提供自动封禁机制
+ * 
+ * 使用方式：
+ * $firewall = Firewall::getInstance();
+ * $result = $firewall->check();
+ * if (!$result['allowed']) {
+ *     // 请求被拒绝
+ * }
  */
 class Firewall
 {
@@ -14,6 +28,10 @@ class Firewall
     private string $storageDir;
     private ?FirewallConfig $configService = null;
     
+    /**
+     * 构造函数
+     * 初始化防火墙存储目录
+     */
     public function __construct()
     {
         $this->storageDir = __DIR__ . '/../../storage/firewall';
@@ -22,6 +40,10 @@ class Firewall
         }
     }
     
+    /**
+     * 获取防火墙单例
+     * @return self 防火墙实例
+     */
     public static function getInstance(): self
     {
         if (self::$instance === null) {
@@ -32,6 +54,7 @@ class Firewall
     
     /**
      * 获取配置服务
+     * @return FirewallConfig 配置服务实例
      */
     private function getConfig(): FirewallConfig
     {
@@ -43,6 +66,18 @@ class Firewall
     
     /**
      * 检查请求是否允许通过
+     * 
+     * 检查顺序：
+     * 1. IP白名单（直接通过）
+     * 2. IP黑名单（永久封禁）
+     * 3. 临时封禁检查
+     * 4. 管理API未登录限流
+     * 5. 请求体大小检查
+     * 6. 高消耗API特殊限制
+     * 7. 普通速率限制
+     * 8. 可疑请求检测
+     * 
+     * @return array ['allowed' => bool, 'reason' => string, 'code' => int]
      */
     public function check(): array
     {
@@ -146,6 +181,11 @@ class Firewall
         return ['allowed' => true];
     }
     
+    /**
+     * 判断是否为高消耗API
+     * @param string $uri 请求URI
+     * @return bool 是否为高消耗API
+     */
     private function isHeavyApi(string $uri): bool
     {
         $path = parse_url($uri, PHP_URL_PATH);
@@ -157,6 +197,13 @@ class Firewall
         return false;
     }
     
+    /**
+     * 检查登录尝试是否允许
+     * 防止暴力破解攻击
+     * 
+     * @param string $username 用户名
+     * @return array ['allowed' => bool, 'reason' => string, 'code' => int]
+     */
     public function checkLoginAttempt(string $username): array
     {
         $config = $this->getConfig();
@@ -178,6 +225,13 @@ class Firewall
         return ['allowed' => true];
     }
     
+    /**
+     * 记录登录失败
+     * 用于跟踪暴力破解尝试
+     * 
+     * @param string $username 用户名
+     * @return void
+     */
     public function recordLoginFailure(string $username): void
     {
         $ip = $this->getClientIP();
@@ -195,6 +249,13 @@ class Firewall
         Logger::warning("登录失败: IP=$ip, username=$username");
     }
     
+    /**
+     * 清除登录失败记录
+     * 登录成功后调用
+     * 
+     * @param string $username 用户名
+     * @return void
+     */
     public function clearLoginFailures(string $username): void
     {
         $ip = $this->getClientIP();
@@ -202,6 +263,10 @@ class Firewall
         $this->deleteRateLimitData($key);
     }
     
+    /**
+     * 检查上传速率限制
+     * @return array ['allowed' => bool, 'count' => int, 'limit' => int]
+     */
     public function checkUploadRate(): array
     {
         $config = $this->getConfig();
@@ -211,6 +276,15 @@ class Firewall
             $config->get('upload_rate_window', 60));
     }
 
+    /**
+     * 检查速率限制
+     * 
+     * @param string $ip IP地址
+     * @param string $type 限制类型（guest/user/upload/heavy等）
+     * @param int $limit 限制次数
+     * @param int $window 时间窗口（秒）
+     * @return array ['allowed' => bool, 'count' => int, 'limit' => int]
+     */
     public function checkRateLimit(string $ip, string $type, int $limit, int $window): array
     {
         $key = "rate_{$type}_" . md5($ip);
@@ -230,6 +304,12 @@ class Firewall
         return ['allowed' => true, 'count' => $count + 1];
     }
     
+    /**
+     * 检查可疑请求
+     * 检测路径遍历、恶意扫描工具等
+     * 
+     * @return array ['allowed' => bool, 'reason' => string, 'code' => int]
+     */
     private function checkSuspiciousRequest(): array
     {
         $uri = $_SERVER['REQUEST_URI'] ?? '';
@@ -251,6 +331,22 @@ class Firewall
         return ['allowed' => true];
     }
     
+    /**
+     * 封禁IP地址
+     * 
+     * @param string $ip IP地址
+     * @param int $duration 封禁时长（秒），默认1小时
+     * @param string $reason 封禁原因
+     * @return void
+     */
+    /**
+     * 封禁IP地址
+     * 
+     * @param string $ip IP地址
+     * @param int $duration 封禁时长（秒），默认1小时
+     * @param string $reason 封禁原因
+     * @return void
+     */
     public function banIP(string $ip, int $duration = 3600, string $reason = ''): void
     {
         $banFile = $this->storageDir . '/banned_ips.json';
@@ -260,6 +356,12 @@ class Firewall
         Logger::warning("IP封禁: $ip, 原因: $reason");
     }
     
+    /**
+     * 解除IP封禁
+     * 
+     * @param string $ip IP地址
+     * @return void
+     */
     public function unbanIP(string $ip): void
     {
         $banFile = $this->storageDir . '/banned_ips.json';
@@ -268,6 +370,13 @@ class Firewall
         $this->saveJson($banFile, $bans);
     }
     
+    /**
+     * 检查IP是否被封禁
+     * 自动清理过期的封禁记录
+     * 
+     * @param string $ip IP地址
+     * @return bool 是否被封禁
+     */
     public function isIPBanned(string $ip): bool
     {
         $banFile = $this->storageDir . '/banned_ips.json';
@@ -282,6 +391,12 @@ class Firewall
         return true;
     }
     
+    /**
+     * 获取所有被封禁的IP列表
+     * 自动清理过期的封禁记录
+     * 
+     * @return array 封禁IP列表
+     */
     public function getBannedIPs(): array
     {
         $banFile = $this->storageDir . '/banned_ips.json';
@@ -292,6 +407,13 @@ class Firewall
         return $bans;
     }
     
+    /**
+     * 增加可疑请求计数
+     * 超过阈值自动封禁IP
+     * 
+     * @param string $ip IP地址
+     * @return void
+     */
     private function incrementSuspiciousCount(string $ip): void
     {
         $config = $this->getConfig();
@@ -313,6 +435,18 @@ class Firewall
         $this->saveRateLimitData($key, $data);
     }
     
+    /**
+     * 获取客户端真实IP地址
+     * 支持CDN和代理环境
+     * 
+     * 检查顺序：
+     * 1. Cloudflare: HTTP_CF_CONNECTING_IP
+     * 2. 真实IP: HTTP_X_REAL_IP
+     * 3. 转发IP: HTTP_X_FORWARDED_FOR
+     * 4. 远程地址: REMOTE_ADDR
+     * 
+     * @return string IP地址，失败返回 '0.0.0.0'
+     */
     public function getClientIP(): string
     {
         foreach (['HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR', 'REMOTE_ADDR'] as $header) {
@@ -329,18 +463,37 @@ class Firewall
         return '0.0.0.0';
     }
     
+    /**
+     * 获取速率限制数据
+     * 
+     * @param string $key 数据键名
+     * @return array 速率限制数据
+     */
     private function getRateLimitData(string $key): array
     {
         $file = $this->storageDir . '/rate_' . $key . '.json';
         return $this->loadJson($file);
     }
     
+    /**
+     * 保存速率限制数据
+     * 
+     * @param string $key 数据键名
+     * @param array $data 要保存的数据
+     * @return void
+     */
     private function saveRateLimitData(string $key, array $data): void
     {
         $file = $this->storageDir . '/rate_' . $key . '.json';
         $this->saveJson($file, $data);
     }
     
+    /**
+     * 删除速率限制数据
+     * 
+     * @param string $key 数据键名
+     * @return void
+     */
     private function deleteRateLimitData(string $key): void
     {
         $file = $this->storageDir . '/rate_' . $key . '.json';
