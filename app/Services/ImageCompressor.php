@@ -32,6 +32,8 @@ class ImageCompressor
     /**
      * 智能压缩入口
      * 根据文件大小自动选择压缩策略
+     * @param string $filePath 文件路径
+     * @return array 压缩结果
      */
     public function smartCompress(string $filePath): array
     {
@@ -43,12 +45,17 @@ class ImageCompressor
             return ['success' => false, 'error' => '文件不存在'];
         }
         
-        $originalSize = filesize($filePath);
+        $originalSize = @filesize($filePath);
+        if ($originalSize === false) {
+            Logger::error("smartCompress: 无法获取文件大小 $filePath");
+            return ['success' => false, 'error' => '无法获取文件大小'];
+        }
+        
         Logger::info("smartCompress开始: $filePath, 大小: " . round($originalSize/1024, 2) . "KB");
         
         // 检查图片尺寸，防止内存溢出
         $info = @getimagesize($filePath);
-        if ($info) {
+        if ($info && isset($info[0]) && isset($info[1])) {
             $pixels = $info[0] * $info[1];
             if ($pixels > self::MAX_PIXELS) {
                 Logger::warning("图片像素过高 ({$info[0]}x{$info[1]}={$pixels})，先缩小尺寸");
@@ -85,11 +92,12 @@ class ImageCompressor
         if ($resolutionResult['resized']) {
             Logger::info("分辨率限制: {$resolutionResult['original_width']}x{$resolutionResult['original_height']} -> {$resolutionResult['new_width']}x{$resolutionResult['new_height']}");
             clearstatcache(true, $filePath);
-            if (filesize($filePath) <= self::TARGET_SIZE) {
+            $newSize = @filesize($filePath);
+            if ($newSize !== false && $newSize <= self::TARGET_SIZE) {
                 return [
                     'success' => true,
                     'original_size' => round($originalSize / 1024, 2),
-                    'new_size' => round(filesize($filePath) / 1024, 2),
+                    'new_size' => round($newSize / 1024, 2),
                     'method' => 'resolution_limit'
                 ];
             }
@@ -134,6 +142,10 @@ class ImageCompressor
 
     /**
      * WebP质量压缩
+     * @param string $filePath 文件路径
+     * @param int $targetSize 目标大小（字节）
+     * @param bool $aggressive 是否激进模式
+     * @return array 压缩结果
      */
     public function compressWebP(string $filePath, int $targetSize, bool $aggressive = false): array
     {
@@ -141,7 +153,11 @@ class ImageCompressor
             return ['success' => false, 'error' => '文件不存在'];
         }
         
-        $originalSize = filesize($filePath);
+        $originalSize = @filesize($filePath);
+        if ($originalSize === false) {
+            Logger::error("compressWebP: 无法获取文件大小 $filePath");
+            return ['success' => false, 'error' => '无法获取文件大小'];
+        }
         
         if ($originalSize <= $targetSize) {
             return [
@@ -198,6 +214,13 @@ class ImageCompressor
     
     /**
      * 使用 Imagick 压缩
+     * @param string $filePath 文件路径
+     * @param int $targetSize 目标大小
+     * @param int $startQuality 起始质量
+     * @param int $minQuality 最小质量
+     * @param int $maxAttempts 最大尝试次数
+     * @param bool $aggressive 是否激进模式
+     * @return array 压缩结果
      */
     private function compressWithImagick(string $filePath, int $targetSize, int $startQuality, int $minQuality, int $maxAttempts, bool $aggressive): array
     {
@@ -206,7 +229,12 @@ class ImageCompressor
             return ['success' => false, 'error' => 'Imagick不可用'];
         }
         
-        $originalSize = filesize($filePath);
+        $originalSize = @filesize($filePath);
+        if ($originalSize === false) {
+            Logger::error("compressWithImagick: 无法获取文件大小");
+            return ['success' => false, 'error' => '无法获取文件大小'];
+        }
+        
         Logger::info("compressWithImagick开始: $filePath, 原始大小: " . round($originalSize/1024, 2) . "KB, 目标: " . round($targetSize/1024, 2) . "KB");
         
         try {
@@ -235,7 +263,12 @@ class ImageCompressor
                 $im->writeImage($tempPath);
                 
                 clearstatcache(true, $tempPath);
-                $newSize = filesize($tempPath);
+                $newSize = @filesize($tempPath);
+                if ($newSize === false) {
+                    Logger::warning("compressWithImagick: 无法获取临时文件大小");
+                    @unlink($tempPath);
+                    break;
+                }
                 
                 if ($newSize <= $targetSize && $newSize > 0) {
                     // 压缩成功后，对压缩后的图片再次应用增强
@@ -247,7 +280,12 @@ class ImageCompressor
                     
                     $im->clear();
                     $im->destroy();
-                    rename($tempPath, $filePath);
+                    
+                    if (!@rename($tempPath, $filePath)) {
+                        Logger::error("compressWithImagick: 无法重命名临时文件");
+                        @unlink($tempPath);
+                        return ['success' => false, 'error' => '无法保存压缩文件'];
+                    }
                     
                     Logger::info("Imagick压缩成功: $filePath, {$originalSize}B -> {$newSize}B, quality=$quality, mode=" . ($aggressive ? 'aggressive' : 'gentle'));
                     
@@ -278,6 +316,13 @@ class ImageCompressor
 
     /**
      * 使用 cwebp 命令行压缩
+     * @param string $filePath 文件路径
+     * @param int $targetSize 目标大小
+     * @param int $startQuality 起始质量
+     * @param int $minQuality 最小质量
+     * @param int $maxAttempts 最大尝试次数
+     * @param bool $aggressive 是否激进模式
+     * @return array 压缩结果
      */
     private function compressWithCwebp(string $filePath, int $targetSize, int $startQuality, int $minQuality, int $maxAttempts, bool $aggressive): array
     {
@@ -285,7 +330,11 @@ class ImageCompressor
             return ['success' => false, 'error' => 'exec不可用'];
         }
         
-        $originalSize = filesize($filePath);
+        $originalSize = @filesize($filePath);
+        if ($originalSize === false) {
+            return ['success' => false, 'error' => '无法获取文件大小'];
+        }
+        
         $bin = $this->getCwebpPath();
         
         $quality = $startQuality;
@@ -299,10 +348,19 @@ class ImageCompressor
             @\exec($cmd, $out, $code);
             
             if ($code === 0 && file_exists($tempPath)) {
-                $newSize = filesize($tempPath);
+                $newSize = @filesize($tempPath);
+                if ($newSize === false) {
+                    Logger::warning("compressWithCwebp: 无法获取临时文件大小");
+                    @unlink($tempPath);
+                    break;
+                }
                 
                 if ($newSize <= $targetSize && $newSize > 0) {
-                    rename($tempPath, $filePath);
+                    if (!@rename($tempPath, $filePath)) {
+                        Logger::error("compressWithCwebp: 无法重命名临时文件");
+                        @unlink($tempPath);
+                        return ['success' => false, 'error' => '无法保存压缩文件'];
+                    }
                     
                     Logger::info("cwebp压缩成功: $filePath, {$originalSize}B -> {$newSize}B, quality=$quality, mode=" . ($aggressive ? 'aggressive' : 'gentle'));
                     
