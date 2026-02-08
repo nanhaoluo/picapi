@@ -309,8 +309,16 @@ class ImageUploader
         }
         
         // 验证文件非空
-        if (!file_exists($tmp) || filesize($tmp) === 0) {
+        if (!file_exists($tmp)) {
             @unlink($tmp);
+            Logger::error("upload: 临时文件不存在 $tmp");
+            return ['success' => false, 'error' => '文件不存在'];
+        }
+        
+        $tmpSize = @filesize($tmp);
+        if ($tmpSize === false || $tmpSize === 0) {
+            @unlink($tmp);
+            Logger::error("upload: 文件为空或无法获取大小 $tmp");
             return ['success' => false, 'error' => '文件为空或不存在'];
         }
         
@@ -359,7 +367,11 @@ class ImageUploader
         // 智能压缩：小文件同步处理，大文件放入队列
         if (file_exists($webpPath)) {
             clearstatcache(true, $webpPath);
-            $fileSize = filesize($webpPath);
+            $fileSize = @filesize($webpPath);
+            if ($fileSize === false) {
+                Logger::warning("upload: 无法获取WebP文件大小 $webpPath");
+                $fileSize = 0;
+            }
             
             // 超过500KB的文件放入后台队列处理，避免阻塞
             if ($fileSize > 500 * 1024) {
@@ -372,7 +384,11 @@ class ImageUploader
         }
         
         clearstatcache(true, $webpPath);
-        $size = file_exists($webpPath) ? filesize($webpPath) : 0;
+        $size = 0;
+        if (file_exists($webpPath)) {
+            $sizeResult = @filesize($webpPath);
+            $size = ($sizeResult !== false) ? $sizeResult : 0;
+        }
         
         // 生成缩略图
         $this->ensureDirectoryWritable($this->tempDir);
@@ -449,14 +465,21 @@ class ImageUploader
             }
             
             // 验证WebP文件
-            if (!file_exists($tempWebP) || filesize($tempWebP) === 0) {
+            if (!file_exists($tempWebP)) {
                 @unlink($tempWebP);
-                Logger::error('WebP文件为空或不存在: ' . $originalName);
+                Logger::error('WebP文件不存在: ' . $originalName);
+                return ['success' => false, 'error' => '转换失败：生成的文件不存在'];
+            }
+            
+            $webpSize = @filesize($tempWebP);
+            if ($webpSize === false || $webpSize === 0) {
+                @unlink($tempWebP);
+                Logger::error('WebP文件为空或无法获取大小: ' . $originalName);
                 return ['success' => false, 'error' => '转换失败：生成的文件为空'];
             }
             
             // 智能压缩（客户端已压缩的跳过，节省服务器资源）
-            $fileSize = filesize($tempWebP);
+            $fileSize = $webpSize;
             $skipCompress = $clientCompressed;
             $queueCompress = false;
             
@@ -506,7 +529,13 @@ class ImageUploader
             $this->ensureDirectoryWritable($this->tempDir);
             $thumbPath = $this->tempDir . '/' . $hash . '.webp';
             clearstatcache(true, $targetWebp);
-            $finalSize = file_exists($targetWebp) ? filesize($targetWebp) : 0;
+            
+            $finalSize = 0;
+            if (file_exists($targetWebp)) {
+                $sizeResult = @filesize($targetWebp);
+                $finalSize = ($sizeResult !== false) ? $sizeResult : 0;
+            }
+            
             if (!file_exists($thumbPath)) {
                 if ($finalSize > 400 * 1024) {
                     $taskQueue = TaskQueue::getInstance();
@@ -517,7 +546,11 @@ class ImageUploader
             }
             
             // 保存到数据库
-            $size = $finalSize > 0 ? $finalSize : (file_exists($targetWebp) ? filesize($targetWebp) : 0);
+            $size = $finalSize;
+            if ($size === 0 && file_exists($targetWebp)) {
+                $sizeResult = @filesize($targetWebp);
+                $size = ($sizeResult !== false) ? $sizeResult : 0;
+            }
             $imageModel->create($userId, $type, $hash, $hash . '.webp', $mime, $size);
             
             if ($queueCompress) {
@@ -659,8 +692,16 @@ class ImageUploader
                 return ['success' => false, 'error' => '文件超过大小限制'];
             }
             
-            if (!file_exists($tmpFile) || filesize($tmpFile) === 0) {
+            if (!file_exists($tmpFile)) {
                 @unlink($tmpFile);
+                Logger::error("downloadFromUrl: 下载文件不存在 $url");
+                return ['success' => false, 'error' => '下载失败'];
+            }
+            
+            $tmpSize = @filesize($tmpFile);
+            if ($tmpSize === false || $tmpSize === 0) {
+                @unlink($tmpFile);
+                Logger::error("downloadFromUrl: 下载内容为空 $url");
                 return ['success' => false, 'error' => '下载内容为空'];
             }
             
@@ -735,7 +776,11 @@ class ImageUploader
         $maxSize = 300 * 1024;
         $checkSize = function($path) use ($maxSize) {
             clearstatcache(true, $path);
-            return file_exists($path) && filesize($path) <= $maxSize;
+            if (!file_exists($path)) {
+                return false;
+            }
+            $size = @filesize($path);
+            return ($size !== false && $size <= $maxSize);
         };
         
         // WebP文件直接复制
