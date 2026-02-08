@@ -47,6 +47,7 @@ class FirewallCleanupService
 	
 	/**
 	 * 判断是否应该执行清理
+	 * @return bool 是否需要清理
 	 */
 	private function shouldCleanup(): bool
 	{
@@ -54,12 +55,19 @@ class FirewallCleanupService
 			return true;
 		}
 		
-		$lastCleanup = (int) @file_get_contents($this->lastCleanupFile);
+		$content = @file_get_contents($this->lastCleanupFile);
+		if ($content === false) {
+			Logger::warning("shouldCleanup: 无法读取清理时间文件");
+			return true;
+		}
+		
+		$lastCleanup = (int) $content;
 		return (time() - $lastCleanup) >= $this->cleanupInterval;
 	}
 	
 	/**
 	 * 执行清理操作
+	 * @return array 清理统计信息
 	 */
 	private function performCleanup(): array
 	{
@@ -81,14 +89,21 @@ class FirewallCleanupService
 	
 	/**
 	 * 更新最后清理时间
+	 * @return bool 是否成功
 	 */
-	private function updateLastCleanupTime(): void
+	private function updateLastCleanupTime(): bool
 	{
-		@file_put_contents($this->lastCleanupFile, time());
+		$result = @file_put_contents($this->lastCleanupFile, (string)time());
+		if ($result === false) {
+			Logger::error("updateLastCleanupTime: 无法写入清理时间文件");
+			return false;
+		}
+		return true;
 	}
 	
 	/**
 	 * 获取最后清理时间
+	 * @return int|null 最后清理时间戳，失败返回null
 	 */
 	public function getLastCleanupTime(): ?int
 	{
@@ -96,7 +111,13 @@ class FirewallCleanupService
 			return null;
 		}
 		
-		return (int) @file_get_contents($this->lastCleanupFile);
+		$content = @file_get_contents($this->lastCleanupFile);
+		if ($content === false) {
+			Logger::warning("getLastCleanupTime: 无法读取清理时间文件");
+			return null;
+		}
+		
+		return (int) $content;
 	}
 	
 	/**

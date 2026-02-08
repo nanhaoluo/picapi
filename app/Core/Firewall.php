@@ -347,16 +347,57 @@ class Firewall
         if (file_exists($file)) @unlink($file);
     }
     
+    /**
+     * 加载JSON文件
+     * @param string $file 文件路径
+     * @return array 解析后的数组，失败返回空数组
+     */
     private function loadJson(string $file): array
     {
-        if (!file_exists($file)) return [];
+        if (!file_exists($file)) {
+            return [];
+        }
+        
         $content = @file_get_contents($file);
-        return $content ? (json_decode($content, true) ?: []) : [];
+        if ($content === false) {
+            Logger::error("loadJson: 无法读取文件 $file");
+            return [];
+        }
+        
+        if (empty($content)) {
+            return [];
+        }
+        
+        $data = json_decode($content, true);
+        if ($data === null && json_last_error() !== JSON_ERROR_NONE) {
+            Logger::error("loadJson: JSON解析失败 $file - " . json_last_error_msg());
+            return [];
+        }
+        
+        return is_array($data) ? $data : [];
     }
     
-    private function saveJson(string $file, array $data): void
+    /**
+     * 保存JSON文件
+     * @param string $file 文件路径
+     * @param array $data 要保存的数据
+     * @return bool 是否成功
+     */
+    private function saveJson(string $file, array $data): bool
     {
-        @file_put_contents($file, json_encode($data), LOCK_EX);
+        $json = json_encode($data);
+        if ($json === false) {
+            Logger::error("saveJson: JSON编码失败 $file - " . json_last_error_msg());
+            return false;
+        }
+        
+        $result = @file_put_contents($file, $json, LOCK_EX);
+        if ($result === false) {
+            Logger::error("saveJson: 无法写入文件 $file");
+            return false;
+        }
+        
+        return true;
     }
     
     /**
@@ -374,14 +415,27 @@ class Firewall
         ];
         
         // 统计清理前的文件数
-        $stats['total_files_before'] = count(glob($this->storageDir . '/rate_*.json') ?: []);
+        $files = glob($this->storageDir . '/rate_*.json');
+        if ($files === false) {
+            Logger::error("cleanup: glob失败");
+            $files = [];
+        }
+        $stats['total_files_before'] = count($files);
         
         // 1. 清理过期的速率限制文件
         $now = time();
-        foreach (glob($this->storageDir . '/rate_*.json') ?: [] as $file) {
-            if (@filemtime($file) < $now - $maxAge) {
+        foreach ($files as $file) {
+            $mtime = @filemtime($file);
+            if ($mtime === false) {
+                Logger::warning("cleanup: 无法获取文件修改时间 $file");
+                continue;
+            }
+            
+            if ($mtime < $now - $maxAge) {
                 if (@unlink($file)) {
                     $stats['rate_files_deleted']++;
+                } else {
+                    Logger::warning("cleanup: 无法删除文件 $file");
                 }
             }
         }
@@ -391,7 +445,7 @@ class Firewall
         $bans = $this->loadJson($banFile);
         $originalCount = count($bans);
         
-        $bans = array_filter($bans, fn($b) => $b['expires_at'] > $now);
+        $bans = array_filter($bans, fn($b) => isset($b['expires_at']) && $b['expires_at'] > $now);
         $stats['expired_bans_removed'] = $originalCount - count($bans);
         
         if ($stats['expired_bans_removed'] > 0) {
@@ -399,7 +453,8 @@ class Firewall
         }
         
         // 统计清理后的文件数
-        $stats['total_files_after'] = count(glob($this->storageDir . '/rate_*.json') ?: []);
+        $files = glob($this->storageDir . '/rate_*.json');
+        $stats['total_files_after'] = ($files !== false) ? count($files) : 0;
         
         if ($stats['rate_files_deleted'] > 0 || $stats['expired_bans_removed'] > 0) {
             Logger::info("防火墙清理完成: 删除 {$stats['rate_files_deleted']} 个速率文件, 移除 {$stats['expired_bans_removed']} 个过期封禁");
@@ -424,8 +479,19 @@ class Firewall
         $now = time();
         
         // 1. 清理所有速率限制文件，检查内容是否过期
-        foreach (glob($this->storageDir . '/rate_*.json') ?: [] as $file) {
+        $files = glob($this->storageDir . '/rate_*.json');
+        if ($files === false) {
+            Logger::error("deepCleanup: glob失败");
+            $files = [];
+        }
+        
+        foreach ($files as $file) {
             $size = @filesize($file);
+            if ($size === false) {
+                Logger::warning("deepCleanup: 无法获取文件大小 $file");
+                $size = 0;
+            }
+            
             $data = $this->loadJson($file);
             
             // 检查文件是否为空或数据已过期
@@ -434,24 +500,24 @@ class Firewall
             
             if (!$isEmpty) {
                 // 检查 requests 数组
-                if (isset($data['requests'])) {
-                    $data['requests'] = array_filter($data['requests'], fn($t) => $t > $now - 3600);
+                if (isset($data['requests']) && is_array($data['requests'])) {
+                    $data['requests'] = array_filter($data['requests'], fn($t) => is_numeric($t) && $t > $now - 3600);
                     if (empty($data['requests'])) {
                         $isExpired = true;
                     }
                 }
                 
                 // 检查 attempts 数组
-                if (isset($data['attempts'])) {
-                    $data['attempts'] = array_filter($data['attempts'], fn($t) => $t > $now - 3600);
+                if (isset($data['attempts']) && is_array($data['attempts'])) {
+                    $data['attempts'] = array_filter($data['attempts'], fn($t) => is_numeric($t) && $t > $now - 3600);
                     if (empty($data['attempts'])) {
                         $isExpired = true;
                     }
                 }
                 
                 // 检查 times 数组
-                if (isset($data['times'])) {
-                    $data['times'] = array_filter($data['times'], fn($t) => $t > $now - 3600);
+                if (isset($data['times']) && is_array($data['times'])) {
+                    $data['times'] = array_filter($data['times'], fn($t) => is_numeric($t) && $t > $now - 3600);
                     if (empty($data['times'])) {
                         $isExpired = true;
                     }
@@ -462,6 +528,8 @@ class Firewall
                 if (@unlink($file)) {
                     $stats['rate_files_deleted']++;
                     $stats['total_size_freed'] += $size;
+                } else {
+                    Logger::warning("deepCleanup: 无法删除文件 $file");
                 }
             } else {
                 // 更新文件内容，移除过期数据
@@ -474,7 +542,7 @@ class Firewall
         $bans = $this->loadJson($banFile);
         $originalCount = count($bans);
         
-        $bans = array_filter($bans, fn($b) => $b['expires_at'] > $now);
+        $bans = array_filter($bans, fn($b) => isset($b['expires_at']) && $b['expires_at'] > $now);
         $stats['expired_bans_removed'] = $originalCount - count($bans);
         
         if ($stats['expired_bans_removed'] > 0) {
@@ -486,11 +554,18 @@ class Firewall
         return $stats;
     }
     
+    /**
+     * 获取防火墙统计信息
+     * @return array 统计数据
+     */
     public function getStats(): array
     {
+        $files = glob($this->storageDir . '/rate_*.json');
+        $rateFiles = ($files !== false) ? count($files) : 0;
+        
         return [
             'banned_ips' => count($this->getBannedIPs()),
-            'rate_files' => count(glob($this->storageDir . '/rate_*.json') ?: [])
+            'rate_files' => $rateFiles
         ];
     }
 }

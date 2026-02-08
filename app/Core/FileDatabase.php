@@ -28,13 +28,20 @@ class FileDatabase
         return self::$instance;
     }
 
-    private function ensureTables()
+    /**
+     * 确保数据表文件存在
+     * 创建必要的表文件和默认管理员账户
+     */
+    private function ensureTables(): void
     {
         $tables = ['users', 'images', 'rate_limits'];
         foreach ($tables as $table) {
             $file = $this->dataDir . '/' . $table . '.json';
             if (!file_exists($file)) {
-                file_put_contents($file, json_encode([]));
+                $result = @file_put_contents($file, json_encode([]));
+                if ($result === false) {
+                    Logger::error("ensureTables: 无法创建表文件 $file");
+                }
             }
         }
         
@@ -42,7 +49,7 @@ class FileDatabase
         $users = $this->loadTable('users');
         $adminExists = false;
         foreach ($users as $user) {
-            if ($user['username'] === 'admin') {
+            if (isset($user['username']) && $user['username'] === 'admin') {
                 $adminExists = true;
                 break;
             }
@@ -60,20 +67,56 @@ class FileDatabase
         }
     }
 
-    private function loadTable($table)
+    /**
+     * 加载数据表
+     * @param string $table 表名
+     * @return array 表数据
+     */
+    private function loadTable(string $table): array
     {
         $file = $this->dataDir . '/' . $table . '.json';
         if (!file_exists($file)) {
             return [];
         }
-        $data = json_decode(file_get_contents($file), true);
+        
+        $content = @file_get_contents($file);
+        if ($content === false) {
+            Logger::error("loadTable: 无法读取表文件 $file");
+            return [];
+        }
+        
+        $data = json_decode($content, true);
+        if ($data === null && json_last_error() !== JSON_ERROR_NONE) {
+            Logger::error("loadTable: JSON解析失败 $file - " . json_last_error_msg());
+            return [];
+        }
+        
         return is_array($data) ? $data : [];
     }
 
-    private function saveTable($table, $data)
+    /**
+     * 保存数据表
+     * @param string $table 表名
+     * @param array $data 表数据
+     * @return bool 是否成功
+     */
+    private function saveTable(string $table, array $data): bool
     {
         $file = $this->dataDir . '/' . $table . '.json';
-        file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT));
+        
+        $json = json_encode($data, JSON_PRETTY_PRINT);
+        if ($json === false) {
+            Logger::error("saveTable: JSON编码失败 $table - " . json_last_error_msg());
+            return false;
+        }
+        
+        $result = @file_put_contents($file, $json);
+        if ($result === false) {
+            Logger::error("saveTable: 无法写入表文件 $file");
+            return false;
+        }
+        
+        return true;
     }
 
     public function query($sql, $params = [])
