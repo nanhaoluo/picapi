@@ -26,7 +26,13 @@ class Queue
         return dechex(time()) . bin2hex(random_bytes(6));
     }
 
-    public function push($payload)
+    /**
+     * 推送任务到队列
+     * 
+     * @param mixed $payload 任务数据
+     * @return string 任务ID
+     */
+    public function push($payload): string
     {
         $id = $this->newId();
         $job = [
@@ -37,44 +43,109 @@ class Queue
             'attempts' => 0,
             'payload' => $payload,
         ];
-        @file_put_contents($this->jobPath($id), json_encode($job), LOCK_EX);
+        
+        $json = json_encode($job);
+        if ($json === false) {
+            Logger::error("Failed to encode job to JSON");
+            return $id;
+        }
+        
+        $result = @file_put_contents($this->jobPath($id), $json, LOCK_EX);
+        if ($result === false) {
+            Logger::error("Failed to write job file: " . $this->jobPath($id));
+        }
+        
         return $id;
     }
 
-    public function get($id)
+    /**
+     * 获取任务信息
+     * 
+     * @param string $id 任务ID
+     * @return array|null 任务数据
+     */
+    public function get(string $id): ?array
     {
         $p = $this->jobPath($id);
-        if (!file_exists($p)) return null;
+        if (!file_exists($p)) {
+            return null;
+        }
+        
         $raw = @file_get_contents($p);
-        $data = json_decode($raw, true);
+        if ($raw === false) {
+            Logger::error("Failed to read job file: $p");
+            return null;
+        }
+        
+        $data = @json_decode($raw, true);
         return is_array($data) ? $data : null;
     }
 
-    public function update($id, $data)
+    /**
+     * 更新任务信息
+     * 
+     * @param string $id 任务ID
+     * @param array $data 更新数据
+     * @return array 更新后的任务数据
+     */
+    public function update(string $id, array $data): array
     {
         $cur = $this->get($id) ?: [];
         $cur = array_merge($cur, $data);
         $cur['updated_at'] = time();
-        @file_put_contents($this->jobPath($id), json_encode($cur), LOCK_EX);
+        
+        $json = json_encode($cur);
+        if ($json === false) {
+            Logger::error("Failed to encode job update to JSON");
+            return $cur;
+        }
+        
+        $result = @file_put_contents($this->jobPath($id), $json, LOCK_EX);
+        if ($result === false) {
+            Logger::error("Failed to write job update: " . $this->jobPath($id));
+        }
+        
         return $cur;
     }
 
-    public function claim($workerId = null)
+    /**
+     * 认领一个待处理任务
+     * 
+     * @param string|null $workerId 工作进程ID
+     * @return array|null 任务数据
+     */
+    public function claim(?string $workerId = null): ?array
     {
-        $list = glob($this->baseDir . DIRECTORY_SEPARATOR . '*.json') ?: [];
+        $list = @glob($this->baseDir . DIRECTORY_SEPARATOR . '*.json');
+        if ($list === false) {
+            Logger::warning("Failed to glob queue directory: {$this->baseDir}");
+            return null;
+        }
+        
         sort($list);
         $now = time();
         $staleSeconds = 1800;
+        
         foreach ($list as $file) {
             $raw = @file_get_contents($file);
-            $job = json_decode($raw, true);
-            if (!is_array($job)) continue;
+            if ($raw === false) {
+                continue;
+            }
+            
+            $job = @json_decode($raw, true);
+            if (!is_array($job)) {
+                continue;
+            }
+            
             $status = $job['status'] ?? '';
             $availableAt = (int)($job['available_at'] ?? 0);
+            
             if ($availableAt && $availableAt > $now) {
                 continue;
             }
+            
             $maxAttempts = (int)($job['max_attempts'] ?? 3);
+            
             if ($status === 'queued' && $maxAttempts > 0 && ((int)($job['attempts'] ?? 0)) >= $maxAttempts) {
                 $job['status'] = 'failed';
                 $job['error'] = 'retries_exhausted';
@@ -83,6 +154,7 @@ class Queue
                 @file_put_contents($file, json_encode($job), LOCK_EX);
                 continue;
             }
+            
             if ($status === 'processing') {
                 $claimedAt = $job['claimed_at'] ?? 0;
                 if (!$claimedAt || ($now - $claimedAt) > $staleSeconds) {
@@ -103,17 +175,26 @@ class Queue
                     continue;
                 }
             }
-            if ($job['status'] !== 'queued') continue;
+            
+            if ($job['status'] !== 'queued') {
+                continue;
+            }
+            
             $availableAt = (int)($job['available_at'] ?? 0);
-            if ($availableAt && $availableAt > $now) continue;
+            if ($availableAt && $availableAt > $now) {
+                continue;
+            }
+            
             $job['status'] = 'processing';
             $job['worker_id'] = $workerId ?: ('w_' . dechex(time()));
             $job['claimed_at'] = $now;
             $job['attempts'] = ($job['attempts'] ?? 0) + 1;
             $job['updated_at'] = $now;
             @file_put_contents($file, json_encode($job), LOCK_EX);
+            
             return $job;
         }
+        
         return null;
     }
 

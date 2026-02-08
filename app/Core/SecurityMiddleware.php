@@ -70,6 +70,11 @@ class SecurityMiddleware
     
     /**
      * 检查速率限制
+     * 
+     * @param string $key 限制键
+     * @param int $limit 限制次数
+     * @param int $window 时间窗口（秒）
+     * @return bool 是否通过限制
      */
     public static function checkRateLimit(string $key, int $limit, int $window = 60): bool
     {
@@ -77,8 +82,13 @@ class SecurityMiddleware
         
         $data = [];
         if (file_exists($cacheFile)) {
-            $content = file_get_contents($cacheFile);
-            $data = json_decode($content, true) ?: [];
+            $content = @file_get_contents($cacheFile);
+            if ($content === false) {
+                Logger::warning("Failed to read rate limit file: $cacheFile");
+            } else {
+                $decoded = @json_decode($content, true);
+                $data = is_array($decoded) ? $decoded : [];
+            }
         }
         
         $now = time();
@@ -94,7 +104,10 @@ class SecurityMiddleware
         
         // 记录本次请求
         $data[] = $now;
-        file_put_contents($cacheFile, json_encode($data));
+        $result = @file_put_contents($cacheFile, json_encode($data));
+        if ($result === false) {
+            Logger::error("Failed to write rate limit file: $cacheFile");
+        }
         
         return true;
     }

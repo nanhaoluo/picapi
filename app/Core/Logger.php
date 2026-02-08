@@ -24,7 +24,13 @@ class Logger
         }
     }
 
-    public static function log($message, $level = 'INFO')
+    /**
+     * 记录日志
+     * 
+     * @param string $message 日志消息
+     * @param string $level 日志级别
+     */
+    public static function log(string $message, string $level = 'INFO'): void
     {
         if (!self::$logDir) {
             self::init();
@@ -37,7 +43,11 @@ class Logger
         // 格式: [Time] [Level] Message
         $content = "[$time] [$level] $message" . PHP_EOL;
         
-        @file_put_contents($file, $content, FILE_APPEND);
+        $result = @file_put_contents($file, $content, FILE_APPEND);
+        if ($result === false) {
+            // 日志写入失败，尝试输出到错误日志
+            error_log("Failed to write log file: $file - Message: $message");
+        }
     }
 
     public static function info($message, $context = [])
