@@ -201,6 +201,11 @@ class Security
     }
     
     /**
+     * 危险的服务器配置文件名
+     */
+    const DANGEROUS_CONFIG_FILES = ['.htaccess', '.htpasswd', '.user.ini', 'web.config', '.env'];
+
+    /**
      * 危险的文件扩展名
      */
     const DANGEROUS_EXTENSIONS = ['php', 'phtml', 'php3', 'php4', 'php5', 'phar', 'exe', 'sh', 'bat', 'cmd', 'com', 'jsp', 'asp', 'aspx', 'cgi', 'pl'];
@@ -210,31 +215,44 @@ class Security
      */
     public static function sanitizeFilename(string $filename): string
     {
-        // 统一路径分隔符后提取文件名
+        // Remove NULL bytes first (prevent truncation attacks)
+        $filename = str_replace("\x00", '', $filename);
+        
+        // Normalize path separators and extract basename
         $filename = str_replace('\\', '/', $filename);
         $filename = basename($filename);
         
-        // 移除路径遍历序列
+        // Remove path traversal sequences
         $filename = str_replace('..', '', $filename);
         
-        // 只保留安全字符
+        // Keep only safe characters (alphanumeric, dot, hyphen, underscore)
         $filename = preg_replace('/[^a-zA-Z0-9._-]/', '_', $filename);
         
-        // 移除危险扩展名（防止双扩展名攻击如 shell.php.jpg）
-        foreach (self::DANGEROUS_EXTENSIONS as $ext) {
-            $filename = preg_replace('/\.' . preg_quote($ext, '/') . '\b/i', '_' . $ext, $filename);
+        // Block dangerous server config files
+        $lowerName = strtolower($filename);
+        foreach (self::DANGEROUS_CONFIG_FILES as $configFile) {
+            if ($lowerName === strtolower($configFile)) {
+                $filename = 'blocked_' . str_replace('.', '_', $filename);
+                break;
+            }
         }
         
-        // 检查最终扩展名是否安全
+        // Replace dangerous extensions in multi-extension filenames (e.g. shell.php.jpg)
+        foreach (self::DANGEROUS_EXTENSIONS as $ext) {
+            $filename = preg_replace('/\.' . preg_quote($ext, '/') . '(?=\.|_|$)/i', '_' . $ext, $filename);
+        }
+        
+        // Check final extension safety
         $finalExt = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
         if (in_array($finalExt, self::DANGEROUS_EXTENSIONS, true)) {
             $filename = pathinfo($filename, PATHINFO_FILENAME) . '.blocked';
         }
         
-        // 限制长度
-        if (strlen($filename) > 255) {
+        // Limit filename length
+        $maxLen = 255;
+        if (strlen($filename) > $maxLen) {
             $ext = pathinfo($filename, PATHINFO_EXTENSION);
-            $name = substr($filename, 0, 255 - strlen($ext) - 1);
+            $name = substr($filename, 0, $maxLen - strlen($ext) - 1);
             $filename = $name . '.' . $ext;
         }
         

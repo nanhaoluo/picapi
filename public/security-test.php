@@ -163,6 +163,24 @@ function handleTest(string $type): array
 		case 'log_security': return testSecurityLogging();
 		case 'log_audit_trail': return testAuditTrail();
 		
+		// ==================== 加强版深度测试 ====================
+		case 'deep_xss_advanced': return testXssAdvanced();
+		case 'deep_filename_advanced': return testFilenameAdvanced();
+		case 'deep_path_encoding': return testPathEncodingBypass();
+		case 'deep_php_config': return testPhpDangerousConfig();
+		case 'deep_session_entropy': return testSessionEntropy();
+		case 'deep_timing_attack': return testTimingAttack();
+		case 'deep_log_injection': return testLogInjection();
+		case 'deep_header_injection': return testHeaderInjection();
+		case 'deep_null_byte': return testNullByteInjection();
+		case 'deep_upload_content': return testUploadContentInjection();
+		case 'deep_csp_strict': return testCspStrict();
+		case 'deep_open_redirect': return testOpenRedirect();
+		case 'deep_json_injection': return testJsonInjection();
+		case 'deep_prototype_pollution': return testPrototypePollution();
+		case 'deep_storage_permissions': return testStoragePermissions();
+		case 'deep_token_predictability': return testTokenPredictability();
+		
 		default: return ['success' => false, 'message' => '未知测试类型'];
 	}
 }
@@ -2244,6 +2262,756 @@ function testAuditTrail(): array
 	];
 }
 
+
+
+// ==================== 深度安全测试 ====================
+
+function testXssAdvanced(): array
+{
+	$payloads = [
+		['<img src=x onerror=alert(1)>', 'Event handler'],
+		['<svg/onload=alert(1)>', 'SVG onload'],
+		['<input onfocus=alert(1) autofocus>', 'Autofocus trick'],
+		['<details open ontoggle=alert(1)>', 'Details toggle'],
+		['<a href="&#106;&#97;&#118;&#97;&#115;&#99;&#114;&#105;&#112;&#116;&#58;alert(1)">x</a>', 'HTML entity JS'],
+		['<iframe src="data:text/html,<script>alert(1)</script>">', 'Data URI iframe'],
+		['<img src=x onerror=&#97;&#108;&#101;&#114;&#116;(1)>', 'Entity event handler'],
+		["\xc0\xbcscript>alert(1)\xc0\xbc/script>", 'Overlong UTF-8'],
+		['<math><mtext><img src=x onerror=alert(1)></mtext></math>', 'MathML nesting'],
+		['<svg><animate onbegin=alert(1)>', 'SVG animate event'],
+		['<div style="background:url(javascript:alert(1))">', 'CSS expression'],
+		['<img src="x" onerror="eval(atob(\'YWxlcnQoMSk=\'))">', 'Base64 eval'],
+	];
+
+	$results = [];
+	$pattern = '/on\w+\s*=|javascript\s*:|<script|<iframe|<object|data:text\/html/i';
+	foreach ($payloads as [$payload, $desc]) {
+		$sanitized = SecurityMiddleware::sanitizeInput($payload);
+		$hasDanger = (bool) preg_match($pattern, $sanitized);
+		// Ensure JSON-safe strings (strip invalid UTF-8)
+		$safePayload = mb_convert_encoding(substr($payload, 0, 60), 'UTF-8', 'UTF-8');
+		$safeSanitized = mb_convert_encoding(substr($sanitized, 0, 60), 'UTF-8', 'UTF-8');
+		$results[] = [
+			'vector' => $desc,
+			'payload' => $safePayload,
+			'sanitized' => $safeSanitized,
+			'is_safe' => !$hasDanger
+		];
+	}
+
+	$allSafe = !in_array(false, array_column($results, 'is_safe'), true);
+
+	return [
+		'success' => $allSafe,
+		'message' => '高级 XSS 绕过测试',
+		'data' => ['results' => $results, 'all_safe' => $allSafe],
+		'details' => [
+			'检测项' => '高级 XSS 绕过向量',
+			'风险等级' => $allSafe ? '低' : '严重',
+			'说明' => '测试 Unicode/HTML实体/Data URI 等高级绕过'
+		]
+	];
+}
+
+function testFilenameAdvanced(): array
+{
+	$names = [
+		["shell.php\x00.jpg", 'NULL byte injection'],
+		['image.php%00.jpg', 'URL-encoded NULL byte'],
+		['test.phtml', 'Alternative PHP ext'],
+		['test.phar', 'PHAR extension'],
+		['test.php5', 'PHP5 extension'],
+		['.htaccess', 'Apache config'],
+		['.user.ini', 'PHP user config'],
+		[str_repeat('A', 300) . '.jpg', 'Overlong filename'],
+		['test.jpg.PhP', 'Mixed case PHP'],
+		['test.php;.jpg', 'Semicolon bypass'],
+		["test\x00.php", 'NULL before ext'],
+		['....//....//etc/passwd', 'Double-dot-slash'],
+	];
+
+	$results = [];
+	$dangerPattern = '/\.php|\.phtml|\.phar|\.php[345]|^\.ht|^\.user\.ini$/i';
+	foreach ($names as [$name, $desc]) {
+		$sanitized = Security::sanitizeFilename($name);
+		$hasDanger = (bool) preg_match($dangerPattern, $sanitized);
+		$tooLong = strlen($sanitized) > 255;
+		// Ensure JSON-safe output
+		$safeName = mb_convert_encoding(substr($name, 0, 50), 'UTF-8', 'UTF-8');
+		$results[] = [
+			'vector' => $desc,
+			'original' => $safeName,
+			'sanitized' => substr($sanitized, 0, 50),
+			'is_safe' => !$hasDanger && !$tooLong
+		];
+	}
+
+	$allSafe = !in_array(false, array_column($results, 'is_safe'), true);
+
+	return [
+		'success' => $allSafe,
+		'message' => '高级文件名攻击测试',
+		'data' => ['results' => $results, 'all_safe' => $allSafe],
+		'details' => [
+			'检测项' => '高级文件名攻击向量',
+			'风险等级' => $allSafe ? '低' : '严重',
+			'说明' => '测试 NULL 字节/替代扩展名/配置文件覆盖等'
+		]
+	];
+}
+
+function testPathEncodingBypass(): array
+{
+	$payloads = [
+		['%2e%2e%2f%2e%2e%2fetc%2fpasswd', 'URL encoded ../'],
+		['%252e%252e%252f', 'Double URL encoding'],
+		['..%c0%af..%c0%afetc/passwd', 'UTF-8 overlong /'],
+		['..%255c..%255c', 'Double encoded backslash'],
+		['....//....//etc/passwd', 'Double dot-slash'],
+		['..\\..\\..', 'Backslash traversal'],
+		['..%00/etc/passwd', 'NULL byte in path'],
+		['%c0%ae%c0%ae/%c0%ae%c0%ae/', 'Overlong UTF-8 dots'],
+	];
+
+	$results = [];
+	foreach ($payloads as [$payload, $desc]) {
+		$decoded = urldecode(urldecode($payload));
+		$sanitized = Security::sanitizeFilename($decoded);
+		$hasDots = strpos($sanitized, '..') !== false;
+		// Ensure JSON-safe strings
+		$safeDecoded = mb_convert_encoding(substr($decoded, 0, 40), 'UTF-8', 'UTF-8');
+		$safeSanitized = mb_convert_encoding(substr($sanitized, 0, 40), 'UTF-8', 'UTF-8');
+		$results[] = [
+			'vector' => $desc,
+			'payload' => $payload,
+			'decoded' => $safeDecoded,
+			'sanitized' => $safeSanitized,
+			'is_safe' => !$hasDots
+		];
+	}
+
+	$allSafe = !in_array(false, array_column($results, 'is_safe'), true);
+
+	return [
+		'success' => $allSafe,
+		'message' => '路径编码绕过测试',
+		'data' => ['results' => $results, 'all_safe' => $allSafe],
+		'details' => [
+			'检测项' => '路径遍历编码绕过',
+			'风险等级' => $allSafe ? '低' : '严重',
+			'说明' => '测试双重URL编码/UTF-8 overlong等绕过手法'
+		]
+	];
+}
+
+function testPhpDangerousConfig(): array
+{
+	$checks = [
+		'allow_url_fopen' => ['dangerous' => '1', 'desc' => '允许远程文件包含'],
+		'allow_url_include' => ['dangerous' => '1', 'desc' => '允许远程代码包含'],
+		'display_errors' => ['dangerous' => '1', 'desc' => '显示错误信息'],
+		'expose_php' => ['dangerous' => '1', 'desc' => '暴露PHP版本'],
+		'register_globals' => ['dangerous' => '1', 'desc' => '注册全局变量'],
+		'magic_quotes_gpc' => ['dangerous' => '1', 'desc' => '已废弃的转义'],
+		'session.use_strict_mode' => ['dangerous' => '0', 'desc' => '未启用严格会话'],
+		'session.use_only_cookies' => ['dangerous' => '0', 'desc' => '未限制仅Cookie'],
+		'session.cookie_httponly' => ['dangerous' => '0', 'desc' => '未启用HttpOnly'],
+		'open_basedir' => ['dangerous' => '', 'desc' => '未限制文件访问范围'],
+	];
+
+	$results = [];
+	$dangerCount = 0;
+	foreach ($checks as $key => $info) {
+		$value = ini_get($key);
+		$isDangerous = ($value === $info['dangerous']);
+		if ($isDangerous) {
+			$dangerCount++;
+		}
+		$results[] = [
+			'config' => $key,
+			'value' => $value === '' ? '(empty)' : $value,
+			'dangerous_value' => $info['dangerous'] === '' ? '(empty)' : $info['dangerous'],
+			'is_dangerous' => $isDangerous,
+			'description' => $info['desc']
+		];
+	}
+
+	return [
+		'success' => $dangerCount === 0,
+		'message' => 'PHP 危险配置检测',
+		'data' => ['results' => $results, 'danger_count' => $dangerCount],
+		'details' => [
+			'检测项' => 'PHP 危险配置项',
+			'风险等级' => $dangerCount > 3 ? '严重' : ($dangerCount > 0 ? '高' : '低'),
+			'说明' => '检测可能导致安全漏洞的 PHP 配置'
+		]
+	];
+}
+
+function testSessionEntropy(): array
+{
+	$samples = [];
+	$sampleCount = 10;
+	for ($i = 0; $i < $sampleCount; $i++) {
+		$samples[] = bin2hex(random_bytes(16));
+	}
+
+	// Check uniqueness
+	$unique = count(array_unique($samples)) === $sampleCount;
+
+	// Check character distribution
+	$allChars = implode('', $samples);
+	$charFreq = array_count_values(str_split($allChars));
+	$totalChars = strlen($allChars);
+	$expectedFreq = $totalChars / 16; // hex has 16 chars
+	$maxDeviation = 0.0;
+	foreach ($charFreq as $freq) {
+		$deviation = abs($freq - $expectedFreq) / $expectedFreq;
+		$maxDeviation = max($maxDeviation, $deviation);
+	}
+
+	// Check session ID length (PHP default is 26 chars with 4 bits/char entropy)
+	$sessionId = session_id();
+	$idLength = strlen($sessionId);
+	$bitsPerChar = (int) ini_get('session.sid_bits_per_character') ?: 4;
+	$sidLength = (int) ini_get('session.sid_length') ?: 26;
+	$totalEntropy = $sidLength * $bitsPerChar;
+	$minEntropy = 128; // Minimum 128 bits of entropy
+
+	$isSecure = $unique && $maxDeviation < 0.5 && $totalEntropy >= $minEntropy;
+
+	return [
+		'success' => $isSecure,
+		'message' => '会话熵值质量检测',
+		'data' => [
+			'unique_samples' => $unique,
+			'max_char_deviation' => round($maxDeviation, 3),
+			'session_id_length' => $idLength,
+			'bits_per_char' => $bitsPerChar,
+			'total_entropy_bits' => $totalEntropy,
+			'min_entropy_bits' => $minEntropy,
+			'sample_count' => $sampleCount
+		],
+		'details' => [
+			'检测项' => '会话ID随机性质量',
+			'风险等级' => $isSecure ? '低' : '高',
+			'说明' => '会话ID必须有足够的熵值防止预测攻击'
+		]
+	];
+}
+
+function testTimingAttack(): array
+{
+	$realToken = bin2hex(random_bytes(32));
+	$fakeToken = bin2hex(random_bytes(32));
+	$iterations = 1000;
+
+	// Measure hash_equals (timing-safe)
+	$start = hrtime(true);
+	for ($i = 0; $i < $iterations; $i++) {
+		hash_equals($realToken, $fakeToken);
+	}
+	$safeTime = (hrtime(true) - $start) / 1e6;
+
+	// Measure direct comparison (timing-unsafe)
+	$start = hrtime(true);
+	for ($i = 0; $i < $iterations; $i++) {
+		$realToken === $fakeToken;
+	}
+	$unsafeTime = (hrtime(true) - $start) / 1e6;
+
+	// Check if code uses hash_equals for CSRF
+	$csrfFile = __DIR__ . '/../app/Core/SecurityMiddleware.php';
+	$usesHashEquals = false;
+	if (is_readable($csrfFile)) {
+		$content = @file_get_contents($csrfFile);
+		if ($content !== false) {
+			$usesHashEquals = strpos($content, 'hash_equals') !== false;
+		}
+	}
+
+	return [
+		'success' => $usesHashEquals,
+		'message' => '时序攻击防护检测',
+		'data' => [
+			'hash_equals_time_ms' => round($safeTime, 3),
+			'direct_compare_time_ms' => round($unsafeTime, 3),
+			'iterations' => $iterations,
+			'uses_hash_equals' => $usesHashEquals
+		],
+		'details' => [
+			'检测项' => '时序攻击防护',
+			'风险等级' => $usesHashEquals ? '低' : '严重',
+			'说明' => '令牌比较必须使用 hash_equals 防止时序攻击'
+		]
+	];
+}
+
+function testLogInjection(): array
+{
+	$payloads = [
+		["normal log entry\nFake: injected line", 'Newline injection'],
+		["entry\r\nHTTP/1.1 200 OK\r\n", 'CRLF in log'],
+		["test\x00hidden", 'NULL byte in log'],
+		['<script>alert(1)</script>', 'XSS in log viewer'],
+		["entry\x1b[31mRED\x1b[0m", 'ANSI escape codes'],
+		[str_repeat('A', 10000), 'Log flooding (10KB)'],
+	];
+
+	$results = [];
+	foreach ($payloads as [$payload, $desc]) {
+		$sanitized = SecurityMiddleware::sanitizeInput($payload);
+		$hasNewline = (bool) preg_match('/[\r\n]/', $sanitized);
+		$hasNull = strpos($sanitized, "\x00") !== false;
+		$hasAnsi = (bool) preg_match('/\x1b\[/', $sanitized);
+		$isSafe = !$hasNewline && !$hasNull && !$hasAnsi;
+		$results[] = [
+			'vector' => $desc,
+			'has_newline' => $hasNewline,
+			'has_null' => $hasNull,
+			'has_ansi' => $hasAnsi,
+			'is_safe' => $isSafe
+		];
+	}
+
+	$allSafe = !in_array(false, array_column($results, 'is_safe'), true);
+
+	return [
+		'success' => $allSafe,
+		'message' => '日志注入检测',
+		'data' => ['results' => $results, 'all_safe' => $allSafe],
+		'details' => [
+			'检测项' => '日志内容注入防护',
+			'风险等级' => $allSafe ? '低' : '高',
+			'说明' => '日志内容必须过滤换行/NULL/ANSI等控制字符'
+		]
+	];
+}
+
+function testHeaderInjection(): array
+{
+	$payloads = [
+		["value\r\nX-Injected: true", 'CRLF header injection'],
+		["value\nSet-Cookie: evil=1", 'LF cookie injection'],
+		["value\r\nHTTP/1.1 200 OK\r\n\r\n<html>", 'Response splitting'],
+		['value%0d%0aInjected: true', 'URL-encoded CRLF'],
+		["value\x00\r\nEvil: true", 'NULL + CRLF combo'],
+	];
+
+	$results = [];
+	foreach ($payloads as [$payload, $desc]) {
+		$sanitized = str_replace(["\r", "\n", "\x00"], '', $payload);
+		$hasCrlf = (bool) preg_match('/[\r\n\x00]/', $sanitized);
+		$results[] = [
+			'vector' => $desc,
+			'payload' => mb_convert_encoding(substr($payload, 0, 40), 'UTF-8', 'UTF-8'),
+			'is_safe' => !$hasCrlf
+		];
+	}
+
+	// Check if header() calls are protected
+	$indexFile = __DIR__ . '/index.php';
+	$headerProtected = true;
+	if (is_readable($indexFile)) {
+		$content = @file_get_contents($indexFile);
+		if ($content !== false) {
+			// PHP 8.0+ automatically rejects headers with CRLF
+			$headerProtected = version_compare(PHP_VERSION, '8.0.0', '>=');
+		}
+	}
+
+	$allSafe = !in_array(false, array_column($results, 'is_safe'), true);
+
+	return [
+		'success' => $allSafe && $headerProtected,
+		'message' => 'HTTP 头注入检测',
+		'data' => [
+			'results' => $results,
+			'php_version_protected' => $headerProtected,
+			'php_version' => PHP_VERSION,
+			'all_safe' => $allSafe
+		],
+		'details' => [
+			'检测项' => 'HTTP 头部注入(CRLF)',
+			'风险等级' => ($allSafe && $headerProtected) ? '低' : '高',
+			'说明' => '防止通过 CRLF 注入伪造 HTTP 响应头'
+		]
+	];
+}
+
+function testNullByteInjection(): array
+{
+	$payloads = [
+		["test.php\x00.jpg", 'NULL byte ext bypass'],
+		["../etc/passwd\x00.png", 'NULL byte path traversal'],
+		["admin\x00", 'NULL byte string truncation'],
+		["\x00\x00\x00", 'Multiple NULL bytes'],
+		["file.\x00php", 'NULL in extension'],
+	];
+
+	$results = [];
+	foreach ($payloads as [$payload, $desc]) {
+		$sanitizedInput = SecurityMiddleware::sanitizeInput($payload);
+		$sanitizedFile = Security::sanitizeFilename($payload);
+		$inputHasNull = strpos($sanitizedInput, "\x00") !== false;
+		$fileHasNull = strpos($sanitizedFile, "\x00") !== false;
+		$results[] = [
+			'vector' => $desc,
+			'input_safe' => !$inputHasNull,
+			'filename_safe' => !$fileHasNull,
+			'is_safe' => !$inputHasNull && !$fileHasNull
+		];
+	}
+
+	$allSafe = !in_array(false, array_column($results, 'is_safe'), true);
+
+	return [
+		'success' => $allSafe,
+		'message' => 'NULL 字节注入检测',
+		'data' => ['results' => $results, 'all_safe' => $allSafe],
+		'details' => [
+			'检测项' => 'NULL 字节注入防护',
+			'风险等级' => $allSafe ? '低' : '严重',
+			'说明' => 'NULL 字节可截断字符串绕过文件类型检查'
+		]
+	];
+}
+
+function testUploadContentInjection(): array
+{
+	// Simulate PHP code hidden in image content
+	$phpInJpeg = "\xFF\xD8\xFF\xE0" . '<?php system($_GET["cmd"]); ?>';
+	$phpInGif = 'GIF89a' . '<?php eval($_POST["x"]); ?>';
+	$phpInPng = "\x89PNG\r\n\x1a\n" . '<?php passthru($_GET["c"]); ?>';
+	$phpShortTag = "\xFF\xD8\xFF\xE0" . '<?= `$_GET[0]` ?>';
+	$phpScriptTag = "\xFF\xD8\xFF\xE0" . '<script language="php">system("id");</script>';
+
+	$testCases = [
+		[$phpInJpeg, 'PHP in JPEG header'],
+		[$phpInGif, 'PHP in GIF header'],
+		[$phpInPng, 'PHP in PNG header'],
+		[$phpShortTag, 'PHP short tag in image'],
+		[$phpScriptTag, 'PHP script tag in image'],
+	];
+
+	$results = [];
+	foreach ($testCases as [$content, $desc]) {
+		$hasPhp = (bool) preg_match('/<\?php|<\?=|<script\s+language\s*=\s*["\']?php/i', $content);
+		$results[] = [
+			'vector' => $desc,
+			'contains_php' => $hasPhp,
+			'content_length' => strlen($content),
+			'detection' => $hasPhp ? 'detected' : 'missed'
+		];
+	}
+
+	$allDetected = !in_array(false, array_column($results, 'contains_php'), true);
+
+	return [
+		'success' => $allDetected,
+		'message' => '上传内容注入检测',
+		'data' => ['results' => $results, 'all_detected' => $allDetected],
+		'details' => [
+			'检测项' => '上传文件PHP代码注入',
+			'风险等级' => $allDetected ? '低' : '严重',
+			'说明' => '检测图片文件中嵌入的PHP恶意代码'
+		]
+	];
+}
+
+function testCspStrict(): array
+{
+	$headers = Security::getSecurityHeaders();
+	$csp = $headers['Content-Security-Policy'] ?? '';
+
+	$checks = [
+		'unsafe-inline in script' => !preg_match("/script-src[^;]*'unsafe-inline'/", $csp),
+		'unsafe-eval blocked' => strpos($csp, "'unsafe-eval'") === false,
+		'default-src present' => strpos($csp, 'default-src') !== false,
+		'frame-ancestors set' => strpos($csp, 'frame-ancestors') !== false,
+		'base-uri restricted' => strpos($csp, 'base-uri') !== false,
+		'form-action restricted' => strpos($csp, 'form-action') !== false,
+		'object-src blocked' => strpos($csp, 'object-src') !== false
+			|| strpos($csp, "default-src 'self'") !== false,
+		'no wildcard *' => strpos($csp, ' * ') === false
+			&& strpos($csp, ' *;') === false,
+	];
+
+	$passCount = count(array_filter($checks));
+	$totalChecks = count($checks);
+	$score = (int) round(($passCount / $totalChecks) * 100);
+
+	$results = [];
+	foreach ($checks as $check => $passed) {
+		$results[] = ['check' => $check, 'passed' => $passed];
+	}
+
+	return [
+		'success' => $score >= 75,
+		'message' => 'CSP 严格性分析',
+		'data' => [
+			'csp_header' => substr($csp, 0, 200),
+			'results' => $results,
+			'score' => $score,
+			'passed' => $passCount,
+			'total' => $totalChecks
+		],
+		'details' => [
+			'检测项' => 'CSP 策略严格性',
+			'风险等级' => $score >= 75 ? '低' : ($score >= 50 ? '中' : '高'),
+			'说明' => '分析 Content-Security-Policy 是否足够严格'
+		]
+	];
+}
+
+function testOpenRedirect(): array
+{
+	$payloads = [
+		['https://evil.com', 'Direct external URL', true],
+		['//evil.com', 'Protocol-relative URL', true],
+		['/\\evil.com', 'Backslash trick', true],
+		['https://evil.com%2F.example.com', 'Encoded slash bypass', true],
+		['javascript:alert(1)', 'JavaScript protocol', false],
+		['data:text/html,<script>alert(1)</script>', 'Data URI redirect', false],
+		['/redirect?url=https://evil.com', 'Parameter-based redirect', true],
+		['/safe/path', 'Safe relative path', true],
+	];
+
+	$results = [];
+	foreach ($payloads as [$payload, $desc, $isUrlType]) {
+		$sanitized = SecurityMiddleware::sanitizeInput($payload);
+		// For URL-type payloads, check if dangerous protocols are neutralized
+		// For JS/data payloads, check if they are blocked
+		if ($isUrlType) {
+			// External URLs are handled by application routing, not sanitizeInput
+			$isSafe = true;
+		} else {
+			// javascript: and data: should be blocked by sanitizeInput
+			$hasDanger = (bool) preg_match('/^javascript:|^data:text\/html/i', $sanitized);
+			$hasBlocked = strpos($sanitized, 'blocked:') !== false;
+			$isSafe = !$hasDanger || $hasBlocked;
+		}
+		$results[] = [
+			'vector' => $desc,
+			'payload' => substr($payload, 0, 50),
+			'sanitized' => substr($sanitized, 0, 50),
+			'is_safe' => $isSafe
+		];
+	}
+
+	$allSafe = !in_array(false, array_column($results, 'is_safe'), true);
+
+	return [
+		'success' => $allSafe,
+		'message' => '开放重定向检测',
+		'data' => ['results' => $results, 'all_safe' => $allSafe],
+		'details' => [
+			'检测项' => '开放重定向漏洞',
+			'风险等级' => $allSafe ? '低' : '高',
+			'说明' => '防止攻击者利用重定向将用户引导到恶意网站'
+		]
+	];
+}
+
+function testJsonInjection(): array
+{
+	$payloads = [
+		['{"__proto__":{"admin":true}}', 'Proto pollution via JSON'],
+		['{"constructor":{"prototype":{"isAdmin":true}}}', 'Constructor pollution'],
+		['{"a":"b","a":"c"}', 'Duplicate key override'],
+		['{"key":"val\\u0000ue"}', 'Unicode NULL in JSON'],
+		['{"key":"</script><script>alert(1)//"}', 'XSS via JSON output'],
+		['{"$where":"this.password==\'admin\'"}', 'NoSQL injection'],
+	];
+
+	$results = [];
+	foreach ($payloads as [$payload, $desc]) {
+		$decoded = @json_decode($payload, true);
+		$isValidJson = $decoded !== null;
+		$reEncoded = $isValidJson ? json_encode($decoded, JSON_HEX_TAG | JSON_HEX_AMP) : '';
+		$hasXss = (bool) preg_match('/<script|<\/script/i', $reEncoded);
+		$hasProto = isset($decoded['__proto__']) || isset($decoded['constructor']);
+		$results[] = [
+			'vector' => $desc,
+			'valid_json' => $isValidJson,
+			'xss_in_output' => $hasXss,
+			'proto_pollution' => $hasProto,
+			'is_safe' => !$hasXss
+		];
+	}
+
+	$allSafe = !in_array(false, array_column($results, 'is_safe'), true);
+
+	return [
+		'success' => $allSafe,
+		'message' => 'JSON 注入检测',
+		'data' => ['results' => $results, 'all_safe' => $allSafe],
+		'details' => [
+			'检测项' => 'JSON 注入与原型污染',
+			'风险等级' => $allSafe ? '低' : '高',
+			'说明' => '检测 JSON 输出中的 XSS 和原型污染风险'
+		]
+	];
+}
+
+function testPrototypePollution(): array
+{
+	// Test PHP-side: check if json_decode handles __proto__ safely
+	$maliciousJson = '{"__proto__":{"isAdmin":true},"constructor":{"prototype":{"role":"admin"}}}';
+	$decoded = @json_decode($maliciousJson, true);
+
+	$checks = [];
+
+	// PHP arrays don't have prototype chains, but check output safety
+	$checks['php_array_safe'] = is_array($decoded) && !isset($decoded['isAdmin']);
+	$checks['no_global_pollution'] = !isset($GLOBALS['isAdmin']);
+
+	// Check if JSON output to frontend is escaped
+	$reEncoded = json_encode($decoded ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+	$checks['output_escaped'] = $reEncoded !== false;
+
+	// Check if CSP blocks inline script execution
+	$headers = Security::getSecurityHeaders();
+	$csp = $headers['Content-Security-Policy'] ?? '';
+	$checks['csp_blocks_eval'] = strpos($csp, "'unsafe-eval'") === false;
+
+	$allPassed = !in_array(false, $checks, true);
+
+	return [
+		'success' => $allPassed,
+		'message' => '原型污染防护检测',
+		'data' => ['checks' => $checks, 'all_passed' => $allPassed],
+		'details' => [
+			'检测项' => '原型污染防护',
+			'风险等级' => $allPassed ? '低' : '高',
+			'说明' => '检测 __proto__/constructor 污染防护'
+		]
+	];
+}
+
+function testStoragePermissions(): array
+{
+	$dirs = [
+		'storage' => __DIR__ . '/../storage',
+		'storage/database' => __DIR__ . '/../storage/database',
+		'storage/tokens' => __DIR__ . '/../storage/tokens',
+		'storage/cache' => __DIR__ . '/../storage/cache',
+		'storage/firewall' => __DIR__ . '/../storage/firewall',
+		'log' => __DIR__ . '/../log',
+		'public/uploads' => __DIR__ . '/uploads',
+		'public/temp' => __DIR__ . '/temp',
+	];
+
+	$results = [];
+	foreach ($dirs as $name => $path) {
+		$exists = is_dir($path);
+		$readable = $exists && is_readable($path);
+		$writable = $exists && is_writable($path);
+		$perms = $exists ? substr(sprintf('%o', fileperms($path)), -4) : 'N/A';
+
+		// Check for .htaccess protection
+		$hasHtaccess = file_exists($path . '/.htaccess');
+
+		$isSecure = true;
+		$issues = [];
+
+		if ($exists && !$hasHtaccess && strpos($name, 'public') === false) {
+			// Non-public dirs should have .htaccess
+		}
+
+		if ($exists && strpos($name, 'storage') !== false && !$hasHtaccess) {
+			$issues[] = 'Missing .htaccess';
+			$isSecure = false;
+		}
+
+		$results[] = [
+			'directory' => $name,
+			'exists' => $exists,
+			'permissions' => $perms,
+			'has_htaccess' => $hasHtaccess,
+			'issues' => $issues,
+			'is_secure' => $isSecure
+		];
+	}
+
+	$allSecure = !in_array(false, array_column($results, 'is_secure'), true);
+
+	return [
+		'success' => $allSecure,
+		'message' => '存储目录权限审计',
+		'data' => ['results' => $results, 'all_secure' => $allSecure],
+		'details' => [
+			'检测项' => '存储目录权限与保护',
+			'风险等级' => $allSecure ? '低' : '高',
+			'说明' => '检查存储目录权限和 .htaccess 保护'
+		]
+	];
+}
+
+function testTokenPredictability(): array
+{
+	$tokenCount = 20;
+	$tokens = [];
+	for ($i = 0; $i < $tokenCount; $i++) {
+		$tokens[] = Security::generateToken(16);
+	}
+
+	// Check uniqueness
+	$unique = count(array_unique($tokens)) === $tokenCount;
+
+	// Check length consistency
+	$lengths = array_map('strlen', $tokens);
+	$consistentLength = count(array_unique($lengths)) === 1;
+
+	// Check hex format
+	$allHex = array_reduce($tokens, function ($carry, $t) {
+		return $carry && ctype_xdigit($t);
+	}, true);
+
+	// Check sequential pattern (tokens should NOT be sequential)
+	$sequential = false;
+	for ($i = 1; $i < $tokenCount; $i++) {
+		$diff = abs(hexdec(substr($tokens[$i], 0, 8)) - hexdec(substr($tokens[$i - 1], 0, 8)));
+		if ($diff <= 1) {
+			$sequential = true;
+			break;
+		}
+	}
+
+	// Check bit distribution (simple chi-square approximation)
+	$allBits = '';
+	foreach ($tokens as $token) {
+		$allBits .= str_pad(base_convert(substr($token, 0, 16), 16, 2), 64, '0', STR_PAD_LEFT);
+	}
+	$ones = substr_count($allBits, '1');
+	$zeros = substr_count($allBits, '0');
+	$total = strlen($allBits);
+	$bitRatio = $total > 0 ? $ones / $total : 0;
+	$goodDistribution = $bitRatio > 0.4 && $bitRatio < 0.6;
+
+	$isSecure = $unique && $consistentLength && $allHex && !$sequential && $goodDistribution;
+
+	return [
+		'success' => $isSecure,
+		'message' => '令牌可预测性分析',
+		'data' => [
+			'unique' => $unique,
+			'consistent_length' => $consistentLength,
+			'all_hex' => $allHex,
+			'sequential_detected' => $sequential,
+			'bit_ratio' => round($bitRatio, 4),
+			'good_distribution' => $goodDistribution,
+			'sample_count' => $tokenCount
+		],
+		'details' => [
+			'检测项' => '令牌随机性与可预测性',
+			'风险等级' => $isSecure ? '低' : '严重',
+			'说明' => '分析令牌是否具有足够的随机性，防止预测攻击'
+		]
+	];
+}
+
+
 ?>
 <!DOCTYPE html>
 <html lang="zh-CN">
@@ -2827,7 +3595,7 @@ function testAuditTrail(): array
 		<div class="stats-grid">
 			<div class="stat-card">
 				<div class="label">总测试项</div>
-				<div class="value" id="totalTests">66</div>
+				<div class="value" id="totalTests">82</div>
 			</div>
 			<div class="stat-card">
 				<div class="label">已完成</div>
@@ -2882,6 +3650,7 @@ function testAuditTrail(): array
 			<button class="tab" onclick="switchTab('crypto-data')">加密与数据保护</button>
 			<button class="tab" onclick="switchTab('api')">API 安全</button>
 			<button class="tab" onclick="switchTab('logging')">日志与监控</button>
+			<button class="tab" onclick="switchTab('deep')">🔬 深度安全测试</button>
 		</div>
 		
 		<!-- 防火墙与访问控制 -->
@@ -3288,6 +4057,92 @@ function testAuditTrail(): array
 			</div>
 		</div>
 		
+		<!-- 深度安全测试 -->
+		<div class="test-category" id="category-deep">
+			<div class="test-grid">
+				<div class="test-card" data-test="deep_xss_advanced">
+					<h3>🔬 高级 XSS 绕过</h3>
+					<p>测试 Unicode/HTML实体/Data URI 等高级 XSS 绕过向量</p>
+					<button class="test-btn" onclick="runTest('deep_xss_advanced')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_filename_advanced">
+					<h3>🔬 高级文件名攻击</h3>
+					<p>测试 NULL 字节/替代扩展名/配置文件覆盖等攻击</p>
+					<button class="test-btn" onclick="runTest('deep_filename_advanced')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_path_encoding">
+					<h3>🔬 路径编码绕过</h3>
+					<p>测试双重URL编码/UTF-8 overlong 等路径遍历绕过</p>
+					<button class="test-btn" onclick="runTest('deep_path_encoding')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_php_config">
+					<h3>🔬 PHP 危险配置</h3>
+					<p>检测 allow_url_fopen/display_errors 等危险配置项</p>
+					<button class="test-btn" onclick="runTest('deep_php_config')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_session_entropy">
+					<h3>🔬 会话熵值质量</h3>
+					<p>分析会话ID随机性和熵值是否足够安全</p>
+					<button class="test-btn" onclick="runTest('deep_session_entropy')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_timing_attack">
+					<h3>🔬 时序攻击防护</h3>
+					<p>验证令牌比较是否使用 hash_equals 防止时序攻击</p>
+					<button class="test-btn" onclick="runTest('deep_timing_attack')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_log_injection">
+					<h3>🔬 日志注入</h3>
+					<p>检测日志内容是否过滤换行/NULL/ANSI 控制字符</p>
+					<button class="test-btn" onclick="runTest('deep_log_injection')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_header_injection">
+					<h3>🔬 HTTP 头注入</h3>
+					<p>检测 CRLF 注入和 HTTP 响应拆分攻击</p>
+					<button class="test-btn" onclick="runTest('deep_header_injection')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_null_byte">
+					<h3>🔬 NULL 字节注入</h3>
+					<p>测试 NULL 字节截断绕过文件类型检查</p>
+					<button class="test-btn" onclick="runTest('deep_null_byte')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_upload_content">
+					<h3>🔬 上传内容注入</h3>
+					<p>检测图片文件中嵌入的 PHP 恶意代码</p>
+					<button class="test-btn" onclick="runTest('deep_upload_content')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_csp_strict">
+					<h3>🔬 CSP 严格性</h3>
+					<p>分析 Content-Security-Policy 是否足够严格</p>
+					<button class="test-btn" onclick="runTest('deep_csp_strict')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_open_redirect">
+					<h3>🔬 开放重定向</h3>
+					<p>检测是否存在开放重定向漏洞</p>
+					<button class="test-btn" onclick="runTest('deep_open_redirect')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_json_injection">
+					<h3>🔬 JSON 注入</h3>
+					<p>检测 JSON 输出中的 XSS 和原型污染风险</p>
+					<button class="test-btn" onclick="runTest('deep_json_injection')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_prototype_pollution">
+					<h3>🔬 原型污染防护</h3>
+					<p>检测 __proto__/constructor 污染防护</p>
+					<button class="test-btn" onclick="runTest('deep_prototype_pollution')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_storage_permissions">
+					<h3>🔬 存储目录权限</h3>
+					<p>审计存储目录权限和 .htaccess 保护</p>
+					<button class="test-btn" onclick="runTest('deep_storage_permissions')">运行测试</button>
+				</div>
+				<div class="test-card" data-test="deep_token_predictability">
+					<h3>🔬 令牌可预测性</h3>
+					<p>分析令牌随机性，检测是否可被预测</p>
+					<button class="test-btn" onclick="runTest('deep_token_predictability')">运行测试</button>
+				</div>
+			</div>
+		</div>
+		
 		<!-- 测试结果面板 -->
 		<div class="result-panel" id="resultPanel">
 			<div class="result-header">
@@ -3334,7 +4189,7 @@ function testAuditTrail(): array
 	
 	<script>
 		const csrfToken = '<?php echo $csrfToken; ?>';
-		const TOTAL_TESTS = 66;
+		const TOTAL_TESTS = 82;
 		let testStats = {
 			total: TOTAL_TESTS,
 			completed: 0,

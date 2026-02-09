@@ -198,13 +198,17 @@ class SecurityMiddleware
         }
         
         if (is_string($data)) {
-            // 移除NULL字节
+            // Remove NULL bytes
             $data = str_replace("\0", '', $data);
-            // 移除 javascript: 协议（防止 XSS）
+            // Remove CRLF / LF / CR (prevent log injection and header injection)
+            $data = str_replace(["\r\n", "\r", "\n"], ' ', $data);
+            // Remove ANSI escape sequences (prevent log poisoning)
+            $data = preg_replace('/\x1b\[[0-9;]*[a-zA-Z]/', '', $data);
+            // Remove javascript: protocol (prevent XSS)
             $data = preg_replace('/javascript\s*:/i', 'blocked:', $data);
-            // 移除事件处理器属性（onerror, onload 等）
+            // Remove event handler attributes (onerror, onload, etc.)
             $data = preg_replace('/\bon\w+\s*=/i', 'blocked=', $data);
-            // 转义HTML特殊字符
+            // Escape HTML special characters
             $data = htmlspecialchars($data, ENT_QUOTES | ENT_HTML5, 'UTF-8');
         }
         
