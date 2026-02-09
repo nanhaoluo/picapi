@@ -45,9 +45,15 @@ class ApiAccessLog extends Model
 		?string $imageHash
 	): bool {
 		try {
+			// 解析 UA 和 Referer
+			$parsed = \App\Services\UserAgentParser::parse($ua);
+			$browser = $parsed['browser'] ?? '未知';
+			$deviceType = $parsed['device_type'] ?? 'unknown';
+			$refererDomain = \App\Services\UserAgentParser::extractRefererDomain($referer);
+
 			$sql = 'INSERT INTO api_access_logs
-				(user_id, endpoint, ip, ua, referer, image_type, image_hash, created_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, NOW())';
+				(user_id, endpoint, ip, ua, referer, browser, device_type, referer_domain, image_type, image_hash, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())';
 			$stmt = $this->db->prepare($sql);
 			return $stmt->execute([
 				$userId,
@@ -55,6 +61,9 @@ class ApiAccessLog extends Model
 				$ip,
 				mb_substr($ua, 0, 512),
 				mb_substr($referer, 0, 1024),
+				mb_substr($browser, 0, 64),
+				mb_substr($deviceType, 0, 16),
+				mb_substr($refererDomain, 0, 255),
 				$imageType,
 				$imageHash
 			]);
@@ -268,7 +277,7 @@ class ApiAccessLog extends Model
 				$params[] = $userId;
 			}
 
-			$sql = "SELECT ip, COUNT(*) AS cnt, MAX(ua) AS last_ua
+			$sql = "SELECT ip, COUNT(*) AS cnt, MAX(ua) AS last_ua, MAX(browser) AS last_browser
 				FROM api_access_logs WHERE 1=1 $where
 				GROUP BY ip ORDER BY cnt DESC LIMIT ?";
 
@@ -282,6 +291,119 @@ class ApiAccessLog extends Model
 			return $stmt->fetchAll();
 		} catch (\PDOException $e) {
 			Logger::error('获取热门IP失败: ' . $e->getMessage());
+			return [];
+		}
+	}
+
+	/**
+	 * 获取浏览器/客户端分布统计
+	 *
+	 * @param int|null $userId 用户ID
+	 * @param string $period 时间范围
+	 * @param int $limit 数量
+	 * @return array
+	 */
+	public function getTopBrowsers(
+		?int $userId = null,
+		string $period = 'today',
+		int $limit = 20
+	): array {
+		try {
+			$where = $this->buildPeriodWhere($period);
+			$params = [];
+
+			if ($userId !== null) {
+				$where .= ' AND user_id = ?';
+				$params[] = $userId;
+			}
+
+			$sql = "SELECT browser, COUNT(*) AS cnt
+				FROM api_access_logs WHERE 1=1 AND browser != '' $where
+				GROUP BY browser ORDER BY cnt DESC LIMIT ?";
+
+			$stmt = $this->db->prepare($sql);
+			$idx = 1;
+			foreach ($params as $p) {
+				$stmt->bindValue($idx++, $p);
+			}
+			$stmt->bindValue($idx, $limit, PDO::PARAM_INT);
+			$stmt->execute();
+			return $stmt->fetchAll();
+		} catch (\PDOException $e) {
+			Logger::error('获取浏览器统计失败: ' . $e->getMessage());
+			return [];
+		}
+	}
+
+	/**
+	 * 获取设备类型分布统计
+	 *
+	 * @param int|null $userId 用户ID
+	 * @param string $period 时间范围
+	 * @return array
+	 */
+	public function getDeviceStats(
+		?int $userId = null,
+		string $period = 'today'
+	): array {
+		try {
+			$where = $this->buildPeriodWhere($period);
+			$params = [];
+
+			if ($userId !== null) {
+				$where .= ' AND user_id = ?';
+				$params[] = $userId;
+			}
+
+			$sql = "SELECT device_type, COUNT(*) AS cnt
+				FROM api_access_logs WHERE 1=1 AND device_type != '' $where
+				GROUP BY device_type ORDER BY cnt DESC";
+
+			$stmt = $this->db->prepare($sql);
+			$stmt->execute($params);
+			return $stmt->fetchAll();
+		} catch (\PDOException $e) {
+			Logger::error('获取设备统计失败: ' . $e->getMessage());
+			return [];
+		}
+	}
+
+	/**
+	 * 获取来源域名分布统计
+	 *
+	 * @param int|null $userId 用户ID
+	 * @param string $period 时间范围
+	 * @param int $limit 数量
+	 * @return array
+	 */
+	public function getTopReferers(
+		?int $userId = null,
+		string $period = 'today',
+		int $limit = 20
+	): array {
+		try {
+			$where = $this->buildPeriodWhere($period);
+			$params = [];
+
+			if ($userId !== null) {
+				$where .= ' AND user_id = ?';
+				$params[] = $userId;
+			}
+
+			$sql = "SELECT referer_domain, COUNT(*) AS cnt
+				FROM api_access_logs WHERE 1=1 AND referer_domain != '' $where
+				GROUP BY referer_domain ORDER BY cnt DESC LIMIT ?";
+
+			$stmt = $this->db->prepare($sql);
+			$idx = 1;
+			foreach ($params as $p) {
+				$stmt->bindValue($idx++, $p);
+			}
+			$stmt->bindValue($idx, $limit, PDO::PARAM_INT);
+			$stmt->execute();
+			return $stmt->fetchAll();
+		} catch (\PDOException $e) {
+			Logger::error('获取来源域名统计失败: ' . $e->getMessage());
 			return [];
 		}
 	}

@@ -3575,12 +3575,18 @@ class AdminApiController extends Controller
         $byEndpoint = $log->getByEndpoint($userId, $period);
         $trend = $log->getDailyTrend($userId);
         $topIPs = $log->getTopIPs($userId, $period);
+        $topBrowsers = $log->getTopBrowsers($userId, $period);
+        $deviceStats = $log->getDeviceStats($userId, $period);
+        $topReferers = $log->getTopReferers($userId, $period);
 
         $this->json([
             'summary' => $summary,
             'by_endpoint' => $byEndpoint,
             'trend' => $trend,
             'top_ips' => $topIPs,
+            'top_browsers' => $topBrowsers,
+            'device_stats' => $deviceStats,
+            'top_referers' => $topReferers,
         ]);
     }
 

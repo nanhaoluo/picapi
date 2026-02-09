@@ -162,6 +162,8 @@ class Database
         try {
             $result = $this->pdo->query("SHOW TABLES LIKE 'api_access_logs'");
             if ($result->rowCount() > 0) {
+                // 表已存在，检查是否需要升级字段
+                $this->upgradeAccessLogsTable();
                 return;
             }
 
@@ -172,17 +174,49 @@ class Database
                 ip VARCHAR(45) NOT NULL,
                 ua VARCHAR(512) NOT NULL DEFAULT '',
                 referer VARCHAR(1024) NOT NULL DEFAULT '',
+                browser VARCHAR(64) NOT NULL DEFAULT '' COMMENT '浏览器/客户端名称',
+                device_type VARCHAR(16) NOT NULL DEFAULT '' COMMENT '设备类型(mobile/tablet/desktop/bot)',
+                referer_domain VARCHAR(255) NOT NULL DEFAULT '' COMMENT '来源域名',
                 image_type VARCHAR(16) NOT NULL DEFAULT '' COMMENT 'pc/mobile',
                 image_hash CHAR(64) DEFAULT NULL COMMENT '命中的图片哈希',
                 created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 INDEX idx_access_user_date (user_id, created_at),
                 INDEX idx_access_date (created_at),
-                INDEX idx_access_ip (ip, created_at)
+                INDEX idx_access_ip (ip, created_at),
+                INDEX idx_access_browser (browser, created_at),
+                INDEX idx_access_referer_domain (referer_domain, created_at)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
             Logger::info('Created api_access_logs table');
         } catch (PDOException $e) {
             Logger::error('创建 api_access_logs 表失败: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 升级 api_access_logs 表结构
+     * 增加 browser、device_type、referer_domain 字段
+     */
+    private function upgradeAccessLogsTable(): void
+    {
+        try {
+            $columns = [];
+            $result = $this->pdo->query("SHOW COLUMNS FROM api_access_logs");
+            while ($row = $result->fetch(\PDO::FETCH_ASSOC)) {
+                $columns[] = $row['Field'] ?? '';
+            }
+
+            if (!in_array('browser', $columns, true)) {
+                $this->pdo->exec("ALTER TABLE api_access_logs
+                    ADD COLUMN browser VARCHAR(64) NOT NULL DEFAULT '' COMMENT '浏览器/客户端名称' AFTER referer,
+                    ADD COLUMN device_type VARCHAR(16) NOT NULL DEFAULT '' COMMENT '设备类型' AFTER browser,
+                    ADD COLUMN referer_domain VARCHAR(255) NOT NULL DEFAULT '' COMMENT '来源域名' AFTER device_type,
+                    ADD INDEX idx_access_browser (browser, created_at),
+                    ADD INDEX idx_access_referer_domain (referer_domain, created_at)");
+                Logger::info('Upgraded api_access_logs table: added browser, device_type, referer_domain');
+            }
+        } catch (\PDOException $e) {
+            Logger::error('升级 api_access_logs 表失败: ' . $e->getMessage());
         }
     }
 

@@ -1243,13 +1243,28 @@
                 </div>
             </div>
 
+            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:16px; margin-bottom:20px;">
+                <div class="card" style="margin-bottom:0;">
+                    <h3 style="font-size:15px; margin-bottom:12px;">浏览器/客户端</h3>
+                    <div id="stats-browsers" style="font-size:13px; color:#555;">加载中...</div>
+                </div>
+                <div class="card" style="margin-bottom:0;">
+                    <h3 style="font-size:15px; margin-bottom:12px;">设备类型</h3>
+                    <div id="stats-devices" style="font-size:13px; color:#555;">加载中...</div>
+                </div>
+                <div class="card" style="margin-bottom:0;">
+                    <h3 style="font-size:15px; margin-bottom:12px;">来源网站</h3>
+                    <div id="stats-referers" style="font-size:13px; color:#555;">加载中...</div>
+                </div>
+            </div>
+
             <div class="card" style="margin-bottom:0;">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
                     <h3 style="font-size:15px;">热门IP</h3>
                 </div>
                 <div class="table-container">
                     <table id="stats-top-ips-table">
-                        <thead><tr><th>IP</th><th>请求数</th><th>最近UA</th></tr></thead>
+                        <thead><tr><th>IP</th><th>请求数</th><th>客户端</th></tr></thead>
                         <tbody></tbody>
                     </table>
                 </div>
@@ -1262,7 +1277,7 @@
                 </div>
                 <div class="table-container" style="max-height:400px; overflow-y:auto;">
                     <table id="stats-logs-table">
-                        <thead><tr><th>时间</th><th>分类</th><th>端点</th><th>类型</th><th>IP</th><th class="mobile-hide">UA</th></tr></thead>
+                        <thead><tr><th>时间</th><th>分类</th><th>端点</th><th>类型</th><th>IP</th><th>客户端</th><th class="mobile-hide">来源</th></tr></thead>
                         <tbody></tbody>
                     </table>
                 </div>
@@ -3058,6 +3073,9 @@
             renderEndpoints(data?.by_endpoint ?? []);
             renderTrend(data?.trend ?? []);
             renderTopIPs(data?.top_ips ?? []);
+            renderBrowserStats(data?.top_browsers ?? []);
+            renderDeviceStats(data?.device_stats ?? []);
+            renderRefererStats(data?.top_referers ?? []);
         }
 
         function renderEndpoints(endpoints) {
@@ -3106,11 +3124,52 @@
             tbody.innerHTML = ips.map(function(ip) {
                 const addr = ip?.ip ?? '-';
                 const cnt = ip?.cnt ?? 0;
+                const browser = ip?.last_browser ?? '';
                 const ua = ip?.last_ua ?? '-';
-                const shortUa = ua.length > 60 ? ua.substring(0, 60) + '...' : ua;
+                const displayName = browser || '未知';
                 return '<tr><td>' + escapeHtml(addr) + '</td><td>' + cnt + '</td>' +
-                    '<td title="' + escapeHtml(ua) + '" style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(shortUa) + '</td></tr>';
+                    '<td title="' + escapeHtml(ua) + '">' + escapeHtml(displayName) + '</td></tr>';
             }).join('');
+        }
+
+        const deviceTypeLabels = {
+            'mobile': '手机',
+            'tablet': '平板',
+            'desktop': '桌面',
+            'bot': '爬虫/机器人',
+            'unknown': '未知'
+        };
+
+        function renderBarList(el, items, nameKey, cntKey, labelMap) {
+            if (!el) return;
+            if (!Array.isArray(items) || items.length === 0) {
+                el.textContent = '暂无数据';
+                return;
+            }
+            const maxCnt = Math.max(...items.map(function(i) { return i?.[cntKey] ?? 0; }), 1);
+            el.innerHTML = items.map(function(item) {
+                const rawName = item?.[nameKey] ?? '-';
+                const name = labelMap ? (labelMap[rawName] ?? rawName) : rawName;
+                const cnt = item?.[cntKey] ?? 0;
+                const pct = Math.round((cnt / maxCnt) * 100);
+                return '<div style="display:flex;align-items:center;gap:8px;padding:3px 0;">' +
+                    '<span style="min-width:80px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="' + escapeHtml(rawName) + '">' + escapeHtml(name) + '</span>' +
+                    '<div style="flex:1;height:18px;background:#f0f0f0;border-radius:4px;overflow:hidden;">' +
+                    '<div style="width:' + pct + '%;height:100%;background:var(--md-primary-container);border-radius:4px;transition:width 0.3s;"></div></div>' +
+                    '<span style="min-width:40px;text-align:right;font-weight:600;font-size:12px;">' + cnt + '</span></div>';
+            }).join('');
+        }
+
+        function renderBrowserStats(browsers) {
+            renderBarList(document.getElementById('stats-browsers'), browsers, 'browser', 'cnt', null);
+        }
+
+        function renderDeviceStats(devices) {
+            renderBarList(document.getElementById('stats-devices'), devices, 'device_type', 'cnt', deviceTypeLabels);
+        }
+
+        function renderRefererStats(referers) {
+            renderBarList(document.getElementById('stats-referers'), referers, 'referer_domain', 'cnt', null);
         }
 
         async function loadAccessLogs(page) {
@@ -3144,7 +3203,7 @@
             const pages = data?.pages ?? 0;
 
             if (logs.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#888;">暂无日志</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#888;">暂无日志</td></tr>';
             } else {
                 tbody.innerHTML = logs.map(function(log) {
                     const time = log?.created_at ?? '-';
@@ -3152,14 +3211,16 @@
                     const endpoint = log?.endpoint ?? '-';
                     const imgType = log?.image_type ?? '-';
                     const ip = log?.ip ?? '-';
-                    const ua = log?.ua ?? '-';
-                    const shortUa = ua.length > 40 ? ua.substring(0, 40) + '...' : ua;
+                    const browser = log?.browser || '未知';
+                    const refDomain = log?.referer_domain || '';
+                    const ua = log?.ua ?? '';
                     return '<tr><td style="white-space:nowrap;font-size:12px;">' + escapeHtml(time) + '</td>' +
                         '<td>' + escapeHtml(user) + '</td>' +
                         '<td>' + escapeHtml(endpoint) + '</td>' +
                         '<td>' + escapeHtml(imgType) + '</td>' +
                         '<td>' + escapeHtml(ip) + '</td>' +
-                        '<td class="mobile-hide" title="' + escapeHtml(ua) + '" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(shortUa) + '</td></tr>';
+                        '<td title="' + escapeHtml(ua) + '">' + escapeHtml(browser) + '</td>' +
+                        '<td class="mobile-hide">' + escapeHtml(refDomain || '-') + '</td></tr>';
                 }).join('');
             }
 
