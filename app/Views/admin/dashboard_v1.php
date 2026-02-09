@@ -720,8 +720,16 @@
             gap: 3px;
         }
         .blur-badge::before {
-            content: '⚠';
+            content: '';
             font-size: 11px;
+        }
+        .blur-badge::before {
+            display: inline-block;
+            width: 11px;
+            height: 11px;
+            background: currentColor;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z'/%3E%3Cline x1='12' y1='9' x2='12' y2='13'/%3E%3Cline x1='12' y1='17' x2='12.01' y2='17'/%3E%3C/svg%3E") no-repeat center / contain;
+            -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2'%3E%3Cpath d='M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z'/%3E%3Cline x1='12' y1='9' x2='12' y2='13'/%3E%3Cline x1='12' y1='17' x2='12.01' y2='17'/%3E%3C/svg%3E") no-repeat center / contain;
         }
         
         /* 右键菜单 - 紧凑风格 */
@@ -1064,8 +1072,8 @@
     <!-- 移动端菜单按钮（嵌入标题处，删除左上角浮动按钮） -->
 
     <div class="sidebar" id="sidebar">
-        <div class="logo">PicAPI后台</div>
-        <div class="nav-item active" onclick="switchView('dashboard')">仪表盘</div>
+        <div class="logo">PicAPI 管理</div>
+        <div class="nav-item active" onclick="switchView('dashboard')">总览</div>
         <div class="nav-item" onclick="switchView('users')">分类管理</div>
         <div class="nav-item" onclick="switchView('images')">图片管理</div>
         <div class="nav-item" onclick="switchView('stats')">访问统计</div>
@@ -1081,10 +1089,10 @@
         <div id="dashboard-view" class="view-section active">
         <div style="display:flex; align-items:center; gap:8px; margin-bottom:12px;">
             <button class="menu-toggle btn btn-icon mobile-only" onclick="toggleSidebar()"><span class="hamburger"><span></span><span></span><span></span></span></button>
-            <h2>API总览</h2>
+            <h2>API 总览</h2>
         </div>
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:16px;">
-                <input type="text" id="api-search" placeholder="搜索分类..." style="padding: 10px; border-radius: 8px; border: 1px solid #ddd; width: 200px;" oninput="applyApiFilter()">
+                <input type="text" id="api-search" placeholder="搜索分类" style="padding: 10px; border-radius: 8px; border: 1px solid #ddd; width: 200px;" oninput="applyApiFilter()">
                 <select id="api-type-filter" onchange="applyApiFilter()" style="padding: 8px; border-radius: 8px; border: 1px solid #ddd;">
                     <option value="all">全部类型</option>
                     <option value="pc">PC</option>
@@ -1097,11 +1105,11 @@
 
             <div class="card" style="margin-top: 30px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-                    <h3>系统统计</h3>
+                    <h3>系统概况</h3>
                 </div>
                 <div style="display: flex; gap: 40px; margin-top: 20px; flex-wrap: wrap;">
                     <div>
-                        <div style="font-size: 14px; color: #888;">总图片数</div>
+                        <div style="font-size: 14px; color: #888;">图片总数</div>
                         <div style="font-size: 24px; font-weight: bold;" id="stat-count">-</div>
                     </div>
                     <div>
@@ -1140,7 +1148,7 @@
             
             <div class="card">
                 <div style="margin-bottom: 20px; display: flex; gap: 10px;">
-                    <input type="text" id="user-search" placeholder="搜索分类..." style="padding: 10px; border-radius: 8px; border: 1px solid #ddd; width: 200px;" onkeyup="loadUsers(1)">
+                    <input type="text" id="user-search" placeholder="搜索分类" style="padding: 10px; border-radius: 8px; border: 1px solid #ddd; width: 200px;" onkeyup="loadUsers(1)">
                 </div>
                 <div class="table-container">
                     <table id="users-table">
@@ -1165,12 +1173,12 @@
                     <button class="btn btn-primary mobile-hide-btn" onclick="showModal('uploadModal')">上传</button>
                     <button class="btn" onclick="toggleViewMode()" id="view-mode-btn" title="切换视图">网格</button>
                     <select id="image-user-filter" onchange="loadImages(1)" class="btn">
-                        <option value="">选择分类</option>
+                        <option value="">全部分类</option>
                     </select>
                     <button class="btn" onclick="setImageTypeFilter('pc')">PC 图片</button>
                     <button class="btn" onclick="setImageTypeFilter('mobile')">Mobile 图片</button>
                     <select id="image-type-filter" onchange="loadImages(1)" class="btn">
-                        <option value="all">所有类型</option>
+                        <option value="all">全部类型</option>
                         <option value="pc">PC 端</option>
                         <option value="mobile">移动端</option>
                     </select>
@@ -2682,7 +2690,7 @@
                         ? 'background:var(--md-primary-container);color:var(--md-primary);'
                         : 'background:#f5f5f5;color:#888;';
                     const secureOn = (u.secure_mode === undefined || u.secure_mode === null) ? true : (parseInt(u.secure_mode) === 1);
-                    const secureLabel = secureOn ? '🔒安全' : '🔓直链';
+                    const secureLabel = secureOn ? '安全模式' : '直链模式';
                     const secureStyle = secureOn
                         ? 'background:#e8f5e9;color:#2e7d32;'
                         : 'background:#fff3e0;color:#e65100;';
@@ -2694,10 +2702,10 @@
                             <td>
                                 <div class="action-buttons">
                                     <?php if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin'): ?>
-                                    <button class="btn btn-sm" style="${adaptiveStyle}border:none;cursor:pointer;font-size:11px;padding:4px 8px;border-radius:12px;" onclick="toggleAdaptive(${u.id}, ${adaptiveOn ? 'false' : 'true'})" title="${adaptiveOn ? '点击关闭自适应（/pc和/mobile不区分横竖屏）' : '点击开启自适应（/pc和/mobile区分横竖屏）'}">
+                                    <button class="btn btn-sm" style="${adaptiveStyle}border:none;cursor:pointer;font-size:11px;padding:4px 8px;border-radius:12px;" onclick="toggleAdaptive(${u.id}, ${adaptiveOn ? 'false' : 'true'})" title="${adaptiveOn ? '关闭自适应：PC端和移动端不区分' : '开启自适应：PC端和移动端分别匹配'}">
                                         ${adaptiveLabel}
                                     </button>
-                                    <button class="btn btn-sm" style="${secureStyle}border:none;cursor:pointer;font-size:11px;padding:4px 8px;border-radius:12px;margin-left:4px;" onclick="toggleSecureMode(${u.id}, ${secureOn ? 'false' : 'true'})" title="${secureOn ? '点击关闭安全模式（直接跳转到图片地址）' : '点击开启安全模式（通过一次性令牌跳转，防盗链）'}">
+                                    <button class="btn btn-sm" style="${secureStyle}border:none;cursor:pointer;font-size:11px;padding:4px 8px;border-radius:12px;margin-left:4px;" onclick="toggleSecureMode(${u.id}, ${secureOn ? 'false' : 'true'})" title="${secureOn ? '关闭安全模式：直接跳转到图片地址' : '开启安全模式：通过一次性令牌访问'}">
                                         ${secureLabel}
                                     </button>
                                     <?php endif; ?>
@@ -2721,7 +2729,7 @@
                 renderApiOverview();
                 const userFilter = document.getElementById('image-user-filter');
                 if (userFilter) {
-                    userFilter.innerHTML = '<option value="">选择分类</option>';
+                    userFilter.innerHTML = '<option value="">全部分类</option>';
                     list.forEach(u => { userFilter.innerHTML += `<option value="${u.username}">${u.username}</option>`; });
                     // ... (rest of user filter logic)
                     const savedUser = localStorage.getItem('imageUser');
@@ -2912,7 +2920,7 @@
                 }
                 const data = await res.json();
                 if (data?.success) {
-                    showToast(enabled ? '已开启自适应' : '已关闭自适应（不区分横竖屏）', 'success');
+                    showToast(enabled ? '自适应已开启' : '自适应已关闭', 'success');
                     loadUsers(1);
                 } else {
                     showToast(data?.error ?? '操作失败', 'error');
@@ -2939,7 +2947,7 @@
                 }
                 const data = await res.json();
                 if (data?.success) {
-                    showToast(enabled ? '已开启安全模式（一次性令牌）' : '已关闭安全模式（直接跳转）', 'success');
+                    showToast(enabled ? '安全模式已开启' : '安全模式已关闭', 'success');
                     loadUsers(1);
                 } else {
                     showToast(data?.error ?? '操作失败', 'error');
@@ -3337,7 +3345,7 @@
                  const data = await res.json();
                  const select = document.getElementById('upload-user-id');
                  if (!select) return;
-                 select.innerHTML = '<option value="">-- 请选择分类 --</option>';
+                 select.innerHTML = '<option value="">请选择分类</option>';
                  (data.users || []).filter(u => u.role !== 'admin').forEach(u => {
                      select.innerHTML += `<option value="${u.id}">${u.username}</option>`;
                  });
@@ -5808,7 +5816,7 @@
                 text-align: left;
             `;
             warning.innerHTML = `
-                <div style="color: #1C1B1F; font-size: 14px; font-weight: 500; margin-bottom: 8px;">⚠️ 安全提示</div>
+                <div style="color: #1C1B1F; font-size: 14px; font-weight: 500; margin-bottom: 8px;">安全提示</div>
                 <div style="color: #49454F; font-size: 13px; line-height: 1.6;">
                     • 您的SSL证书已被服务器吊销<br>
                     • 所有未保存的设置已被丢弃<br>
