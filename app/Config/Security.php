@@ -210,8 +210,12 @@ class Security
      */
     public static function sanitizeFilename(string $filename): string
     {
-        // 移除路径信息
+        // 统一路径分隔符后提取文件名
+        $filename = str_replace('\\', '/', $filename);
         $filename = basename($filename);
+        
+        // 移除路径遍历序列
+        $filename = str_replace('..', '', $filename);
         
         // 只保留安全字符
         $filename = preg_replace('/[^a-zA-Z0-9._-]/', '_', $filename);
