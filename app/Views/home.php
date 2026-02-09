@@ -17,7 +17,6 @@
             --md-shadow-2: 0 2px 6px 2px rgba(0,0,0,0.15), 0 1px 2px rgba(0,0,0,0.3);
             --card-bg: rgba(255, 255, 255, 0.72);
             --card-width: 380px;
-            --card-ratio: 0.66;
         }
         * { box-sizing: border-box; margin: 0; padding: 0; }
         html, body { overflow-x: hidden; }
@@ -72,7 +71,8 @@
         .card-image-container {
             width: 100%; border-radius: 12px; overflow: hidden;
             position: relative; cursor: pointer;
-            background: var(--md-surface-variant); transition: all 0.2s;
+            background: var(--md-surface-variant);
+            aspect-ratio: 3 / 2;
         }
         .card-image-container img { width: 100%; height: 100%; object-fit: cover; display: none; }
         .card-image-container img[src] { display: block; }
@@ -124,7 +124,7 @@
             <div class="card">
                 <span class="tag"><?= $adaptiveOn ? '自适应' : '不区分' ?></span>
                 <h2><?= $uname ?></h2>
-                <div class="card-image-container" onclick="refreshPreview('<?= $uname ?>', this)" data-username="<?= $uname ?>" data-preview="<?= htmlspecialchars($previewUrl) ?>" data-ratio="0.66" style="height:calc(var(--card-width) * var(--card-ratio));">
+                <div class="card-image-container" onclick="refreshPreview('<?= $uname ?>', this)" data-username="<?= $uname ?>" data-preview="<?= htmlspecialchars($previewUrl) ?>">>
                     <img alt="<?= $uname ?>">
                     <div class="loading"><div class="spinner"></div><span>加载中</span></div>
                 </div>
@@ -155,16 +155,10 @@
             if (cards.length < visible) visible = Math.max(1, cards.length);
             const cardW = Math.max(minW, Math.min(maxW, Math.floor((containerWidth - gap * (visible - 1)) / visible)));
             document.documentElement.style.setProperty('--card-width', cardW + 'px');
-            const ratio = window.innerWidth <= 480 ? 0.72 : 0.66;
-            document.documentElement.style.setProperty('--card-ratio', String(ratio));
             const overflow = track.scrollWidth > track.clientWidth + 1;
             if (prevBtn) prevBtn.style.display = overflow ? 'flex' : 'none';
             if (nextBtn) nextBtn.style.display = overflow ? 'flex' : 'none';
             track.style.justifyContent = overflow ? 'flex-start' : 'center';
-            track.querySelectorAll('.card-image-container').forEach(box => {
-                const r = parseFloat(box.dataset.ratio || '0.66');
-                box.style.height = Math.round(cardW * r) + 'px';
-            });
         }
         updateCarousel();
         window.addEventListener('resize', updateCarousel);
@@ -220,12 +214,6 @@
             probe.onload = function() {
                 img.src = objUrl;
                 if (overlay) overlay.style.display = 'none';
-                const w = container.clientWidth;
-                if (w <= 0) return;
-                const raw = probe.naturalHeight / probe.naturalWidth || 0.66;
-                const r = Math.max(0.5, Math.min(0.85, raw));
-                container.dataset.ratio = String(r);
-                container.style.height = Math.round(w * r) + 'px';
             };
             probe.onerror = function() {
                 URL.revokeObjectURL(objUrl);
