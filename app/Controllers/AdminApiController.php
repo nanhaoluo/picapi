@@ -617,6 +617,7 @@ class AdminApiController extends Controller
             'total_chunks' => $totalChunks,
             'user_id' => $userId,
             'manual_type' => $data['manual_type'] ?? null,
+            'client_compressed' => (int)($data['client_compressed'] ?? 0),
             'received_bytes' => 0,
             'chunks_received' => []
         ];
@@ -712,22 +713,30 @@ class AdminApiController extends Controller
         $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
         [$okDirC, $errDirC] = $this->ensureUploadDirWritable($uploadDir);
         if (!$okDirC) { $this->json(['error' => '目录不可写', 'details' => $errDirC], 500); return; }
-        // 统一原始扩展为 jpg/png，其它类型转为 PNG
-        $ext = ($mime === 'image/jpeg') ? 'jpg' : 'png';
-        $targetPath = $uploadDir . '/' . $hash . '.' . $ext;
-        if ($mime !== 'image/jpeg' && $mime !== 'image/png') {
-            // 若不是 jpg/png，先写入临时，再转 PNG
-            $tmpOrig = $uploadDir . '/' . $hash . '.orig';
-            if (!@rename($assembled, $tmpOrig)) { $this->json(['error' => '保存文件失败', 'details' => $tmpOrig], 500); return; }
-            if (!$this->convertToPNG($tmpOrig, $targetPath, $mime)) { @unlink($tmpOrig); $this->json(['error' => '源文件转换失败', 'details' => $mime], 500); return; }
-            @unlink($tmpOrig);
-            $mime = 'image/png';
-        } else {
-            if (!@rename($assembled, $targetPath)) { $this->json(['error' => '保存文件失败', 'details' => $targetPath], 500); return; }
-        }
+        $clientCompressed = (int)($meta['client_compressed'] ?? 0);
         $webpPath = $uploadDir . '/' . $hash . '.webp';
-        $converted = $this->convertToWebP($targetPath, $webpPath, $mime);
-        if (file_exists($targetPath)) { @unlink($targetPath); }
+        if ($clientCompressed && $mime === 'image/webp') {
+            // 客户端已压缩为 WebP，直接存储，跳过服务端转换
+            if (!@rename($assembled, $webpPath)) {
+                $this->json(['error' => '保存文件失败'], 500);
+                return;
+            }
+        } else {
+            // 服务端转换流程
+            $ext = ($mime === 'image/jpeg') ? 'jpg' : 'png';
+            $targetPath = $uploadDir . '/' . $hash . '.' . $ext;
+            if ($mime !== 'image/jpeg' && $mime !== 'image/png') {
+                $tmpOrig = $uploadDir . '/' . $hash . '.orig';
+                if (!@rename($assembled, $tmpOrig)) { $this->json(['error' => '保存文件失败', 'details' => $tmpOrig], 500); return; }
+                if (!$this->convertToPNG($tmpOrig, $targetPath, $mime)) { @unlink($tmpOrig); $this->json(['error' => '源文件转换失败', 'details' => $mime], 500); return; }
+                @unlink($tmpOrig);
+                $mime = 'image/png';
+            } else {
+                if (!@rename($assembled, $targetPath)) { $this->json(['error' => '保存文件失败', 'details' => $targetPath], 500); return; }
+            }
+            $this->convertToWebP($targetPath, $webpPath, $mime);
+            if (file_exists($targetPath)) { @unlink($targetPath); }
+        }
         $imageModel = new Image();
         $size = file_exists($webpPath) ? filesize($webpPath) : 0;
         $thumbDir = __DIR__ . '/../../public/temp';
