@@ -109,11 +109,11 @@ class ImageController extends Controller
         $user = $this->auth->authenticate();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            $this->json(['status' => 'error', 'message' => '方法不允�?], 405);
+            $this->json(['status' => 'error', 'message' => '方法不允许'], 405);
         }
 
         if (!isset($_FILES['image']) || !isset($_POST['type'])) {
-            $this->json(['status' => 'error', 'message' => '缺少图片或类型参�?], 400);
+            $this->json(['status' => 'error', 'message' => '缺少图片或类型参数'], 400);
         }
 
         $file = $_FILES['image'];
@@ -126,7 +126,7 @@ class ImageController extends Controller
         $mime = $this->detectMimeTypeFast($file['tmp_name']);
 
         if (!in_array($mime, $allowedMimes)) {
-            $this->json(['status' => 'error', 'message' => '无效的文件类�?], 400);
+            $this->json(['status' => 'error', 'message' => '无效的文件类型'], 400);
         }
 
         // 流式计算哈希（节省内存）
@@ -146,17 +146,17 @@ class ImageController extends Controller
         if ($browserCompressed) {
             $expectedFilename = $hash . '.webp';
             if ($file['name'] !== $expectedFilename) {
-                Logger::warning("浏览器压缩文件名不匹�? 期望 $expectedFilename, 实际 {$file['name']}");
-                $this->json(['status' => 'error', 'message' => '文件名必须为哈希�?webp格式'], 400);
+                Logger::warning("浏览器压缩文件名不匹配: 期望 $expectedFilename, 实际 {$file['name']}");
+                $this->json(['status' => 'error', 'message' => '文件名必须为哈希值.webp格式'], 400);
             }
             
             // 验证文件大小
             if ($fileSize > self::MAX_UPLOAD_SIZE) {
-                $this->json(['status' => 'error', 'message' => "文件过大，最大允�?50KB，当�? . round($fileSize/1024, 2) . "KB"], 400);
+                $this->json(['status' => 'error', 'message' => "文件过大，最大允许250KB，当前" . round($fileSize/1024, 2) . "KB"], 400);
             }
             
             if ($fileSize < self::MIN_FILE_SIZE) {
-                $this->json(['status' => 'error', 'message' => '文件过小，可能损�?], 400);
+                $this->json(['status' => 'error', 'message' => '文件过小，可能损坏'], 400);
             }
             
             $quality = 'good';
@@ -166,12 +166,13 @@ class ImageController extends Controller
                 $quality = 'acceptable';
             }
             
-            Logger::info("浏览器压缩上�? hash=$hash, size=" . round($fileSize/1024, 2) . "KB, quality=$quality");
+            Logger::info("浏览器压缩上传: hash=$hash, size=" . round($fileSize/1024, 2) . "KB, quality=$quality");
         }
         
-        // 检查哈希去�?        $existing = $this->imageModel->findByHash($hash);
+        // 检查哈希去重
+        $existing = $this->imageModel->findByHash($hash);
         if ($existing) {
-             $this->json(['status' => 'success', 'data' => ['url' => "/uploads/$username/$type/$hash.webp", 'hash' => $hash, 'message' => '图片已存在（去重�?]]);
+             $this->json(['status' => 'success', 'data' => ['url' => "/uploads/$username/$type/$hash.webp", 'hash' => $hash, 'message' => '图片已存在（去重）']]);
         }
 
         // 路径处理
@@ -186,13 +187,15 @@ class ImageController extends Controller
 
         $webpPath = $uploadDir . '/' . $hash . '.webp';
         
-        // 如果是浏览器压缩的webp，直接保�?        if ($browserCompressed && $mime === 'image/webp') {
+        // 如果是浏览器压缩的webp，直接保存
+        if ($browserCompressed && $mime === 'image/webp') {
             if (!move_uploaded_file($file['tmp_name'], $webpPath)) {
                 Logger::error("Failed to move uploaded file: {$file['tmp_name']} to $webpPath");
                 $this->json(['status' => 'error', 'message' => '保存文件失败'], 500);
             }
         } else {
-            // 否则需要转�?            $ext = pathinfo($file['name'], PATHINFO_EXTENSION);
+            // 否则需要转换
+            $ext = pathinfo($file['name'], PATHINFO_EXTENSION);
             if (!$ext) {
                 $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
                 $ext = $extMap[$mime] ?? 'bin';
@@ -215,7 +218,8 @@ class ImageController extends Controller
 
         $finalSize = file_exists($webpPath) ? filesize($webpPath) : 0;
         
-        // 优化：客户端已压缩的文件跳过服务器压缩队�?        if (!$browserCompressed && $finalSize > self::TARGET_COMPRESS_SIZE) {
+        // 优化：客户端已压缩的文件跳过服务器压缩队列
+        if (!$browserCompressed && $finalSize > self::TARGET_COMPRESS_SIZE) {
             Logger::warning("上传文件超过200KB: $webpPath, size=" . round($finalSize/1024, 2) . "KB, 加入压缩队列");
             $this->enqueueCompression($webpPath, $hash, $username, $type);
         } elseif ($browserCompressed) {
@@ -234,7 +238,8 @@ class ImageController extends Controller
     }
     
     /**
-     * 快速检�?MIME 类型（避�?finfo 开销�?     * 使用文件头魔数识别，失败时回退�?getimagesize
+     * 快速检测 MIME 类型（避免 finfo 开销）
+     * 使用文件头魔数识别，失败时回退到 getimagesize
      * 
      * @param string $filePath 文件路径
      * @return string MIME 类型
@@ -246,7 +251,8 @@ class ImageController extends Controller
             return 'application/octet-stream';
         }
         
-        // 读取文件头魔�?        $fp = @fopen($filePath, 'rb');
+        // 读取文件头魔数
+        $fp = @fopen($filePath, 'rb');
         if ($fp === false) {
             Logger::error("Cannot open file for MIME detection: $filePath");
             return 'application/octet-stream';
@@ -257,7 +263,7 @@ class ImageController extends Controller
         
         if ($header === false || strlen($header) < 4) {
             Logger::warning("Failed to read file header: $filePath");
-            // 回退�?getimagesize
+            // 回退到 getimagesize
             $info = @getimagesize($filePath);
             return $info ? $info['mime'] : 'application/octet-stream';
         }
@@ -282,7 +288,7 @@ class ImageController extends Controller
             return 'image/gif';
         }
         
-        // 回退�?getimagesize
+        // 回退到 getimagesize
         $info = @getimagesize($filePath);
         return $info ? $info['mime'] : 'application/octet-stream';
     }
@@ -308,15 +314,17 @@ class ImageController extends Controller
             return '';
         }
         
-        // 打开文件�?        $fp = @fopen($filePath, 'rb');
+        // 打开文件流
+        $fp = @fopen($filePath, 'rb');
         if ($fp === false) {
             Logger::error("Cannot open file for hash calculation: $filePath");
-            // 回退�?hash_file
+            // 回退到 hash_file
             $hash = @hash_file('sha256', $filePath);
             return $hash !== false ? $hash : '';
         }
         
-        // 流式读取并更新哈�?        try {
+        // 流式读取并更新哈希
+        try {
             while (!feof($fp)) {
                 $chunk = @fread($fp, self::STREAM_BUFFER_SIZE);
                 if ($chunk === false) {
@@ -334,10 +342,12 @@ class ImageController extends Controller
     }
 
     /**
-     * 将文件加入压缩队�?     * 
+     * 将文件加入压缩队列
+     * 
      * @param string $filePath 文件路径
      * @param string $hash 文件哈希
-     * @param string $username 用户�?     * @param string $type 图片类型
+     * @param string $username 用户名
+     * @param string $type 图片类型
      */
     private function enqueueCompression(string $filePath, string $hash, string $username, string $type): void
     {
@@ -353,7 +363,7 @@ class ImageController extends Controller
     }
 
     /**
-     * 转换�?WebP
+     * 转换为 WebP
      */
     private function convertToWebP($source, $destination, $mime)
     {
@@ -459,7 +469,7 @@ class ImageController extends Controller
                 \exec($cmd . ' 2>&1', $out, $code); 
             } else { 
                 $out = []; $code = 127; 
-                Logger::error('exec() 不可�? ' . $cmd); 
+                Logger::error('exec() 不可用: ' . $cmd); 
             }
             
             if ($code !== 0 || !file_exists($destination)) { 
@@ -613,9 +623,9 @@ class ImageController extends Controller
         $userModel = new User();
         $u = $userModel->findByUsername($username);
         if (!$u || $u['role'] === 'admin') {
-            Logger::info("分类不存�? $username");
+            Logger::info("分类不存在: $username");
             http_response_code(404);
-            echo '分类不存�?;
+            echo '分类不存在';
             return;
         }
         $now = microtime(true);
@@ -765,11 +775,11 @@ class ImageController extends Controller
     {
         $userModel = new User();
         $u = $userModel->findByUsername($username);
-        if (!$u || $u['role'] === 'admin') { http_response_code(404); echo '分类不存�?; return; }
+        if (!$u || $u['role'] === 'admin') { http_response_code(404); echo '分类不存在'; return; }
         $type = in_array($type, ['pc','mobile']) ? $type : 'pc';
         $image = $this->imageModel->getRandom($username, $type);
         if (!$image) { $image = $this->imageModel->getRandom($username, $type === 'pc' ? 'mobile' : 'pc'); }
-        if (!$image) { http_response_code(404); echo '图片未找�?; return; }
+        if (!$image) { http_response_code(404); echo '图片未找到'; return; }
         if ($image['mime_type'] === 'application/x-url-redirect') {
             $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
             $urlFile = $uploadDir . '/' . $image['hash'] . '.url';
@@ -800,11 +810,11 @@ class ImageController extends Controller
     {
         $userModel = new User();
         $u = $userModel->findByUsername($username);
-        if (!$u || $u['role'] === 'admin') { http_response_code(404); echo '分类不存�?; return; }
+        if (!$u || $u['role'] === 'admin') { http_response_code(404); echo '分类不存在'; return; }
         $wantWebp = false;
         if (substr($filename, -6) === '@webp') { $wantWebp = true; $filename = substr($filename, 0, -6); }
         $m = [];
-        if (!preg_match('/^([A-Za-z0-9]+)\.(png|jpg)$/', $filename, $m)) { http_response_code(404); echo '格式不支�?; return; }
+        if (!preg_match('/^([A-Za-z0-9]+)\.(png|jpg)$/', $filename, $m)) { http_response_code(404); echo '格式不支持'; return; }
         $hash = $m[1];
         $ext = $m[2];
         $dir = "/uploads/$username/$type";
@@ -812,7 +822,8 @@ class ImageController extends Controller
         if ($wantWebp) {
             $path = $dir . "/$hash.webp";
             if (file_exists($fsDir . "/$hash.webp")) { $this->redirect($path); return; }
-            // 回退到原�?            $orig = $dir . "/$hash.$ext";
+            // 回退到原始格式
+            $orig = $dir . "/$hash.$ext";
             if (file_exists($fsDir . "/$hash.$ext")) { $this->redirect($orig); return; }
             http_response_code(404); echo '图片文件缺失'; return;
         } else {
@@ -827,15 +838,15 @@ class ImageController extends Controller
         $type = null;
         if ($alias === 'images_pc') $type = 'pc';
         if ($alias === 'images_mobile') $type = 'mobile';
-        if (!$type) { http_response_code(404); echo '分类不存�?; return; }
+        if (!$type) { http_response_code(404); echo '分类不存在'; return; }
         $m = [];
-        if (!preg_match('/^([A-Za-z0-9]+)\.webp$/', $filename, $m)) { http_response_code(404); echo '格式不支�?; return; }
+        if (!preg_match('/^([A-Za-z0-9]+)\.webp$/', $filename, $m)) { http_response_code(404); echo '格式不支持'; return; }
         $hash = $m[1];
         $image = $this->imageModel->findByHash($hash);
-        if (!$image || $image['type'] !== $type || ($image['deleted_at'] ?? null)) { http_response_code(404); echo '图片未找�?; return; }
+        if (!$image || $image['type'] !== $type || ($image['deleted_at'] ?? null)) { http_response_code(404); echo '图片未找到'; return; }
         $userModel = new User();
         $user = $userModel->findById($image['user_id']);
-        if (!$user || ($user['role'] ?? 'user') === 'admin') { http_response_code(404); echo '分类不存�?; return; }
+        if (!$user || ($user['role'] ?? 'user') === 'admin') { http_response_code(404); echo '分类不存在'; return; }
         $dir = "/uploads/" . $user['username'] . "/" . $type;
         $fsDir = __DIR__ . '/../../public' . $dir;
         if (file_exists($fsDir . "/$hash.webp")) { $this->redirect($dir . "/$hash.webp"); return; }
@@ -846,7 +857,8 @@ class ImageController extends Controller
     }
 
     /**
-     * 删除图片（管理员�?     */
+     * 删除图片（管理员）
+     */
     public function delete($hash)
     {
         $user = $this->auth->authenticate();
@@ -857,7 +869,7 @@ class ImageController extends Controller
 
         $image = $this->imageModel->findByHash($hash);
         if (!$image) {
-            $this->json(['status' => 'error', 'message' => '未找�?], 404);
+            $this->json(['status' => 'error', 'message' => '未找到'], 404);
         }
 
         $userModel = new User();
@@ -881,6 +893,6 @@ class ImageController extends Controller
 
         $this->imageModel->delete($hash);
 
-        $this->json(['status' => 'success', 'message' => '已删�?]);
+        $this->json(['status' => 'success', 'message' => '已删除']);
     }
 }
