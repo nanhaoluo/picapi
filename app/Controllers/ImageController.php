@@ -802,9 +802,7 @@ class ImageController extends Controller
         }
         $this->setSecureMode($u);
         $now = microtime(true);
-        // 按分类独立限流，避免首页同时加载多个分类时互相冲突
-        $rateLimitKey = 'rate_limit_' . $username;
-        $last = $_SESSION[$rateLimitKey] ?? 0;
+        $last = $_SESSION['last_random_ts'] ?? 0;
         if ($now - $last < self::RATE_LIMIT_INTERVAL) {
             Logger::info("Rate limit (adaptive) exceeded for user: $username IP: " . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
             http_response_code(429);
@@ -813,7 +811,7 @@ class ImageController extends Controller
             echo json_encode(['status' => 'error', 'message' => '请求过于频繁，请稍后再试']);
             return;
         }
-        $_SESSION[$rateLimitKey] = $now;
+        $_SESSION['last_random_ts'] = $now;
 
         $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
         $isMobile = preg_match('/Mobile|Android|iPhone|iPad|Windows Phone/i', $ua);
@@ -946,6 +944,175 @@ class ImageController extends Controller
             }
         }
         return null;
+    }
+
+    // 内部预览通道常量
+    const INTERNAL_PREVIEW_SIGN_TTL = 300; // 签名有效期 5 分钟
+    const INTERNAL_PREVIEW_PER_USER_INTERVAL = 0.5; // 单分类最小间隔 500ms
+    const INTERNAL_PREVIEW_GLOBAL_LIMIT = 30; // 全局 IP 每分钟最大请求数
+
+    /**
+     * 生成内部预览签名
+     *
+     * @param string $username 分类名
+     * @return string 签名参数字符串 sig=xxx&ts=xxx
+     */
+    public static function generatePreviewSign(string $username): string
+    {
+        $secretFile = __DIR__ . '/../../storage/.secret_key';
+        $secret = @file_get_contents($secretFile);
+        if ($secret === false || trim($secret) === '') {
+            Logger::error('无法读取 secret_key 用于预览签名');
+            return '';
+        }
+        $secret = trim($secret);
+        $ts = time();
+        $sig = hash_hmac('sha256', "preview:{$username}:{$ts}", $secret);
+        return 'sig=' . $sig . '&ts=' . $ts;
+    }
+
+    /**
+     * 验证内部预览签名
+     *
+     * @param string $username 分类名
+     * @param string $sig 签名
+     * @param int $ts 时间戳
+     * @return bool
+     */
+    private function verifyPreviewSign(string $username, string $sig, int $ts): bool
+    {
+        if (empty($sig) || $ts <= 0) {
+            return false;
+        }
+        // 检查时间窗口
+        $now = time();
+        if (abs($now - $ts) > self::INTERNAL_PREVIEW_SIGN_TTL) {
+            return false;
+        }
+        $secretFile = __DIR__ . '/../../storage/.secret_key';
+        $secret = @file_get_contents($secretFile);
+        if ($secret === false || trim($secret) === '') {
+            Logger::error('无法读取 secret_key 用于预览签名验证');
+            return false;
+        }
+        $secret = trim($secret);
+        $expected = hash_hmac('sha256', "preview:{$username}:{$ts}", $secret);
+        return hash_equals($expected, $sig);
+    }
+
+    /**
+     * 内部预览通道限流检查
+     * 双层限流：按 username 独立 + 全局 IP 级防刷
+     *
+     * @param string $username 分类名
+     * @return bool true=通过, false=被限流
+     */
+    private function checkInternalPreviewRateLimit(string $username): bool
+    {
+        if (session_status() === PHP_SESSION_NONE) {
+            session_start();
+        }
+
+        $now = microtime(true);
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+
+        // 1. 全局 IP 级限流：每分钟最多 N 次（防止伪造不同 username 刷接口）
+        $globalKey = 'ipreview_global';
+        $globalLog = $_SESSION[$globalKey] ?? [];
+        // 清理 60 秒前的记录
+        $globalLog = array_values(array_filter($globalLog, function ($t) use ($now) {
+            return ($now - $t) < 60;
+        }));
+        if (count($globalLog) >= self::INTERNAL_PREVIEW_GLOBAL_LIMIT) {
+            Logger::info("内部预览全局限流: IP=$ip count=" . count($globalLog));
+            return false;
+        }
+        $globalLog[] = $now;
+        $_SESSION[$globalKey] = $globalLog;
+
+        // 2. 按 username 独立限流
+        $userKey = 'ipreview_' . $username;
+        $lastTs = $_SESSION[$userKey] ?? 0;
+        if (($now - $lastTs) < self::INTERNAL_PREVIEW_PER_USER_INTERVAL) {
+            return false;
+        }
+        $_SESSION[$userKey] = $now;
+
+        return true;
+    }
+
+    /**
+     * 首页内部预览通道
+     * 无访问记录、HMAC 签名验证、双层限流
+     *
+     * @param string $username 分类名
+     */
+    public function internalPreview(string $username): void
+    {
+        // 1. 验证签名
+        $sig = $_GET['sig'] ?? '';
+        $ts = (int)($_GET['ts'] ?? 0);
+        if (!$this->verifyPreviewSign($username, $sig, $ts)) {
+            http_response_code(403);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['status' => 'error', 'message' => '签名无效或已过期']);
+            return;
+        }
+
+        // 2. 限流检查
+        if (!$this->checkInternalPreviewRateLimit($username)) {
+            http_response_code(429);
+            header('Content-Type: application/json; charset=utf-8');
+            header('Retry-After: 1');
+            echo json_encode(['status' => 'error', 'message' => '请求过于频繁']);
+            return;
+        }
+
+        // 3. 查找用户
+        $userModel = new User();
+        $u = $userModel->findByUsername($username);
+        if ($u === null || ($u['role'] ?? '') === 'admin') {
+            http_response_code(404);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['status' => 'error', 'message' => '分类不存在']);
+            return;
+        }
+
+        $this->setSecureMode($u);
+
+        // 4. 自适应选图
+        $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
+        $isMobile = (bool)preg_match('/Mobile|Android|iPhone|iPad|Windows Phone/i', $ua);
+        $type = $isMobile ? 'mobile' : 'pc';
+        $adaptiveEnabled = (int)($u['adaptive_enabled'] ?? 1) === 1;
+        $allow = $this->loadAllowLowRes();
+
+        $image = null;
+        if (!$adaptiveEnabled) {
+            $image = $this->findValidImageAny($username, $allow);
+        } else {
+            $image = $this->findValidImage($username, $type, $allow);
+            if ($image === null) {
+                $image = $this->findValidImage($username, $isMobile ? 'pc' : 'mobile', $allow);
+            }
+        }
+
+        if ($image === null) {
+            http_response_code(404);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['status' => 'error', 'message' => '暂无图片']);
+            return;
+        }
+
+        // 5. 不记录访问日志，直接输出图片
+        $actualType = $image['type'] ?? $type;
+
+        if (($image['mime_type'] ?? '') === 'application/x-url-redirect') {
+            $this->serveUrlRedirect($username, $actualType, $image);
+            return;
+        }
+
+        $this->serveImageResponse($username, $actualType, $image);
     }
 
     public function previewRandom($username, $type)

@@ -115,17 +115,21 @@
             </div>
             <?php else: ?>
             <?php foreach (($users ?? []) as $u): ?>
-            <?php $adaptiveOn = !isset($u['adaptive_enabled']) || (int)$u['adaptive_enabled'] === 1; ?>
+            <?php
+                $adaptiveOn = !isset($u['adaptive_enabled']) || (int)$u['adaptive_enabled'] === 1;
+                $uname = htmlspecialchars($u['username']);
+                $previewUrl = $previewUrls[$u['username']] ?? '';
+            ?>
             <div class="card">
                 <span class="tag"><?= $adaptiveOn ? '自适应' : '不区分' ?></span>
-                <h2><?= htmlspecialchars($u['username']) ?></h2>
-                <div class="card-image-container" onclick="refreshPreview('<?= htmlspecialchars($u['username']) ?>', this)" data-ratio="0.66" style="height:calc(var(--card-width) * var(--card-ratio));">
-                    <img src="/<?= htmlspecialchars($u['username']) ?>" alt="<?= htmlspecialchars($u['username']) ?>">
+                <h2><?= $uname ?></h2>
+                <div class="card-image-container" onclick="refreshPreview('<?= $uname ?>', this)" data-username="<?= $uname ?>" data-preview="<?= htmlspecialchars($previewUrl) ?>" data-ratio="0.66" style="height:calc(var(--card-width) * var(--card-ratio));">
+                    <img alt="<?= $uname ?>">
                     <div class="loading"><div class="spinner"></div><span>加载中</span></div>
                 </div>
                 <div class="api-block">
-                    <a target="_blank" href="/?api=<?= htmlspecialchars($u['username']) ?>"><strong>JSON</strong> /?api=<?= htmlspecialchars($u['username']) ?></a>
-                    <a target="_blank" href="/<?= htmlspecialchars($u['username']) ?>"><strong>GET</strong> /<?= htmlspecialchars($u['username']) ?></a>
+                    <a target="_blank" href="/?api=<?= $uname ?>"><strong>JSON</strong> /?api=<?= $uname ?></a>
+                    <a target="_blank" href="/<?= $uname ?>"><strong>GET</strong> /<?= $uname ?></a>
                 </div>
             </div>
             <?php endforeach; ?>
@@ -171,23 +175,27 @@
             const w = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--card-width')) || 380;
             track.scrollBy({ left: w + 16, behavior: 'smooth' });
         });
-        const RETRY_DELAY = 1200;
-        const MAX_RETRIES = 3;
+        const RETRY_DELAY = 800;
+        const MAX_RETRIES = 2;
+        const CLICK_DEBOUNCE = 600;
         const lastClickMap = {};
+        const emptyPlaceholder = '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--md-outline);"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><span style="margin-top:8px;font-size:12px;">暂无图片</span></div>';
 
-        // 用 fetch 预检，避免 img 直接加载非图片响应
-        function loadImageSafe(url, retries) {
+        /**
+         * 通过 fetch 加载图片，429 时自动重试
+         * @param {string} url
+         * @param {number} retries
+         * @returns {Promise<{ok:boolean, status:number, blob:Blob|null}>}
+         */
+        function fetchImage(url, retries) {
             if (typeof retries === 'undefined') retries = 0;
             return fetch(url, { redirect: 'follow' }).then(function(res) {
-                if (res.status === 429) {
-                    if (retries < MAX_RETRIES) {
-                        return new Promise(function(resolve) {
-                            setTimeout(function() {
-                                resolve(loadImageSafe(url, retries + 1));
-                            }, RETRY_DELAY);
-                        });
-                    }
-                    return { ok: false, status: 429, blob: null };
+                if (res.status === 429 && retries < MAX_RETRIES) {
+                    return new Promise(function(resolve) {
+                        setTimeout(function() {
+                            resolve(fetchImage(url, retries + 1));
+                        }, RETRY_DELAY);
+                    });
                 }
                 if (!res.ok) {
                     return { ok: false, status: res.status, blob: null };
@@ -196,75 +204,79 @@
                     return { ok: true, status: res.status, blob: b };
                 });
             }).catch(function(err) {
-                console.error('loadImageSafe failed:', err);
+                console.error('fetchImage failed:', err);
                 return { ok: false, status: 0, blob: null };
             });
         }
 
+        /**
+         * 将 blob 设置到 img 元素，处理加载/错误
+         */
+        function applyBlob(img, container, blob, overlay) {
+            if (!img || !blob) return;
+            const objUrl = URL.createObjectURL(blob);
+            const probe = new Image();
+            probe.onload = function() {
+                img.src = objUrl;
+                if (overlay) overlay.style.display = 'none';
+                const w = container.clientWidth;
+                if (w <= 0) return;
+                const raw = probe.naturalHeight / probe.naturalWidth || 0.66;
+                const r = Math.max(0.5, Math.min(0.85, raw));
+                container.dataset.ratio = String(r);
+                container.style.height = Math.round(w * r) + 'px';
+            };
+            probe.onerror = function() {
+                URL.revokeObjectURL(objUrl);
+                if (overlay) overlay.style.display = 'none';
+            };
+            probe.src = objUrl;
+        }
+
+        /**
+         * 点击刷新预览（走内部通道）
+         */
         function refreshPreview(username, container) {
             const now = Date.now();
-            if ((lastClickMap[username] || 0) + 800 > now) return;
+            if ((lastClickMap[username] || 0) + CLICK_DEBOUNCE > now) return;
             lastClickMap[username] = now;
             const img = container.querySelector('img');
             const overlay = container.querySelector('.loading');
             if (!img || !overlay) return;
             overlay.style.display = 'flex';
-            const url = '/' + username + '?t=' + now;
-            loadImageSafe(url, 0).then(function(result) {
+            const baseUrl = container.dataset.preview || '';
+            if (!baseUrl) {
+                overlay.style.display = 'none';
+                return;
+            }
+            // 追加随机参数避免缓存
+            const sep = baseUrl.indexOf('?') !== -1 ? '&' : '?';
+            const url = baseUrl + sep + '_r=' + now;
+            fetchImage(url, 0).then(function(result) {
                 if (!result.ok || !result.blob) {
                     overlay.style.display = 'none';
                     return;
                 }
-                const objUrl = URL.createObjectURL(result.blob);
-                const n = new Image();
-                n.onload = function() {
-                    img.src = objUrl;
-                    overlay.style.display = 'none';
-                    const w = container.clientWidth;
-                    const raw = n.naturalHeight / n.naturalWidth || 0.66;
-                    const r = Math.max(0.5, Math.min(0.85, raw));
-                    container.dataset.ratio = String(r);
-                    container.style.height = Math.round(w * r) + 'px';
-                };
-                n.onerror = function() {
-                    URL.revokeObjectURL(objUrl);
-                    overlay.style.display = 'none';
-                };
-                n.src = objUrl;
+                applyBlob(img, container, result.blob, overlay);
             });
         }
 
-        // 初始加载：错开请求，429 时自动重试而非显示暂无图片
-        const STAGGER_DELAY = 150;
-        const emptyPlaceholder = '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--md-outline);"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><span style="margin-top:8px;font-size:12px;">暂无图片</span></div>';
-
-        document.querySelectorAll('.card-image-container').forEach(function(container, index) {
+        // 初始加载：所有卡片并发请求内部预览通道（无限流冲突）
+        document.querySelectorAll('.card-image-container').forEach(function(container) {
             const img = container.querySelector('img');
             if (!img) return;
-            const originalSrc = img.getAttribute('src');
-            if (!originalSrc) return;
-            // 先清空 src 防止并发请求
-            img.removeAttribute('src');
-            setTimeout(function() {
-                loadImageSafe(originalSrc + '?t=' + Date.now(), 0).then(function(result) {
-                    if (!result.ok || !result.blob) {
-                        // 只有非 429 才显示暂无图片（429 已重试过）
-                        if (result.status !== 429) {
-                            container.innerHTML = emptyPlaceholder;
-                        }
-                        return;
-                    }
-                    const objUrl = URL.createObjectURL(result.blob);
-                    img.onload = function() {
-                        // 成功加载后不再需要 revokeObjectURL，img 持有引用
-                    };
-                    img.onerror = function() {
-                        URL.revokeObjectURL(objUrl);
-                        container.innerHTML = emptyPlaceholder;
-                    };
-                    img.src = objUrl;
-                });
-            }, index * STAGGER_DELAY);
+            const baseUrl = container.dataset.preview || '';
+            if (!baseUrl) {
+                container.innerHTML = emptyPlaceholder;
+                return;
+            }
+            fetchImage(baseUrl, 0).then(function(result) {
+                if (!result.ok || !result.blob) {
+                    container.innerHTML = emptyPlaceholder;
+                    return;
+                }
+                applyBlob(img, container, result.blob, null);
+            });
         });
     </script>
 </body>

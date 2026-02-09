@@ -39,6 +39,22 @@ class HomeController extends Controller
             $this->json(['image' => '/uploads/' . $username . '/' . $image['type'] . '/' . $image['hash'] . '.webp']);
             return;
         }
-        $this->view('home', ['users' => $users, 'title' => '元素数据团队图片api服务']);
+
+        // 为每个分类生成内部预览签名 URL
+        $previewUrls = [];
+        foreach ($users as $u) {
+            $name = $u['username'] ?? '';
+            if ($name === '') {
+                continue;
+            }
+            $sign = ImageController::generatePreviewSign($name);
+            $previewUrls[$name] = '/api/internal/preview/' . urlencode($name) . '?' . $sign;
+        }
+
+        $this->view('home', [
+            'users' => $users,
+            'title' => '元素数据团队图片api服务',
+            'previewUrls' => $previewUrls,
+        ]);
     }
 }

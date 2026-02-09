@@ -202,8 +202,11 @@ $router->post('/api/admin/users/adaptive', ['App\\Controllers\\AdminApiControlle
 // 安全模式开关 API
 $router->post('/api/admin/users/secure-mode', ['App\\Controllers\\AdminApiController', 'updateSecureMode']);
 
-// 管理后台预览（不参与速率限制）
+// 管理后台预览（不参与速率限制，不记录访问日志）
 $router->get('/imgadmin/preview/{username}/{type}', ['App\\Controllers\\ImageController', 'previewRandom']);
+
+// 首页内部预览通道（HMAC 签名验证，不记录访问日志）
+$router->get('/api/internal/preview/{username}', ['App\\Controllers\\ImageController', 'internalPreview']);
 
 // Prevent log spam for temp directory (e.g. thumbnails not generated yet)
 $router->get('/temp/{filename}', function($filename) {
