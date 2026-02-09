@@ -1266,96 +1266,9 @@
             </div>
         </div>
 
-        <!-- 访问统计 -->
-        <div id="stats-view" class="view-section" style="padding: 24px; overflow-y: auto;">
-            <div style="display:flex; align-items:center; gap:8px; margin-bottom:16px;">
-                <button class="menu-toggle btn btn-icon mobile-only" onclick="toggleSidebar()"><span class="hamburger"><span></span><span></span><span></span></span></button>
-                <h2>访问统计</h2>
-            </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; align-items:center;">
-                <select id="stats-period" onchange="loadAccessStats()" style="padding:8px; border-radius:8px; border:1px solid #ddd;">
-                    <option value="today">今天</option>
-                    <option value="yesterday">昨天</option>
-                    <option value="week" selected>近7天</option>
-                    <option value="month">近30天</option>
-                    <option value="all">全部</option>
-                </select>
-                <?php if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin'): ?>
-                <select id="stats-user-filter" onchange="loadAccessStats()" style="padding:8px; border-radius:8px; border:1px solid #ddd;">
-                    <option value="">全部分类</option>
-                </select>
-                <?php endif; ?>
-                <button class="btn" onclick="loadAccessStats()">刷新</button>
-                <?php if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin'): ?>
-                <button class="btn" onclick="cleanupAccessLogs()" style="margin-left:auto;">清理过期日志</button>
-                <?php endif; ?>
-            </div>
-
-            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:12px; margin-bottom:20px;">
-                <div class="card" style="text-align:center; margin-bottom:0;">
-                    <div style="font-size:13px; color:#888;">总请求数</div>
-                    <div style="font-size:28px; font-weight:700; color:var(--md-primary);" id="stats-total">-</div>
-                </div>
-                <div class="card" style="text-align:center; margin-bottom:0;">
-                    <div style="font-size:13px; color:#888;">独立IP数</div>
-                    <div style="font-size:28px; font-weight:700; color:var(--md-primary);" id="stats-ips">-</div>
-                </div>
-                <div class="card" style="text-align:center; margin-bottom:0;">
-                    <div style="font-size:13px; color:#888;">命中图片数</div>
-                    <div style="font-size:28px; font-weight:700; color:var(--md-primary);" id="stats-images">-</div>
-                </div>
-            </div>
-
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:20px;">
-                <div class="card" style="margin-bottom:0;">
-                    <h3 style="font-size:15px; margin-bottom:12px;">端点分布</h3>
-                    <div id="stats-endpoints" style="font-size:13px; color:#555;">加载中...</div>
-                </div>
-                <div class="card" style="margin-bottom:0;">
-                    <h3 style="font-size:15px; margin-bottom:12px;">每日趋势</h3>
-                    <div id="stats-trend" style="font-size:13px; color:#555;">加载中...</div>
-                </div>
-            </div>
-
-            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:16px; margin-bottom:20px;">
-                <div class="card" style="margin-bottom:0;">
-                    <h3 style="font-size:15px; margin-bottom:12px;">浏览器/客户端</h3>
-                    <div id="stats-browsers" style="font-size:13px; color:#555;">加载中...</div>
-                </div>
-                <div class="card" style="margin-bottom:0;">
-                    <h3 style="font-size:15px; margin-bottom:12px;">设备类型</h3>
-                    <div id="stats-devices" style="font-size:13px; color:#555;">加载中...</div>
-                </div>
-                <div class="card" style="margin-bottom:0;">
-                    <h3 style="font-size:15px; margin-bottom:12px;">来源网站</h3>
-                    <div id="stats-referers" style="font-size:13px; color:#555;">加载中...</div>
-                </div>
-            </div>
-
-            <div class="card" style="margin-bottom:0;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-                    <h3 style="font-size:15px;">热门IP</h3>
-                </div>
-                <div class="table-container">
-                    <table id="stats-top-ips-table">
-                        <thead><tr><th>IP</th><th>请求数</th><th>客户端</th></tr></thead>
-                        <tbody></tbody>
-                    </table>
-                </div>
-            </div>
-
-            <div class="card" style="margin-top:16px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-                    <h3 style="font-size:15px;">访问日志</h3>
-                    <div class="pagination" id="stats-logs-pagination" style="margin:0;"></div>
-                </div>
-                <div class="table-container" style="max-height:400px; overflow-y:auto;">
-                    <table id="stats-logs-table">
-                        <thead><tr><th>时间</th><th>分类</th><th>端点</th><th>类型</th><th>IP</th><th>客户端</th><th class="mobile-hide">来源</th></tr></thead>
-                        <tbody></tbody>
-                    </table>
-                </div>
-            </div>
+        <!-- 访问统计 - 初始为空，动态加载内容 -->
+        <div id="stats-view" class="view-section">
+            <!-- 内容由 generateStatsHTML() 动态生成 -->
         </div>
 
         <!-- 访问控制 - 初始为空，SSL握手后动态加载全部内容 -->
@@ -1615,6 +1528,7 @@
         let apiUsers = [];
         const csrfToken = '<?= isset($csrf_token) ? $csrf_token : '' ?>';
         const currentUserId = <?= isset($current_user_id) ? (int)$current_user_id : 0 ?>;
+        const isAdminRole = <?= (isset($_SESSION['role']) && $_SESSION['role'] === 'admin') ? 'true' : 'false' ?>;
         const originalFetch = window.fetch.bind(window);
         window.fetch = (input, init = {}) => {
             const url = typeof input === 'string' ? input : input.url;
@@ -1643,6 +1557,11 @@
                 if (typeof destroyAccessControlPage === 'function') destroyAccessControlPage();
             }
             
+            // 离开访问统计页面时销毁内容
+            if (currentView === 'stats' && view !== 'stats') {
+                if (typeof destroyStatsView === 'function') destroyStatsView();
+            }
+            
             document.querySelectorAll('.view-section').forEach(function(el) { el.classList.remove('active'); });
             var viewEl = document.getElementById(view + '-view');
             if (viewEl) viewEl.classList.add('active');
@@ -1659,7 +1578,7 @@
             if (view === 'dashboard' && typeof loadStats === 'function') loadStats();
             if (view === 'users' && typeof loadUsers === 'function') loadUsers(1);
             if (view === 'images' && typeof loadImages === 'function') loadImages(1);
-            if (view === 'stats' && typeof loadAccessStats === 'function') loadAccessStats();
+            if (view === 'stats' && typeof initStatsView === 'function') initStatsView();
             if (view === 'access-control' && typeof initAccessControl === 'function') initAccessControl();
             
             if (window.innerWidth <= 992 && typeof toggleSidebar === 'function') toggleSidebar();
@@ -1733,7 +1652,7 @@
                         initAccessControl();
                     }
                     if (savedView === 'stats') {
-                        loadAccessStats();
+                        initStatsView();
                     }
                 }
                 
@@ -3201,7 +3120,121 @@
 
         // --- 访问统计 ---
         let statsLogsPage = 1;
+        let statsViewInitialized = false;
         const STATS_LOGS_LIMIT = 50;
+
+        // 生成访问统计页面HTML（动态生成，不暴露在页面源码中）
+        function generateStatsHTML() {
+            const adminFilter = isAdminRole ? `
+                <select id="stats-user-filter" onchange="loadAccessStats()" style="padding:8px; border-radius:8px; border:1px solid #ddd;">
+                    <option value="">全部分类</option>
+                </select>` : '';
+            const adminCleanup = isAdminRole ? `
+                <button class="btn" onclick="cleanupAccessLogs()" style="margin-left:auto;">清理过期日志</button>` : '';
+
+            return `<div style="padding: 24px; overflow-y: auto; flex: 1;">
+                <div style="display:flex; align-items:center; gap:8px; margin-bottom:16px;">
+                    <button class="menu-toggle btn btn-icon mobile-only" onclick="toggleSidebar()"><span class="hamburger"><span></span><span></span><span></span></span></button>
+                    <h2>访问统计</h2>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; align-items:center;">
+                    <select id="stats-period" onchange="loadAccessStats()" style="padding:8px; border-radius:8px; border:1px solid #ddd;">
+                        <option value="today">今天</option>
+                        <option value="yesterday">昨天</option>
+                        <option value="week" selected>近7天</option>
+                        <option value="month">近30天</option>
+                        <option value="all">全部</option>
+                    </select>
+                    ${adminFilter}
+                    <button class="btn" onclick="loadAccessStats()">刷新</button>
+                    ${adminCleanup}
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:12px; margin-bottom:20px;">
+                    <div class="card" style="text-align:center; margin-bottom:0;">
+                        <div style="font-size:13px; color:#888;">总请求数</div>
+                        <div style="font-size:28px; font-weight:700; color:var(--md-primary);" id="stats-total">-</div>
+                    </div>
+                    <div class="card" style="text-align:center; margin-bottom:0;">
+                        <div style="font-size:13px; color:#888;">独立IP数</div>
+                        <div style="font-size:28px; font-weight:700; color:var(--md-primary);" id="stats-ips">-</div>
+                    </div>
+                    <div class="card" style="text-align:center; margin-bottom:0;">
+                        <div style="font-size:13px; color:#888;">命中图片数</div>
+                        <div style="font-size:28px; font-weight:700; color:var(--md-primary);" id="stats-images">-</div>
+                    </div>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:20px;">
+                    <div class="card" style="margin-bottom:0;">
+                        <h3 style="font-size:15px; margin-bottom:12px;">端点分布</h3>
+                        <div id="stats-endpoints" style="font-size:13px; color:#555;">加载中...</div>
+                    </div>
+                    <div class="card" style="margin-bottom:0;">
+                        <h3 style="font-size:15px; margin-bottom:12px;">每日趋势</h3>
+                        <div id="stats-trend" style="font-size:13px; color:#555;">加载中...</div>
+                    </div>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:16px; margin-bottom:20px;">
+                    <div class="card" style="margin-bottom:0;">
+                        <h3 style="font-size:15px; margin-bottom:12px;">浏览器/客户端</h3>
+                        <div id="stats-browsers" style="font-size:13px; color:#555;">加载中...</div>
+                    </div>
+                    <div class="card" style="margin-bottom:0;">
+                        <h3 style="font-size:15px; margin-bottom:12px;">设备类型</h3>
+                        <div id="stats-devices" style="font-size:13px; color:#555;">加载中...</div>
+                    </div>
+                    <div class="card" style="margin-bottom:0;">
+                        <h3 style="font-size:15px; margin-bottom:12px;">来源网站</h3>
+                        <div id="stats-referers" style="font-size:13px; color:#555;">加载中...</div>
+                    </div>
+                </div>
+                <div class="card" style="margin-bottom:0;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                        <h3 style="font-size:15px;">热门IP</h3>
+                    </div>
+                    <div class="table-container">
+                        <table id="stats-top-ips-table">
+                            <thead><tr><th>IP</th><th>请求数</th><th>客户端</th></tr></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="card" style="margin-top:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                        <h3 style="font-size:15px;">访问日志</h3>
+                        <div class="pagination" id="stats-logs-pagination" style="margin:0;"></div>
+                    </div>
+                    <div class="table-container" style="max-height:400px; overflow-y:auto;">
+                        <table id="stats-logs-table">
+                            <thead><tr><th>时间</th><th>分类</th><th>端点</th><th>类型</th><th>IP</th><th>客户端</th><th class="mobile-hide">来源</th></tr></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        // 初始化访问统计视图（动态注入HTML）
+        function initStatsView() {
+            const container = document.getElementById('stats-view');
+            if (!container) {
+                console.error('stats-view container not found');
+                return;
+            }
+            if (!statsViewInitialized) {
+                container.innerHTML = generateStatsHTML();
+                statsViewInitialized = true;
+            }
+            loadAccessStats();
+        }
+
+        // 销毁访问统计视图（清空HTML）
+        function destroyStatsView() {
+            const container = document.getElementById('stats-view');
+            if (container) {
+                container.innerHTML = '';
+            }
+            statsViewInitialized = false;
+        }
 
         async function loadAccessStats() {
             const period = document.getElementById('stats-period')?.value ?? 'week';
