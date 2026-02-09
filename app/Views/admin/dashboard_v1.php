@@ -1102,6 +1102,9 @@
     </style>
 </head>
 <body>
+    <!-- 加载双层加密工具 -->
+    <script src="/assets/js/admin-security.js?v=<?= time() ?>"></script>
+    
     <!-- 全局安全水印遮罩 - 覆盖整个页面 -->
     <div id="security-watermark" style="position: fixed; inset: 0; pointer-events: none; z-index: 99999; overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; display: none;"></div>
     
@@ -2963,11 +2966,25 @@
             const pwd = document.getElementById('delete-admin-confirm-pwd')?.value;
             if (!id) { showToast('参数错误', 'error'); return; }
             if (!pwd) { showToast('请输入当前账户密码', 'error'); return; }
+            
             try {
+                showToast('正在加密密码...', 'info');
+                
+                // 双层加密密码
+                const encrypted = await AdminSecurity.encryptAdminPassword(pwd, 'delete_admin');
+                
                 const res = await fetch('/api/admin/access-control/delete-admin', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': '<?= $csrf_token ?>' },
-                    body: JSON.stringify({ id: parseInt(id, 10), confirm_password: pwd })
+                    headers: { 
+                        'Content-Type': 'application/json', 
+                        'X-CSRF-Token': '<?= $csrf_token ?>',
+                        'X-Security-Token': AdminSecurity.getSSLToken()
+                    },
+                    body: JSON.stringify({ 
+                        id: parseInt(id, 10), 
+                        operation_token_id: encrypted.operation_token_id,
+                        encrypted_password: encrypted.encrypted_password
+                    })
                 });
                 const data = await res.json();
                 if (data.success) {
@@ -2979,7 +2996,7 @@
                 }
             } catch (e) {
                 console.error('删除管理员失败:', e);
-                showToast('操作失败', 'error');
+                showToast('操作失败: ' + e.message, 'error');
             }
         }
 
@@ -3038,17 +3055,32 @@
                 showToast('两次输入的密码不一致', 'error');
                 return;
             }
-            // 前端密码强度预检
-            if (password.length < 8 || !/\d/.test(password) || !/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
-                showToast('密码至少8位，需包含数字和特殊字符', 'error');
+            
+            // 密码强度验证
+            const validation = AdminSecurity.validatePassword(password);
+            if (!validation.valid) {
+                showToast(validation.errors.join('; '), 'error');
                 return;
             }
 
             try {
+                showToast('正在加密密码...', 'info');
+                
+                // 双层加密密码
+                const encrypted = await AdminSecurity.encryptAdminPassword(password, 'reset_admin_password');
+                
                 const res = await fetch('/api/admin/access-control/reset-admin-password', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': '<?= $csrf_token ?>' },
-                    body: JSON.stringify({ id: parseInt(id, 10), password })
+                    headers: { 
+                        'Content-Type': 'application/json', 
+                        'X-CSRF-Token': '<?= $csrf_token ?>',
+                        'X-Security-Token': AdminSecurity.getSSLToken()
+                    },
+                    body: JSON.stringify({ 
+                        id: parseInt(id, 10), 
+                        operation_token_id: encrypted.operation_token_id,
+                        encrypted_password: encrypted.encrypted_password
+                    })
                 });
                 const data = await res.json();
                 if (data.success) {
@@ -3059,7 +3091,7 @@
                 }
             } catch (e) {
                 console.error('重置管理员密码失败:', e);
-                showToast('操作失败', 'error');
+                showToast('操作失败: ' + e.message, 'error');
             }
         }
 
@@ -3082,20 +3114,32 @@
                 showToast('两次输入的密码不一致', 'error');
                 return;
             }
-            // 前端密码强度预检
-            if (password.length < 8 || !/\d/.test(password) || !/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
-                showToast('密码至少8位，需包含数字和特殊字符', 'error');
+            
+            // 密码强度验证
+            const validation = AdminSecurity.validatePassword(password);
+            if (!validation.valid) {
+                showToast(validation.errors.join('; '), 'error');
                 return;
             }
 
             try {
+                showToast('正在加密密码...', 'info');
+                
+                // 双层加密密码
+                const encrypted = await AdminSecurity.encryptAdminPassword(password, 'create_admin');
+                
                 const res = await fetch('/api/admin/users/create', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': '<?= $csrf_token ?>' },
+                    headers: { 
+                        'Content-Type': 'application/json', 
+                        'X-CSRF-Token': '<?= $csrf_token ?>',
+                        'X-Security-Token': AdminSecurity.getSSLToken()
+                    },
                     body: JSON.stringify({ 
                         username,
                         is_account: true,
-                        password: password,
+                        operation_token_id: encrypted.operation_token_id,
+                        encrypted_password: encrypted.encrypted_password,
                         role: 'admin'
                     })
                 });
@@ -3114,7 +3158,7 @@
                 }
             } catch (e) {
                 console.error('创建管理员失败:', e);
-                showToast('操作失败', 'error');
+                showToast('操作失败: ' + e.message, 'error');
             }
         }
 

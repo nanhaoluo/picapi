@@ -3493,6 +3493,58 @@ class AdminApiController extends Controller
         return hash_equals($sessionToken, $token);
     }
 
+    /**
+     * 双层解密管理员操作密码
+     * 第一层：SSL令牌验证
+     * 第二层：RSA操作令牌解密
+     * 
+     * @param array $data 请求数据
+     * @param string $operation 操作类型 (create_admin|delete_admin|reset_admin_password)
+     * @return string|null 解密后的密码，失败返回null（已发送错误响应）
+     */
+    private function decryptAdminOperationPassword(array $data, string $operation): ?string
+    {
+        // 第一层：验证 SSL 令牌
+        if (!$this->requireSecurityToken()) {
+            return null; // Error already sent
+        }
+        
+        // 第二层：获取 RSA 操作令牌数据
+        $operationTokenId = $data['operation_token_id'] ?? '';
+        $encryptedPassword = $data['encrypted_password'] ?? '';
+        
+        if (empty($operationTokenId) || empty($encryptedPassword)) {
+            Logger::warning("Missing operation token data for $operation from IP: " . \App\Core\Firewall::getInstance()->getClientIP());
+            $this->json(['error' => '缺少操作令牌或加密密码'], 400);
+            return null;
+        }
+        
+        // 消费 RSA 操作令牌并解密
+        $userId = (int)$_SESSION['user_id'];
+        $opService = \App\Services\OperationToken::getInstance();
+        $result = $opService->consume($operationTokenId, $encryptedPassword, $userId, $operation);
+        
+        if (!$result['success']) {
+            Logger::security('operation_token_consume_failed', [
+                'operation' => $operation,
+                'user_id' => $userId,
+                'error' => $result['error'] ?? 'unknown',
+                'ip' => \App\Core\Firewall::getInstance()->getClientIP()
+            ]);
+            $this->json(['error' => $result['error'] ?? '操作令牌验证失败'], 403);
+            return null;
+        }
+        
+        $decryptedPassword = $result['data'] ?? '';
+        if (empty($decryptedPassword)) {
+            Logger::error("Decrypted password is empty for $operation, user_id=$userId");
+            $this->json(['error' => '解密后的密码为空'], 500);
+            return null;
+        }
+        
+        return $decryptedPassword;
+    }
+
     private function isSafeRemoteUrl(string $url): bool
     {
         $parts = parse_url($url);
