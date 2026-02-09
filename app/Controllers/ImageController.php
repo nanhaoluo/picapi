@@ -609,9 +609,14 @@ class ImageController extends Controller
 
         $this->setSecureMode($u);
 
-        // API 响应缓存
-        header('Cache-Control: public, max-age=' . self::API_CACHE_DURATION);
-        header('Expires: ' . gmdate('D, d M Y H:i:s', time() + self::API_CACHE_DURATION) . ' GMT');
+        // 安全模式下禁止缓存，防止一次性 token 被缓存复用
+        if ($this->isSecureMode()) {
+            header('Cache-Control: no-store, no-cache, must-revalidate');
+            header('Pragma: no-cache');
+        } else {
+            header('Cache-Control: public, max-age=' . self::API_CACHE_DURATION);
+            header('Expires: ' . gmdate('D, d M Y H:i:s', time() + self::API_CACHE_DURATION) . ' GMT');
+        }
 
         $allow = $this->loadAllowLowRes();
         $adaptiveEnabled = (int)($u['adaptive_enabled'] ?? 1) === 1;

@@ -180,12 +180,12 @@ class TokenCleanupService
             
             // 记录清理日志
             if ($deletedTokens > 0 || $deletedOther > 0) {
-                Logger::info("Token cleanup completed", $result);
+                Logger::info('Token cleanup completed ' . json_encode($result));
             }
             
             // 更新最后清理时间
-            $result = @file_put_contents($this->lastCleanupFile, time());
-            if ($result === false) {
+            $written = @file_put_contents($this->lastCleanupFile, (string)time());
+            if ($written === false) {
                 Logger::error("Failed to update last cleanup file: {$this->lastCleanupFile}");
             }
             

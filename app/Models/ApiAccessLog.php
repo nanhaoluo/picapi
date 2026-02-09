@@ -159,7 +159,7 @@ class ApiAccessLog extends Model
 		string $period = 'today'
 	): array {
 		try {
-			$where = $this->buildPeriodWhere($period);
+			$where = $this->buildPeriodWhere($period, 'a');
 			$params = [];
 
 			if ($userId !== null) {
@@ -437,23 +437,25 @@ class ApiAccessLog extends Model
 	 * 构建时间范围WHERE子句
 	 *
 	 * @param string $period 时间范围
+	 * @param string $tableAlias 表别名前缀（用于JOIN查询消除歧义）
 	 * @return string SQL WHERE片段
 	 */
-	private function buildPeriodWhere(string $period): string
+	private function buildPeriodWhere(string $period, string $tableAlias = ''): string
 	{
+		$col = $tableAlias !== '' ? $tableAlias . '.created_at' : 'created_at';
 		switch ($period) {
 			case 'today':
-				return ' AND DATE(created_at) = CURDATE()';
+				return " AND DATE($col) = CURDATE()";
 			case 'yesterday':
-				return ' AND DATE(created_at) = DATE_SUB(CURDATE(), INTERVAL 1 DAY)';
+				return " AND DATE($col) = DATE_SUB(CURDATE(), INTERVAL 1 DAY)";
 			case 'week':
-				return ' AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)';
+				return " AND $col >= DATE_SUB(NOW(), INTERVAL 7 DAY)";
 			case 'month':
-				return ' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)';
+				return " AND $col >= DATE_SUB(NOW(), INTERVAL 30 DAY)";
 			case 'all':
 				return '';
 			default:
-				return ' AND DATE(created_at) = CURDATE()';
+				return " AND DATE($col) = CURDATE()";
 		}
 	}
 }

@@ -21,6 +21,29 @@ class Queue
         return $this->baseDir . DIRECTORY_SEPARATOR . $id . '.json';
     }
 
+    // 已报告写入失败的文件（避免重复刷日志）
+    private static array $writeFailedFiles = [];
+
+    /**
+     * 安全写入任务文件，写入失败只记录一次日志
+     *
+     * @param string $file 文件路径
+     * @param string $json JSON 内容
+     * @return bool 是否写入成功
+     */
+    private function safeWriteJob(string $file, string $json): bool
+    {
+        $result = @file_put_contents($file, $json, LOCK_EX);
+        if ($result === false) {
+            if (!isset(self::$writeFailedFiles[$file])) {
+                self::$writeFailedFiles[$file] = true;
+                Logger::error('队列任务文件写入失败（权限问题）: ' . $file);
+            }
+            return false;
+        }
+        return true;
+    }
+
     private function newId()
     {
         return dechex(time()) . bin2hex(random_bytes(6));
@@ -102,7 +125,10 @@ class Queue
         
         $result = @file_put_contents($this->jobPath($id), $json, LOCK_EX);
         if ($result === false) {
-            Logger::error("Failed to write job update: " . $this->jobPath($id));
+            if (!isset(self::$writeFailedFiles[$this->jobPath($id)])) {
+                self::$writeFailedFiles[$this->jobPath($id)] = true;
+                Logger::error('Failed to write job update: ' . $this->jobPath($id));
+            }
         }
         
         return $cur;
@@ -132,6 +158,15 @@ class Queue
                 continue;
             }
             
+            // 跳过不可写的文件，避免反复报错
+            if (!is_writable($file)) {
+                if (!isset(self::$writeFailedFiles[$file])) {
+                    self::$writeFailedFiles[$file] = true;
+                    Logger::warning('队列任务文件不可写，跳过: ' . $file);
+                }
+                continue;
+            }
+            
             $job = @json_decode($raw, true);
             if (!is_array($job)) {
                 continue;
@@ -151,7 +186,7 @@ class Queue
                 $job['error'] = 'retries_exhausted';
                 $job['failed_at'] = $now;
                 $job['updated_at'] = $now;
-                @file_put_contents($file, json_encode($job), LOCK_EX);
+                $this->safeWriteJob($file, json_encode($job));
                 continue;
             }
             
@@ -164,14 +199,14 @@ class Queue
                         $job['error'] = 'timeout';
                         $job['failed_at'] = $now;
                         $job['updated_at'] = $now;
-                        @file_put_contents($file, json_encode($job), LOCK_EX);
+                        $this->safeWriteJob($file, json_encode($job));
                         continue;
                     }
                     $delay = min(300, (int)(pow(2, max(0, $attempts)) * 5));
                     $job['status'] = 'queued';
                     $job['available_at'] = $now + $delay;
                     $job['updated_at'] = $now;
-                    @file_put_contents($file, json_encode($job), LOCK_EX);
+                    $this->safeWriteJob($file, json_encode($job));
                     continue;
                 }
             }
@@ -190,7 +225,7 @@ class Queue
             $job['claimed_at'] = $now;
             $job['attempts'] = ($job['attempts'] ?? 0) + 1;
             $job['updated_at'] = $now;
-            @file_put_contents($file, json_encode($job), LOCK_EX);
+            $this->safeWriteJob($file, json_encode($job));
             
             return $job;
         }
