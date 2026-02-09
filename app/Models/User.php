@@ -7,6 +7,17 @@ use PDO;
 
 class User extends Model
 {
+    // 列结构检查标志（每次请求只检查一次）
+    private static bool $columnsChecked = false;
+
+    public function __construct()
+    {
+        parent::__construct();
+        if (!self::$columnsChecked) {
+            self::$columnsChecked = true;
+            \App\Core\Database::getInstance()->ensureAdaptiveColumn();
+        }
+    }
     /**
      * 根据用户名查找用户
      * @param string $username 用户名

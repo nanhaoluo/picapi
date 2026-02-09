@@ -11,6 +11,18 @@ class ApiAccessLog extends Model
 	// 批量插入阈值
 	const FLUSH_THRESHOLD = 1;
 
+	// 表结构检查标志（每次请求只检查一次）
+	private static bool $tableChecked = false;
+
+	public function __construct()
+	{
+		parent::__construct();
+		if (!self::$tableChecked) {
+			self::$tableChecked = true;
+			\App\Core\Database::getInstance()->ensureAccessLogsTable();
+		}
+	}
+
 	/**
 	 * 记录一次API访问
 	 *
