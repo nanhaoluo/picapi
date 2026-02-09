@@ -51,9 +51,19 @@ class HomeController extends Controller
             $previewUrls[$name] = '/api/internal/preview/' . urlencode($name) . '?' . $sign;
         }
 
+        // Read title from config
+        $siteTitle = 'PicAPI';
+        $configFile = __DIR__ . '/../../storage/config.php';
+        if (file_exists($configFile)) {
+            $config = require $configFile;
+            if (is_array($config) && isset($config['title']) && is_string($config['title'])) {
+                $siteTitle = $config['title'];
+            }
+        }
+
         $this->view('home', [
             'users' => $users,
-            'title' => '元素数据团队图片api服务',
+            'title' => $siteTitle,
             'previewUrls' => $previewUrls,
         ]);
     }

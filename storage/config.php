@@ -6,5 +6,6 @@ return [
         'name' => 'imgapi',
         'user' => 'imgapi',
         'pass' => 'imgapi',
-    ]
+    ],
+    'title' => 'PicAPI',
 ];
