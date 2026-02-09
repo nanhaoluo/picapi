@@ -16,6 +16,15 @@ class AdminController extends Controller
     public function __construct()
     {
         if (session_status() == PHP_SESSION_NONE) {
+            // 安全的 session cookie 配置
+            session_set_cookie_params([
+                'lifetime' => 0,
+                'path' => '/',
+                'domain' => '',
+                'secure' => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on',
+                'httponly' => true,
+                'samesite' => 'Strict'
+            ]);
             session_start();
         }
     }
@@ -110,6 +119,27 @@ class AdminController extends Controller
         $username = $_POST['username'] ?? '';
         $password = $_POST['password'] ?? '';
         
+        // Honeypot 检测：如果隐藏字段被填写，说明是机器人
+        $honeypot1 = $_POST['website'] ?? '';
+        $honeypot2 = $_POST['email_confirm'] ?? '';
+        if (!empty($honeypot1) || !empty($honeypot2)) {
+            Logger::warning('Honeypot triggered on login from ' . (\App\Core\Firewall::getInstance()->getClientIP()));
+            // 静默拒绝，不给提示
+            usleep(random_int(500000, 1500000));
+            $this->view('admin/login', ['error' => '用户名或密码错误', 'csrf_token' => $this->generateCsrfToken()]);
+            return;
+        }
+        
+        // 表单提交时间检测：小于2秒视为机器人
+        $formTime = (int)($_POST['form_time'] ?? 0);
+        $minSubmitSeconds = 2;
+        if ($formTime > 0 && (time() - $formTime) < $minSubmitSeconds) {
+            Logger::warning('Form submitted too fast on login from ' . (\App\Core\Firewall::getInstance()->getClientIP()));
+            usleep(random_int(500000, 1000000));
+            $this->view('admin/login', ['error' => '用户名或密码错误', 'csrf_token' => $this->generateCsrfToken()]);
+            return;
+        }
+        
         // 防火墙登录保护
         $firewall = \App\Core\Firewall::getInstance();
         $loginCheck = $firewall->checkLoginAttempt($username);
@@ -126,19 +156,31 @@ class AdminController extends Controller
         $userModel = new User();
         $user = $userModel->findByUsername($username);
 
+        // 统一错误信息，防止用户名枚举攻击
+        $genericError = '用户名或密码错误';
+
         if ($user && password_verify($password, $user['password'])) {
             // 检查是否为账号
             if (!isset($user['is_account']) || $user['is_account'] != 1) {
                 Logger::info("Non-account user attempted login: $username from " . $firewall->getClientIP());
-                $this->view('admin/login', ['error' => '此分类不支持登录', 'csrf_token' => $this->generateCsrfToken()]);
+                // 使用统一错误信息
+                $this->view('admin/login', ['error' => $genericError, 'csrf_token' => $this->generateCsrfToken()]);
                 return;
             }
             
             // 登录成功，清除失败记录
             $firewall->clearLoginFailures($username);
+            
+            // 重新生成会话ID防止会话固定攻击
+            session_regenerate_id(true);
+            
             $_SESSION['user_id'] = $user['id'];
             $_SESSION['username'] = $user['username'];
             $_SESSION['role'] = $user['role'];
+            $_SESSION['login_time'] = time();
+            $_SESSION['login_ip'] = $firewall->getClientIP();
+            
+            Logger::info('管理员登录成功: ' . $username . ' from ' . $firewall->getClientIP());
             
             // Check for forced password reset
             if (!empty($user['first_login_reset_required'])) {
@@ -147,10 +189,13 @@ class AdminController extends Controller
 
             $this->redirect('/imgadmin');
         } else {
+            // 添加随机延迟防止时序攻击（50-200ms）
+            usleep(random_int(50000, 200000));
+            
             // 登录失败，记录
             $firewall->recordLoginFailure($username);
             Logger::info("Admin login failed for username: $username from " . $firewall->getClientIP());
-            $this->view('admin/login', ['error' => '无效的凭据', 'csrf_token' => $this->generateCsrfToken()]);
+            $this->view('admin/login', ['error' => $genericError, 'csrf_token' => $this->generateCsrfToken()]);
         }
     }
 

@@ -48,7 +48,7 @@
 
         * { box-sizing: border-box; margin: 0; padding: 0; outline: none; user-select: none; -webkit-user-select: none; }
         
-        /* 防复制加密显示 - 源码是乱码，视觉显示正确内容 */
+        /* 防复制加密显示 */
         [data-text]::before {
             content: attr(data-text);
             position: absolute;
@@ -75,7 +75,7 @@
             -webkit-user-select: text;
         }
 
-        /* 侧边栏 - M3 Navigation Rail 风格 */
+        /* 侧边栏 */
         .sidebar {
             width: 220px;
             background: var(--sidebar-bg);
@@ -172,7 +172,7 @@
             flex-direction: column;
         }
         
-        /* 滚动条 - M3 风格 */
+        /* 滚动条 */
         ::-webkit-scrollbar { width: 8px; height: 8px; }
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: var(--md-outline-variant); border-radius: 4px; }
@@ -180,7 +180,7 @@
 
         @keyframes fadeIn { from { opacity: 0; transform: translate3d(0, 8px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 
-        /* 卡片 - M3 Surface 风格 */
+        /* 卡片 */
         .card {
             background: rgba(255, 255, 255, 0.7);
             backdrop-filter: blur(20px);
@@ -197,7 +197,6 @@
         .btn:disabled { opacity: 0.6; cursor: not-allowed; }
         .btn-spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(0,0,0,0.15); border-top-color: currentColor; border-radius: 50%; animation: spin 0.8s linear infinite; margin-right: 6px; will-change: transform; }
         
-        /* Material 3 按钮图标文字组合 */
         .btn-icon-text {
             display: inline-flex;
             align-items: center;
@@ -224,7 +223,7 @@
             align-items: center;
         }
         
-        /* 当前用户徽章 - Material 3 风格 */
+        /* 当前用户徽章 */
         .current-user-badge {
             display: inline-flex;
             align-items: center;
@@ -292,7 +291,6 @@
         }
 
         /* 表格样式 */
-        /* 表格 - M3 风格 */
         .table-container { overflow-x: auto; border-radius: var(--radius); }
         table { width: 100%; border-collapse: collapse; }
         th, td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--md-outline-variant); }
@@ -300,7 +298,7 @@
         td { color: var(--md-on-surface); font-size: 14px; }
         tr:hover td { background: rgba(103, 80, 164, 0.04); transition: background 0.15s; }
         
-        /* Material 3 涟漪效果 */
+        /* 涟漪效果 */
         .btn, .nav-item, .image-item, .api-card {
             position: relative;
             overflow: hidden;
@@ -325,7 +323,7 @@
             100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
         }
         
-        /* Material 3 卡片悬浮效果 */
+        /* 卡片悬浮效果 */
         .card {
             transition: transform 0.25s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.25s cubic-bezier(0.2, 0, 0, 1);
             will-change: transform;
@@ -335,7 +333,7 @@
             box-shadow: 0 4px 12px rgba(0,0,0,0.12);
         }
         
-        /* Material 3 按钮状态层 */
+        /* 按钮状态层 */
         .btn {
             position: relative;
         }
@@ -355,13 +353,13 @@
             opacity: 0.12;
         }
         
-        /* Material 3 焦点指示器 */
+        /* 焦点指示器 */
         .btn:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
             outline: 2px solid var(--md-primary);
             outline-offset: 2px;
         }
         
-        /* Material 3 FAB (Floating Action Button) - 只在移动端显示 */
+        /* Floating Action Button - 只在移动端显示 */
         .fab {
             position: fixed;
             bottom: 24px;
@@ -401,7 +399,7 @@
             transform: scale(0.95);
         }
         
-        /* Material 3 Extended FAB */
+        /* Extended FAB */
         .fab-extended {
             width: auto;
             padding: 0 20px;
@@ -414,7 +412,7 @@
             letter-spacing: 0.1px;
         }
         
-        /* Material 3 Chip (筛选标签) */
+        /* 筛选标签 */
         .chip {
             display: inline-flex;
             align-items: center;
@@ -442,7 +440,7 @@
             height: 16px;
         }
         
-        /* Material 3 Snackbar 增强 */
+        /* Snackbar 增强 */
         .toast {
             backdrop-filter: blur(10px);
             -webkit-backdrop-filter: blur(10px);
@@ -476,7 +474,7 @@
             }
         }
         
-        /* 输入框 - M3 风格 */
+        /* 输入框 */
         input[type="text"], input[type="password"], input[type="email"], textarea {
             padding: 12px 16px;
             border: 1px solid var(--md-outline-variant);
@@ -492,7 +490,7 @@
             box-shadow: 0 0 0 2px rgba(103, 80, 164, 0.12);
         }
         
-        /* 选择框 - M3 风格 */
+        /* 选择框 */
         select, .header-actions select {
             padding: 0 32px 0 14px !important;
             height: 36px !important;
@@ -836,7 +834,6 @@
         }
 
         /* 模态框 */
-        /* 模态框 - M3 Dialog 风格 */
         .modal {
             position: fixed; top: 0; left: 0; width: 100%; height: 100%;
             background: rgba(0,0,0,0);
@@ -1365,17 +1362,21 @@
         <!-- 访问控制 - 初始为空，SSL握手后动态加载内容 -->
         <div id="access-control-view" class="view-section">
             <div style="padding: 24px;">
-                <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+                <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 12px;">
                     <div style="display:flex; align-items:center; gap:8px;">
                         <button class="menu-toggle btn btn-icon mobile-only" onclick="toggleSidebar()"><span class="hamburger"><span></span><span></span><span></span></span></button>
                         <h2>管理员账户</h2>
+                        <span style="font-size: 12px; color: var(--md-on-surface-variant); background: var(--md-surface-variant); padding: 2px 8px; border-radius: 10px;" id="admin-count-badge">0</span>
                     </div>
                     <button class="btn btn-primary" onclick="showModal('adminUserModal')">新增管理员</button>
+                </div>
+                <div class="card" style="margin-bottom: 16px; padding: 12px 16px; background: rgba(255, 152, 0, 0.08); border-left: 3px solid #ff9800;">
+                    <div style="font-size: 13px; color: #e65100;">删除管理员和重置密码操作需要输入当前账户密码确认身份。密码要求：至少8位，包含数字和特殊字符。</div>
                 </div>
                 <div class="card">
                     <div class="table-container">
                         <table id="admins-table">
-                            <thead><tr><th>ID</th><th>管理员名称</th><th>创建时间</th><th>操作</th></tr></thead>
+                            <thead><tr><th>ID</th><th>管理员名称</th><th>创建时间</th><th>状态</th><th>操作</th></tr></thead>
                             <tbody></tbody>
                         </table>
                     </div>
@@ -1498,8 +1499,10 @@
         <div class="modal-content">
             <h3>新增管理员</h3>
             <div style="margin-top: 20px;">
-                <input type="text" id="new-admin-username" placeholder="管理员名称" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
-                <input type="password" id="new-admin-password" placeholder="密码" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                <input type="text" id="new-admin-username" placeholder="管理员名称" maxlength="64" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                <input type="password" id="new-admin-password" placeholder="密码（至少8位，含数字和特殊字符）" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                <input type="password" id="new-admin-password-confirm" placeholder="确认密码" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                <div id="new-admin-pwd-strength" style="font-size: 12px; color: #888; margin-bottom: 10px;"></div>
                 <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
                     <button class="btn" onclick="closeModal('adminUserModal')">取消</button>
                     <button class="btn btn-primary" onclick="createAdminUser()">保存</button>
@@ -1514,11 +1517,30 @@
             <div style="margin-top: 20px;">
                 <p id="reset-admin-name" style="margin-bottom: 12px; color: var(--on-surface-variant);"></p>
                 <input type="hidden" id="reset-admin-id">
-                <input type="password" id="reset-admin-password" placeholder="新密码" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
-                <input type="password" id="reset-admin-password-confirm" placeholder="确认新密码" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                <input type="password" id="reset-admin-password" placeholder="新密码（至少8位，含数字和特殊字符）" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                <input type="password" id="reset-admin-password-confirm" placeholder="确认新密码" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                <div id="reset-admin-pwd-strength" style="font-size: 12px; color: #888; margin-bottom: 10px;"></div>
                 <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
                     <button class="btn" onclick="closeModal('resetAdminPwdModal')">取消</button>
                     <button class="btn btn-primary" onclick="submitResetAdminPassword()">确认重置</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <!-- 模态框：删除管理员确认（需要密码） -->
+    <div class="modal" id="deleteAdminModal">
+        <div class="modal-content">
+            <h3 style="color: var(--md-error, #d32f2f);">删除管理员</h3>
+            <div style="margin-top: 20px;">
+                <p id="delete-admin-name" style="margin-bottom: 12px; color: var(--on-surface-variant);"></p>
+                <input type="hidden" id="delete-admin-id">
+                <div style="background: rgba(211,47,47,0.08); border-radius: 8px; padding: 12px; margin-bottom: 16px; font-size: 13px; color: #c62828;">
+                    此操作不可恢复。请输入当前账户密码确认身份。
+                </div>
+                <input type="password" id="delete-admin-confirm-pwd" placeholder="输入当前账户密码" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                    <button class="btn" onclick="closeModal('deleteAdminModal')">取消</button>
+                    <button class="btn btn-danger" onclick="confirmDeleteAdmin()">确认删除</button>
                 </div>
             </div>
         </div>
@@ -1820,6 +1842,25 @@
                     loadImages(1);
                 }
                 
+                // 密码强度实时检测绑定
+                const pwdStrengthBindings = [
+                    { input: 'new-admin-password', display: 'new-admin-pwd-strength' },
+                    { input: 'reset-admin-password', display: 'reset-admin-pwd-strength' }
+                ];
+                pwdStrengthBindings.forEach(({ input, display }) => {
+                    const el = document.getElementById(input);
+                    const hint = document.getElementById(display);
+                    if (el && hint) {
+                        el.addEventListener('input', () => {
+                            const val = el.value;
+                            if (!val) { hint.textContent = ''; return; }
+                            const s = checkPasswordStrength(val);
+                            hint.textContent = '强度: ' + s.text;
+                            hint.style.color = s.color;
+                        });
+                    }
+                });
+
                 // 启动后台队列处理器 (每5秒处理一次)
                 setInterval(processGlobalQueue, 5000);
             } catch (e) {
@@ -3053,18 +3094,27 @@
                 const tbody = document.querySelector('#admins-table tbody');
                 if (!tbody) return;
                 
-                tbody.innerHTML = '';
                 const list = data.users || [];
+                
+                // 更新计数
+                const badge = document.getElementById('admin-count-badge');
+                if (badge) badge.textContent = list.length;
+                
+                tbody.innerHTML = '';
                 list.forEach(u => {
-                    const canDelete = (u.id !== currentUserId);
-                    const actions = canDelete
-                        ? `<button class="btn btn-sm" onclick="showResetAdminPwd(${u.id}, '${escapeHtml(u.username)}')">重置密码</button> <button class="btn btn-sm btn-danger" onclick="deleteUser(${u.id})">删除</button>`
-                        : `<button class="btn btn-sm" onclick="showResetAdminPwd(${u.id}, '${escapeHtml(u.username)}')">重置密码</button> <span class="current-user-badge">当前</span>`;
+                    const isCurrent = (u.id === currentUserId);
+                    const statusHtml = isCurrent
+                        ? '<span style="color: var(--md-primary); font-size: 12px; background: rgba(0,122,255,0.1); padding: 2px 8px; border-radius: 10px;">当前登录</span>'
+                        : '<span style="color: #888; font-size: 12px;">正常</span>';
+                    const actions = isCurrent
+                        ? `<button class="btn btn-sm" onclick="showResetAdminPwd(${u.id}, '${escapeHtml(u.username)}')">重置密码</button>`
+                        : `<button class="btn btn-sm" onclick="showResetAdminPwd(${u.id}, '${escapeHtml(u.username)}')">重置密码</button> <button class="btn btn-sm btn-danger" onclick="showDeleteAdmin(${u.id}, '${escapeHtml(u.username)}')">删除</button>`;
                     tbody.innerHTML += `
                         <tr>
                             <td>${u.id}</td>
                             <td>${escapeHtml(u.username)}</td>
-                            <td>${u.created_at}</td>
+                            <td>${u.created_at ?? '-'}</td>
+                            <td>${statusHtml}</td>
                             <td>${actions}</td>
                         </tr>
                     `;
@@ -3072,6 +3122,66 @@
             } catch (e) {
                 console.error('加载管理员失败:', e);
             }
+        }
+
+        // 显示删除管理员确认模态框
+        function showDeleteAdmin(id, username) {
+            if (!id || !username) return;
+            const nameEl = document.getElementById('delete-admin-name');
+            const idEl = document.getElementById('delete-admin-id');
+            const pwdEl = document.getElementById('delete-admin-confirm-pwd');
+            if (!nameEl || !idEl || !pwdEl) return;
+            nameEl.textContent = '即将删除管理员: ' + username;
+            idEl.value = id;
+            pwdEl.value = '';
+            showModal('deleteAdminModal');
+        }
+
+        // 确认删除管理员（需要密码）
+        async function confirmDeleteAdmin() {
+            const id = document.getElementById('delete-admin-id')?.value;
+            const pwd = document.getElementById('delete-admin-confirm-pwd')?.value;
+            if (!id) { showToast('参数错误', 'error'); return; }
+            if (!pwd) { showToast('请输入当前账户密码', 'error'); return; }
+            try {
+                const res = await fetch('/api/admin/access-control/delete-admin', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': '<?= $csrf_token ?>' },
+                    body: JSON.stringify({ id: parseInt(id, 10), confirm_password: pwd })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showToast('管理员已删除');
+                    closeModal('deleteAdminModal');
+                    loadAdmins();
+                } else {
+                    showToast(data.error || '删除失败', 'error');
+                }
+            } catch (e) {
+                console.error('删除管理员失败:', e);
+                showToast('操作失败', 'error');
+            }
+        }
+
+        // 密码强度检测
+        function checkPasswordStrength(password) {
+            if (!password) return { score: 0, text: '', color: '#888' };
+            let score = 0;
+            if (password.length >= 8) score++;
+            if (password.length >= 12) score++;
+            if (/\d/.test(password)) score++;
+            if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score++;
+            if (/[!@#$%^&*(),.?":{}|<>]/.test(password)) score++;
+            const levels = [
+                { text: '极弱', color: '#d32f2f' },
+                { text: '弱', color: '#e65100' },
+                { text: '一般', color: '#ff9800' },
+                { text: '较强', color: '#2e7d32' },
+                { text: '强', color: '#1b5e20' },
+                { text: '极强', color: '#0d47a1' }
+            ];
+            const level = levels[Math.min(score, levels.length - 1)] ?? levels[0];
+            return { score, text: level.text, color: level.color };
         }
 
         function showResetAdminPwd(id, username) {
@@ -3108,10 +3218,16 @@
                 showToast('两次输入的密码不一致', 'error');
                 return;
             }
+            // 前端密码强度预检
+            if (password.length < 8 || !/\d/.test(password) || !/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
+                showToast('密码至少8位，需包含数字和特殊字符', 'error');
+                return;
+            }
 
             try {
                 const res = await fetch('/api/admin/access-control/reset-admin-password', {
                     method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': '<?= $csrf_token ?>' },
                     body: JSON.stringify({ id: parseInt(id, 10), password })
                 });
                 const data = await res.json();
@@ -3131,16 +3247,31 @@
             const usernameInput = document.getElementById('new-admin-username');
             const username = usernameInput?.value?.trim() ?? '';
             const password = document.getElementById('new-admin-password')?.value ?? '';
+            const confirmPwd = document.getElementById('new-admin-password-confirm')?.value ?? '';
 
             if (!username) {
                 showToast('管理员名称不能为空', 'error');
                 if (usernameInput) usernameInput.focus();
                 return;
             }
+            if (!password) {
+                showToast('请输入密码', 'error');
+                return;
+            }
+            if (password !== confirmPwd) {
+                showToast('两次输入的密码不一致', 'error');
+                return;
+            }
+            // 前端密码强度预检
+            if (password.length < 8 || !/\d/.test(password) || !/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
+                showToast('密码至少8位，需包含数字和特殊字符', 'error');
+                return;
+            }
 
             try {
                 const res = await fetch('/api/admin/users/create', {
                     method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': '<?= $csrf_token ?>' },
                     body: JSON.stringify({ 
                         username,
                         is_account: true,
@@ -3155,7 +3286,9 @@
                     loadAdmins();
                     if (usernameInput) usernameInput.value = '';
                     const pwdInput = document.getElementById('new-admin-password');
+                    const confirmInput = document.getElementById('new-admin-password-confirm');
                     if (pwdInput) pwdInput.value = '';
+                    if (confirmInput) confirmInput.value = '';
                 } else {
                     showToast(data.error || '创建失败', 'error');
                 }

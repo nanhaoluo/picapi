@@ -73,7 +73,20 @@ class AccessControlController extends Controller
     }
     
     /**
-     * 删除管理员账号
+     * 验证 CSRF 令牌
+     */
+    private function verifyCsrf(): bool
+    {
+        $token = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+        $sessionToken = $_SESSION['csrf_token'] ?? '';
+        if (!$token || !$sessionToken) {
+            return false;
+        }
+        return hash_equals($sessionToken, $token);
+    }
+
+    /**
+     * 删除管理员账号（需要当前密码确认）
      */
     public function deleteAdmin()
     {
@@ -89,13 +102,37 @@ class AccessControlController extends Controller
             return;
         }
 
+        // CSRF 验证
+        if (!$this->verifyCsrf()) {
+            Logger::warning('删除管理员 CSRF 验证失败: ' . SecurityMiddleware::getClientIp());
+            $this->json(['error' => 'CSRF验证失败'], 403);
+            return;
+        }
+
         $data = json_decode(file_get_contents('php://input'), true);
         if (!$data || !isset($data['id'])) {
             $this->json(['error' => '无效的数据'], 400);
             return;
         }
 
-        if ($data['id'] == $_SESSION['user_id']) {
+        // 必须提供当前管理员密码确认
+        $confirmPassword = $data['confirm_password'] ?? '';
+        if (empty($confirmPassword)) {
+            $this->json(['error' => '请输入当前密码确认身份'], 400);
+            return;
+        }
+
+        // 验证当前管理员密码
+        $userModel = new \App\Models\User();
+        $currentAdmin = $userModel->findById((int)$_SESSION['user_id']);
+        if (!$currentAdmin || !password_verify($confirmPassword, $currentAdmin['password'])) {
+            Logger::warning('删除管理员密码验证失败: operator=' . ($_SESSION['user_id'] ?? 'unknown') . ', ip=' . SecurityMiddleware::getClientIp());
+            $this->json(['error' => '密码验证失败'], 403);
+            return;
+        }
+
+        $targetId = (int)$data['id'];
+        if ($targetId === (int)$_SESSION['user_id']) {
             $this->json(['error' => '不能删除自己'], 403);
             return;
         }
@@ -113,15 +150,17 @@ class AccessControlController extends Controller
             return;
         }
 
-        if ($userModel->delete($data['id'])) {
+        if ($userModel->delete($targetId)) {
+            Logger::info('管理员已删除: target_id=' . $targetId . ', target=' . ($user['username'] ?? 'unknown') . ', by=' . ($_SESSION['user_id'] ?? 'unknown') . ', ip=' . SecurityMiddleware::getClientIp());
             $this->json(['success' => true, 'message' => '管理员已删除']);
         } else {
+            Logger::error('删除管理员失败: target_id=' . $targetId);
             $this->json(['error' => '删除失败'], 500);
         }
     }
 
     /**
-     * 重置管理员密码
+     * 重置管理员密码（需要 CSRF 验证）
      */
     public function resetAdminPassword()
     {
@@ -135,6 +174,13 @@ class AccessControlController extends Controller
             // 权限验证：仅管理员可访问
             if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
                 $this->json(['error' => '无权访问'], 403);
+                return;
+            }
+
+            // CSRF 验证
+            if (!$this->verifyCsrf()) {
+                Logger::warning('重置管理员密码 CSRF 验证失败: ' . SecurityMiddleware::getClientIp());
+                $this->json(['error' => 'CSRF验证失败'], 403);
                 return;
             }
 
@@ -202,7 +248,7 @@ class AccessControlController extends Controller
         $html = <<<HTML
 <div class="access-control-panel">
     <div class="panel-header">
-        <h2>🔐 访问控制详情</h2>
+        <h2>访问控制详情</h2>
         <p class="panel-subtitle">敏感信息已加密传输</p>
     </div>
     

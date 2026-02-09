@@ -108,7 +108,7 @@ class Security
     /**
      * 密码必须包含特殊字符
      */
-    const PASSWORD_REQUIRE_SPECIAL = false;
+    const PASSWORD_REQUIRE_SPECIAL = true;
     
     // ==================== 内容安全策略 ====================
     
@@ -266,20 +266,25 @@ class Security
      * @param int $length 密码长度
      * @return string 随机密码
      */
-    public static function generateRandomPassword(int $length = 8): string
+    public static function generateRandomPassword(int $length = 12): string
     {
-        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-        $password = '';
-        $max = strlen($chars) - 1;
+        $lower = 'abcdefghijklmnopqrstuvwxyz';
+        $upper = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        $digits = '0123456789';
+        $special = '!@#$%^&*()';
+        $all = $lower . $upper . $digits . $special;
         
-        // Ensure at least one number if required
-        if (self::PASSWORD_REQUIRE_NUMBER) {
-             $password .= random_int(0, 9);
-             $length--;
-        }
-
-        for ($i = 0; $i < $length; $i++) {
-            $password .= $chars[random_int(0, $max)];
+        // 确保至少包含每种字符各一个
+        $password = '';
+        $password .= $lower[random_int(0, strlen($lower) - 1)];
+        $password .= $upper[random_int(0, strlen($upper) - 1)];
+        $password .= $digits[random_int(0, strlen($digits) - 1)];
+        $password .= $special[random_int(0, strlen($special) - 1)];
+        
+        $remaining = $length - 4;
+        $max = strlen($all) - 1;
+        for ($i = 0; $i < $remaining; $i++) {
+            $password .= $all[random_int(0, $max)];
         }
         
         return str_shuffle($password);

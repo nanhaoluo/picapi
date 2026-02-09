@@ -6,7 +6,9 @@
     <meta http-equiv="X-Content-Type-Options" content="nosniff">
     <meta http-equiv="X-Frame-Options" content="DENY">
     <meta http-equiv="X-XSS-Protection" content="1; mode=block">
-    <title>PicAPI 管理员登录</title>
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex, nofollow">
+    <title>系统登录</title>
     <style>
         :root {
             --primary: #007AFF;
@@ -120,8 +122,8 @@
     
     <div class="login-card">
         <div class="logo-area">
-            <div class="logo-icon">P</div>
-            <h1>PicAPI 管理后台</h1>
+            <div class="logo-icon">S</div>
+            <h1>管理后台</h1>
         </div>
         
         <?php if (isset($error)): ?>
@@ -131,18 +133,40 @@
             </div>
         <?php endif; ?>
         
-        <form method="POST" action="/imgadmin/login" autocomplete="off">
+        <form method="POST" action="/imgadmin/login" autocomplete="off" id="loginForm">
             <input type="hidden" name="csrf_token" value="<?= $csrf_token ?>">
+            <!-- Honeypot 字段：对人类不可见，机器人会填写 -->
+            <div style="position:absolute;left:-9999px;top:-9999px;" aria-hidden="true">
+                <input type="text" name="website" tabindex="-1" autocomplete="off">
+                <input type="text" name="email_confirm" tabindex="-1" autocomplete="off">
+            </div>
+            <input type="hidden" name="form_time" value="<?= time() ?>">
             <div class="form-group">
                 <label>用户名</label>
-                <input type="text" name="username" required autocomplete="username" autocapitalize="off" autofocus>
+                <input type="text" name="username" required autocomplete="username" autocapitalize="off" autofocus maxlength="64">
             </div>
             <div class="form-group">
                 <label>密码</label>
-                <input type="password" name="password" required autocomplete="current-password">
+                <input type="password" name="password" required autocomplete="current-password" maxlength="128">
             </div>
-            <button type="submit" class="btn">登 录</button>
+            <button type="submit" class="btn" id="loginBtn">登 录</button>
         </form>
+        <script>
+            // 防止快速重复提交
+            (function() {
+                const form = document.getElementById('loginForm');
+                const btn = document.getElementById('loginBtn');
+                if (!form || !btn) return;
+                let submitted = false;
+                form.addEventListener('submit', function(e) {
+                    if (submitted) { e.preventDefault(); return; }
+                    submitted = true;
+                    btn.disabled = true;
+                    btn.textContent = '登录中...';
+                    setTimeout(function() { submitted = false; btn.disabled = false; btn.textContent = '登 录'; }, 5000);
+                });
+            })();
+        </script>
         
         <div class="footer">
             &copy; <?= date('Y') ?> PicAPI System.
