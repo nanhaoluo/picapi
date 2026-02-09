@@ -156,6 +156,15 @@ class AdminApiController extends Controller
             $role = $data['role'];
         }
         
+        // 创建管理员时需要双层加密验证
+        if ($role === 'admin') {
+            $decryptedPwd = $this->decryptAdminOperationPassword($data, 'create_admin');
+            if ($decryptedPwd === null) {
+                return; // Error already sent
+            }
+            $password = $decryptedPwd;
+        }
+        
         $generatedPassword = null;
         $firstLoginReset = false;
         $tempPassword = null;
@@ -3776,5 +3785,148 @@ class AdminApiController extends Controller
         } else {
             $this->json(['error' => '更新失败'], 500);
         }
+    }
+
+    // ==================== 操作令牌 API ====================
+
+    /**
+     * 生成 RSA 操作令牌（1分钟有效）
+     * 用于敏感管理员操作的密码加密
+     */
+    public function generateOperationToken(): void
+    {
+        try {
+            // 仅管理员可用
+            if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+                $this->json(['error' => '无权操作'], 403);
+                return;
+            }
+
+            // 验证访问控制 SSL 令牌
+            if (!$this->requireSecurityToken()) {
+                return;
+            }
+
+            $data = json_decode(file_get_contents('php://input'), true);
+            $operation = $data['operation'] ?? '';
+            if (empty($operation)) {
+                $this->json(['error' => '缺少操作类型'], 400);
+                return;
+            }
+
+            $userId = (int)$_SESSION['user_id'];
+            $service = \App\Services\OperationToken::getInstance();
+            $result = $service->generate($userId, $operation);
+
+            if ($result['success']) {
+                $this->json([
+                    'success' => true,
+                    'token_id' => $result['token_id'],
+                    'public_key' => $result['public_key'],
+                    'expires_at' => $result['expires_at'],
+                ]);
+            } else {
+                $this->json(['error' => $result['error'] ?? '令牌生成失败'], 500);
+            }
+        } catch (\Throwable $e) {
+            Logger::error('generateOperationToken failed: ' . $e->getMessage());
+            $this->json(['error' => '操作令牌生成失败'], 500);
+        }
+    }
+
+    // ==================== 站点配置 API ====================
+
+    /**
+     * 获取站点配置
+     */
+    public function getSiteConfig(): void
+    {
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+
+        $configFile = __DIR__ . '/../../storage/config.php';
+        $config = $this->loadSiteConfig($configFile);
+
+        $this->json([
+            'success' => true,
+            'title' => $config['title'] ?? 'PicAPI',
+        ]);
+    }
+
+    /**
+     * 更新站点配置
+     */
+    public function updateSiteConfig(): void
+    {
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+
+        $data = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($data)) {
+            $this->json(['error' => '无效的数据'], 400);
+            return;
+        }
+
+        $title = $data['title'] ?? null;
+        if ($title === null || !is_string($title)) {
+            $this->json(['error' => '缺少站点标题'], 400);
+            return;
+        }
+
+        $title = trim($title);
+        $maxTitleLen = 100;
+        if (mb_strlen($title) === 0 || mb_strlen($title) > $maxTitleLen) {
+            $this->json(['error' => '标题长度需在1-100字符之间'], 400);
+            return;
+        }
+
+        // Sanitize: strip tags
+        $title = strip_tags($title);
+
+        $configFile = __DIR__ . '/../../storage/config.php';
+        $config = $this->loadSiteConfig($configFile);
+        $config['title'] = $title;
+
+        if (!$this->saveSiteConfig($configFile, $config)) {
+            $this->json(['error' => '配置保存失败'], 500);
+            return;
+        }
+
+        Logger::info('站点标题已更新: ' . $title);
+        $this->json(['success' => true, 'message' => '站点标题已更新']);
+    }
+
+    /**
+     * 加载站点配置
+     */
+    private function loadSiteConfig(string $path): array
+    {
+        if (!file_exists($path)) {
+            return ['title' => 'PicAPI'];
+        }
+        $config = require $path;
+        return is_array($config) ? $config : ['title' => 'PicAPI'];
+    }
+
+    /**
+     * 保存站点配置
+     */
+    private function saveSiteConfig(string $path, array $config): bool
+    {
+        $content = "<?php\nreturn " . var_export($config, true) . ";\n";
+        $result = @file_put_contents($path, $content, LOCK_EX);
+        if ($result === false) {
+            Logger::error('Failed to save site config: ' . $path);
+            return false;
+        }
+        // Clear opcache for config file
+        if (function_exists('opcache_invalidate')) {
+            @opcache_invalidate($path, true);
+        }
+        return true;
     }
 }

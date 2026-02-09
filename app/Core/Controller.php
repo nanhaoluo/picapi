@@ -11,6 +11,11 @@ class Controller
      */
     protected function view($view, $data = [])
     {
+        // 确保安全头部已应用
+        if (!headers_sent()) {
+            SecurityMiddleware::applySecurityHeaders();
+        }
+        
         extract($data);
         $viewPath = __DIR__ . '/../Views/' . $view . '.php';
         if (!file_exists($viewPath)) {
@@ -64,6 +69,11 @@ class Controller
      */
     protected function json($data, $status = 200)
     {
+        // 确保安全头部已应用
+        if (!headers_sent()) {
+            SecurityMiddleware::applySecurityHeaders();
+        }
+        
         http_response_code($status);
         header('Content-Type: application/json');
         $payload = json_encode($data);

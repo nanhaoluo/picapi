@@ -86,7 +86,9 @@ class AccessControlController extends Controller
     }
 
     /**
-     * 删除管理员账号（需要当前密码确认）
+     * 删除管理员账号（双层加密验证）
+     * 外层：访问控制SSL令牌加密
+     * 内层：RSA操作令牌加密
      */
     public function deleteAdmin()
     {
@@ -115,8 +117,12 @@ class AccessControlController extends Controller
             return;
         }
 
-        // 必须提供当前管理员密码确认
-        $confirmPassword = $data['confirm_password'] ?? '';
+        // 双层解密获取密码
+        $confirmPassword = $this->decryptDoubleLayer($data, 'delete_admin');
+        if ($confirmPassword === null) {
+            return; // Error already sent
+        }
+
         if (empty($confirmPassword)) {
             $this->json(['error' => '请输入当前密码确认身份'], 400);
             return;
@@ -125,7 +131,7 @@ class AccessControlController extends Controller
         // 验证当前管理员密码
         $userModel = new \App\Models\User();
         $currentAdmin = $userModel->findById((int)$_SESSION['user_id']);
-        if (!$currentAdmin || !password_verify($confirmPassword, $currentAdmin['password'])) {
+        if ($currentAdmin === null || !password_verify($confirmPassword, $currentAdmin['password'])) {
             Logger::warning('删除管理员密码验证失败: operator=' . ($_SESSION['user_id'] ?? 'unknown') . ', ip=' . SecurityMiddleware::getClientIp());
             $this->json(['error' => '密码验证失败'], 403);
             return;
@@ -137,15 +143,13 @@ class AccessControlController extends Controller
             return;
         }
 
-        $userModel = new \App\Models\User();
-        $user = $userModel->findById($data['id']);
-        
-        if (!$user) {
+        $user = $userModel->findById($targetId);
+        if ($user === null) {
             $this->json(['error' => '用户不存在'], 404);
             return;
         }
 
-        if ($user['role'] !== 'admin') {
+        if (($user['role'] ?? '') !== 'admin') {
             $this->json(['error' => '该用户不是管理员'], 400);
             return;
         }
@@ -160,7 +164,7 @@ class AccessControlController extends Controller
     }
 
     /**
-     * 重置管理员密码（需要 CSRF 验证）
+     * 重置管理员密码（双层加密验证）
      */
     public function resetAdminPassword()
     {
@@ -185,16 +189,25 @@ class AccessControlController extends Controller
             }
 
             $data = json_decode(file_get_contents('php://input'), true);
-            if (!$data || !isset($data['id']) || !isset($data['password'])) {
+            if (!$data || !isset($data['id'])) {
                 $this->json(['error' => '缺少必要参数'], 400);
                 return;
             }
 
             $targetId = (int)$data['id'];
-            $newPassword = (string)$data['password'];
-
             if ($targetId <= 0) {
                 $this->json(['error' => '无效的用户ID'], 400);
+                return;
+            }
+
+            // 双层解密获取密码
+            $newPassword = $this->decryptDoubleLayer($data, 'reset_admin_password');
+            if ($newPassword === null) {
+                return; // Error already sent
+            }
+
+            if (empty($newPassword)) {
+                $this->json(['error' => '密码不能为空'], 400);
                 return;
             }
 
@@ -208,12 +221,12 @@ class AccessControlController extends Controller
             $userModel = new \App\Models\User();
             $user = $userModel->findById($targetId);
 
-            if (!$user) {
+            if ($user === null) {
                 $this->json(['error' => '用户不存在'], 404);
                 return;
             }
 
-            if ($user['role'] !== 'admin') {
+            if (($user['role'] ?? '') !== 'admin') {
                 $this->json(['error' => '该用户不是管理员'], 400);
                 return;
             }
@@ -229,6 +242,58 @@ class AccessControlController extends Controller
             Logger::error('重置管理员密码异常: ' . $e->getMessage());
             $this->json(['error' => '操作失败'], 500);
         }
+    }
+
+    /**
+     * 双层解密：先验证SSL令牌 + 解密外层，再用RSA操作令牌解密内层
+     * @param array $data 请求数据，需包含 operation_token_id 和 encrypted_password
+     * @param string $operation 操作类型
+     * @return string|null 解密后的明文密码，失败返回null（已发送错误响应）
+     */
+    private function decryptDoubleLayer(array $data, string $operation): ?string
+    {
+        // 验证访问控制 SSL 令牌
+        $sslToken = $_SERVER['HTTP_X_SECURITY_TOKEN'] ?? '';
+        if (empty($sslToken)) {
+            $this->json(['error' => '缺少安全令牌'], 401);
+            return null;
+        }
+
+        $clientInfo = [
+            'ip' => \App\Core\Firewall::getInstance()->getClientIP(),
+            'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
+            'fingerprint' => '',
+        ];
+
+        $tokenService = \App\Services\SecurityToken::getInstance();
+        $verification = $tokenService->verifyToken($sslToken, $clientInfo);
+        if (!($verification['valid'] ?? false)) {
+            Logger::warning('SSL token verification failed for ' . $operation . ': ' . ($verification['reason'] ?? 'unknown'));
+            $this->json(['error' => '安全令牌验证失败: ' . ($verification['reason'] ?? 'unknown')], 401);
+            return null;
+        }
+
+        // 获取操作令牌ID和RSA加密的密码
+        $operationTokenId = $data['operation_token_id'] ?? '';
+        $encryptedPassword = $data['encrypted_password'] ?? '';
+
+        if (empty($operationTokenId) || empty($encryptedPassword)) {
+            $this->json(['error' => '缺少操作令牌或加密密码'], 400);
+            return null;
+        }
+
+        // 消费操作令牌并RSA解密
+        $userId = (int)$_SESSION['user_id'];
+        $opService = \App\Services\OperationToken::getInstance();
+        $result = $opService->consume($operationTokenId, $encryptedPassword, $userId, $operation);
+
+        if (!$result['success']) {
+            Logger::warning('Operation token consume failed for ' . $operation . ': ' . ($result['error'] ?? 'unknown'));
+            $this->json(['error' => $result['error'] ?? '操作令牌验证失败'], 403);
+            return null;
+        }
+
+        return $result['data'] ?? '';
     }
 
     /**

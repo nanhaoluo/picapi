@@ -48,6 +48,20 @@ register_shutdown_function(function () {
     }
 });
 
+// 应用安全头部（必须在任何输出之前）
+\App\Core\SecurityMiddleware::applySecurityHeaders();
+
+// 强制 HTTPS（生产环境）
+if (!isset($_SERVER['HTTPS']) || $_SERVER['HTTPS'] !== 'on') {
+	// 允许本地开发环境跳过 HTTPS 检查
+	$isLocal = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
+	if (!$isLocal && !str_starts_with($_SERVER['HTTP_HOST'] ?? '', 'localhost')) {
+		$redirectUrl = 'https://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . ($_SERVER['REQUEST_URI'] ?? '/');
+		header("Location: $redirectUrl", true, 301);
+		exit;
+	}
+}
+
 // 防火墙检查
 $firewall = \App\Core\Firewall::getInstance();
 $firewallCheck = $firewall->check();
@@ -183,6 +197,13 @@ $router->post('/api/admin/security/token/revoke', ['App\\Controllers\\AdminApiCo
 $router->post('/api/admin/access-control/content', ['App\\Controllers\\AccessControlController', 'getEncryptedContent']);
 $router->post('/api/admin/access-control/delete-admin', ['App\\Controllers\\AccessControlController', 'deleteAdmin']);
 $router->post('/api/admin/access-control/reset-admin-password', ['App\\Controllers\\AccessControlController', 'resetAdminPassword']);
+
+// RSA 操作令牌 API（敏感操作双层加密）
+$router->post('/api/admin/security/operation-token', ['App\\Controllers\\AdminApiController', 'generateOperationToken']);
+
+// 站点配置 API
+$router->get('/api/admin/site-config', ['App\\Controllers\\AdminApiController', 'getSiteConfig']);
+$router->post('/api/admin/site-config', ['App\\Controllers\\AdminApiController', 'updateSiteConfig']);
 
 // 防火墙配置 API
 $router->get('/api/admin/firewall/config', ['App\\Controllers\\AdminApiController', 'getFirewallConfig']);
