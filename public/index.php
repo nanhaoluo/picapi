@@ -199,6 +199,9 @@ $router->post('/api/admin/access-logs/cleanup', ['App\\Controllers\\AdminApiCont
 // 自适应开关 API
 $router->post('/api/admin/users/adaptive', ['App\\Controllers\\AdminApiController', 'updateAdaptive']);
 
+// 安全模式开关 API
+$router->post('/api/admin/users/secure-mode', ['App\\Controllers\\AdminApiController', 'updateSecureMode']);
+
 // 管理后台预览（不参与速率限制）
 $router->get('/imgadmin/preview/{username}/{type}', ['App\\Controllers\\ImageController', 'previewRandom']);
 
@@ -207,6 +210,9 @@ $router->get('/temp/{filename}', function($filename) {
     http_response_code(404);
     echo 'File not found';
 });
+
+// 一次性安全令牌图片路由
+$router->get('/imgs/{token}', ['App\\Controllers\\ImageController', 'serveByToken']);
 
 // 随机图片路由（必须放在最后，作为通配符）
 $router->get('/images/{alias}/{filename}', ['App\\Controllers\\ImageController', 'serveAlias']);

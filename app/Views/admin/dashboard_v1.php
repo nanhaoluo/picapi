@@ -2678,6 +2678,11 @@
                     const adaptiveStyle = adaptiveOn
                         ? 'background:var(--md-primary-container);color:var(--md-primary);'
                         : 'background:#f5f5f5;color:#888;';
+                    const secureOn = (u.secure_mode === undefined || u.secure_mode === null) ? true : (parseInt(u.secure_mode) === 1);
+                    const secureLabel = secureOn ? '🔒安全' : '🔓直链';
+                    const secureStyle = secureOn
+                        ? 'background:#e8f5e9;color:#2e7d32;'
+                        : 'background:#fff3e0;color:#e65100;';
                     tbody.innerHTML += `
                         <tr>
                             <td>${u.id}</td>
@@ -2688,6 +2693,9 @@
                                     <?php if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin'): ?>
                                     <button class="btn btn-sm" style="${adaptiveStyle}border:none;cursor:pointer;font-size:11px;padding:4px 8px;border-radius:12px;" onclick="toggleAdaptive(${u.id}, ${adaptiveOn ? 'false' : 'true'})" title="${adaptiveOn ? '点击关闭自适应（/pc和/mobile不区分横竖屏）' : '点击开启自适应（/pc和/mobile区分横竖屏）'}">
                                         ${adaptiveLabel}
+                                    </button>
+                                    <button class="btn btn-sm" style="${secureStyle}border:none;cursor:pointer;font-size:11px;padding:4px 8px;border-radius:12px;margin-left:4px;" onclick="toggleSecureMode(${u.id}, ${secureOn ? 'false' : 'true'})" title="${secureOn ? '点击关闭安全模式（直接跳转到图片地址）' : '点击开启安全模式（通过一次性令牌跳转，防盗链）'}">
+                                        ${secureLabel}
                                     </button>
                                     <?php endif; ?>
                                     <button class="btn btn-sm btn-icon-text" onclick="openEditUser(${u.id}, '${escapeHtml(u.username)}')" title="重命名">
@@ -2908,6 +2916,33 @@
                 }
             } catch (e) {
                 console.error('切换自适应失败:', e);
+                showToast('操作失败', 'error');
+            }
+        }
+
+        async function toggleSecureMode(userId, enabled) {
+            if (typeof userId !== 'number' || userId <= 0) {
+                console.error('Invalid userId for toggleSecureMode');
+                return;
+            }
+            try {
+                const res = await fetch('/api/admin/users/secure-mode', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id: userId, secure_mode: enabled })
+                });
+                if (!res.ok) {
+                    throw new Error('HTTP ' + res.status);
+                }
+                const data = await res.json();
+                if (data?.success) {
+                    showToast(enabled ? '已开启安全模式（一次性令牌）' : '已关闭安全模式（直接跳转）', 'success');
+                    loadUsers(1);
+                } else {
+                    showToast(data?.error ?? '操作失败', 'error');
+                }
+            } catch (e) {
+                console.error('切换安全模式失败:', e);
                 showToast('操作失败', 'error');
             }
         }

@@ -229,12 +229,32 @@ class Database
             $columns = [];
             $stmt = $this->pdo->query("SHOW COLUMNS FROM users LIKE 'adaptive_enabled'");
             if ($stmt->rowCount() > 0) {
+                $this->ensureSecureModeColumn();
                 return;
             }
             $this->pdo->exec("ALTER TABLE users ADD COLUMN adaptive_enabled TINYINT(1) DEFAULT 1 COMMENT '是否启用自适应(1=区分横竖屏,0=不区分)'");
             Logger::info('Added adaptive_enabled column to users table');
+            $this->ensureSecureModeColumn();
         } catch (PDOException $e) {
             Logger::error('添加 adaptive_enabled 列失败: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 确保 users.secure_mode 列存在
+     * 安全模式：开启后图片通过一次性 token 跳转访问
+     */
+    public function ensureSecureModeColumn(): void
+    {
+        try {
+            $stmt = $this->pdo->query("SHOW COLUMNS FROM users LIKE 'secure_mode'");
+            if ($stmt->rowCount() > 0) {
+                return;
+            }
+            $this->pdo->exec("ALTER TABLE users ADD COLUMN secure_mode TINYINT(1) DEFAULT 1 COMMENT '安全模式(1=开启一次性链接,0=直接跳转)'");
+            Logger::info('Added secure_mode column to users table');
+        } catch (PDOException $e) {
+            Logger::error('添加 secure_mode 列失败: ' . $e->getMessage());
         }
     }
 

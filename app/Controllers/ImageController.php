@@ -7,6 +7,7 @@ use App\Models\Image;
 use App\Models\User;
 use App\Models\ApiAccessLog;
 use App\Core\Logger;
+use App\Services\ImageTokenService;
 
 class ImageController extends Controller
 {
@@ -37,10 +38,111 @@ class ImageController extends Controller
     // Cached allow_low_res list (loaded once per request)
     private static ?array $allowLowResCache = null;
 
+    // 当前请求的安全模式状态缓存
+    private ?bool $secureMode = null;
+
     public function __construct()
     {
         $this->auth = new AuthController();
         $this->imageModel = new Image();
+    }
+
+    /**
+     * 设置当前请求的安全模式状态
+     *
+     * @param array $user 用户记录
+     */
+    private function setSecureMode(array $user): void
+    {
+        $this->secureMode = (int)($user['secure_mode'] ?? 1) === 1;
+    }
+
+    /**
+     * 检查当前是否处于安全模式
+     *
+     * @return bool
+     */
+    private function isSecureMode(): bool
+    {
+        // 默认开启安全模式
+        return $this->secureMode ?? true;
+    }
+
+    /**
+     * 覆盖基类 redirect，安全模式下通过一次性 token 跳转
+     *
+     * @param string $url 目标 URL
+     */
+    protected function redirect($url)
+    {
+        if (!$this->isSecureMode()) {
+            parent::redirect($url);
+            return;
+        }
+
+        $tokenService = new ImageTokenService();
+        $token = $tokenService->generate($url);
+
+        if ($token === null) {
+            Logger::error('生成安全 token 失败，回退直接跳转: ' . $url);
+            parent::redirect($url);
+            return;
+        }
+
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+        header('Pragma: no-cache');
+        header('Location: /imgs/' . $token);
+        exit;
+    }
+
+    /**
+     * 安全模式下的外部 URL 跳转
+     *
+     * @param string $url 外部目标 URL
+     */
+    private function secureExternalRedirect(string $url): void
+    {
+        if (!$this->isSecureMode()) {
+            header("Location: $url", true, 301);
+            exit;
+        }
+
+        $tokenService = new ImageTokenService();
+        $token = $tokenService->generate($url);
+
+        if ($token === null) {
+            Logger::error('生成安全 token 失败（外部URL），回退直接跳转: ' . $url);
+            header("Location: $url", true, 301);
+            exit;
+        }
+
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+        header('Pragma: no-cache');
+        header('Location: /imgs/' . $token);
+        exit;
+    }
+
+    /**
+     * 处理 /imgs/{token} 请求：消费一次性 token 并跳转
+     *
+     * @param string $token 一次性令牌
+     */
+    public function serveByToken(string $token): void
+    {
+        $tokenService = new ImageTokenService();
+        $targetUrl = $tokenService->consume($token);
+
+        if ($targetUrl === null) {
+            http_response_code(502);
+            header('Content-Type: text/plain; charset=utf-8');
+            echo '502 Bad Gateway';
+            return;
+        }
+
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+        header('Pragma: no-cache');
+        header("Location: $targetUrl", true, 302);
+        exit;
     }
 
     /**
@@ -505,6 +607,8 @@ class ImageController extends Controller
             return;
         }
 
+        $this->setSecureMode($u);
+
         // API 响应缓存
         header('Cache-Control: public, max-age=' . self::API_CACHE_DURATION);
         header('Expires: ' . gmdate('D, d M Y H:i:s', time() + self::API_CACHE_DURATION) . ' GMT');
@@ -574,8 +678,7 @@ class ImageController extends Controller
             return;
         }
 
-        header("Location: $url", true, 301);
-        exit;
+        $this->secureExternalRedirect($url);
     }
 
     /**
@@ -628,6 +731,7 @@ class ImageController extends Controller
             echo '分类不存在';
             return;
         }
+        $this->setSecureMode($u);
         $now = microtime(true);
         $last = $_SESSION['last_random_ts'] ?? 0;
         if ($now - $last < self::RATE_LIMIT_INTERVAL) {
@@ -776,6 +880,7 @@ class ImageController extends Controller
         $userModel = new User();
         $u = $userModel->findByUsername($username);
         if (!$u || $u['role'] === 'admin') { http_response_code(404); echo '分类不存在'; return; }
+        $this->setSecureMode($u);
         $type = in_array($type, ['pc','mobile']) ? $type : 'pc';
         $image = $this->imageModel->getRandom($username, $type);
         if (!$image) { $image = $this->imageModel->getRandom($username, $type === 'pc' ? 'mobile' : 'pc'); }
@@ -783,7 +888,7 @@ class ImageController extends Controller
         if ($image['mime_type'] === 'application/x-url-redirect') {
             $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
             $urlFile = $uploadDir . '/' . $image['hash'] . '.url';
-            if (file_exists($urlFile)) { $url = trim(file_get_contents($urlFile)); header("Location: $url", true, 301); exit; }
+            if (file_exists($urlFile)) { $url = trim(file_get_contents($urlFile)); $this->secureExternalRedirect($url); }
         }
         $dir = "/uploads/$username/" . $image['type'];
         $fsDir = __DIR__ . '/../../public' . $dir;
@@ -811,6 +916,7 @@ class ImageController extends Controller
         $userModel = new User();
         $u = $userModel->findByUsername($username);
         if (!$u || $u['role'] === 'admin') { http_response_code(404); echo '分类不存在'; return; }
+        $this->setSecureMode($u);
         $wantWebp = false;
         if (substr($filename, -6) === '@webp') { $wantWebp = true; $filename = substr($filename, 0, -6); }
         $m = [];
@@ -847,6 +953,7 @@ class ImageController extends Controller
         $userModel = new User();
         $user = $userModel->findById($image['user_id']);
         if (!$user || ($user['role'] ?? 'user') === 'admin') { http_response_code(404); echo '分类不存在'; return; }
+        $this->setSecureMode($user);
         $dir = "/uploads/" . $user['username'] . "/" . $type;
         $fsDir = __DIR__ . '/../../public' . $dir;
         if (file_exists($fsDir . "/$hash.webp")) { $this->redirect($dir . "/$hash.webp"); return; }

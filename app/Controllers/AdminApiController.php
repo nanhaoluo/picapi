@@ -3678,4 +3678,38 @@ class AdminApiController extends Controller
             $this->json(['error' => '更新失败'], 500);
         }
     }
+
+    /**
+     * 更新分类的安全模式开关
+     */
+    public function updateSecureMode(): void
+    {
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+
+        $data = json_decode(file_get_contents('php://input'), true);
+        if (!$data || !isset($data['id'])) {
+            $this->json(['error' => '无效的数据'], 400);
+            return;
+        }
+
+        $id = (int)$data['id'];
+        $enabled = isset($data['secure_mode']) ? (bool)$data['secure_mode'] : true;
+
+        $userModel = new User();
+        $user = $userModel->findById($id);
+        if (!$user) {
+            $this->json(['error' => '用户不存在'], 404);
+            return;
+        }
+
+        if ($userModel->updateSecureMode($id, $enabled)) {
+            Logger::info('更新安全模式: user_id=' . $id . ' enabled=' . ($enabled ? '1' : '0'));
+            $this->json(['success' => true, 'message' => '安全模式已更新']);
+        } else {
+            $this->json(['error' => '更新失败'], 500);
+        }
+    }
 }
