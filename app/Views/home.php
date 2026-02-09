@@ -74,7 +74,7 @@
             background: var(--md-surface-variant);
             aspect-ratio: 3 / 2;
         }
-        .card-image-container img { width: 100%; height: 100%; object-fit: cover; display: none; }
+        .card-image-container img { width: 100%; height: 100%; object-fit: contain; display: none; }
         .card-image-container img[src] { display: block; }
         .api-block {
             width: 100%; margin-top: 12px;
