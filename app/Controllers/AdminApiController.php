@@ -130,6 +130,13 @@ class AdminApiController extends Controller
             return;
         }
 
+        // CSRF 验证
+        if (!$this->verifyCsrf()) {
+            Logger::warning('创建用户 CSRF 验证失败: ' . SecurityMiddleware::getClientIp());
+            $this->json(['error' => 'CSRF验证失败'], 403);
+            return;
+        }
+
         $data = json_decode(file_get_contents('php://input'), true);
         if (!$data || !isset($data['username'])) {
             $this->json(['error' => '无效的数据'], 400);
@@ -185,12 +192,14 @@ class AdminApiController extends Controller
         }
         
         if ($userModel->create($data['username'], $password, $role, $isAccount, $firstLoginReset, $tempPassword)) {
+            Logger::info('用户创建成功: username=' . $data['username'] . ', role=' . $role . ', by=' . ($_SESSION['user_id'] ?? 'unknown'));
             $response = ['success' => true, 'message' => '用户创建成功'];
             if ($generatedPassword) {
                 $response['generated_password'] = $generatedPassword;
             }
             $this->json($response);
         } else {
+            Logger::error('用户创建失败: username=' . $data['username']);
             $this->json(['error' => '用户创建失败'], 500);
         }
     }
@@ -347,38 +356,77 @@ class AdminApiController extends Controller
             return;
         }
 
+        // CSRF 验证
+        if (!$this->verifyCsrf()) {
+            Logger::warning('删除用户 CSRF 验证失败: ' . SecurityMiddleware::getClientIp());
+            $this->json(['error' => 'CSRF验证失败'], 403);
+            return;
+        }
+
         $data = json_decode(file_get_contents('php://input'), true);
         if (!$data || !isset($data['id'])) {
             $this->json(['error' => '无效的数据'], 400);
             return;
         }
 
-        if ($data['id'] == $_SESSION['user_id']) {
+        $targetId = (int)$data['id'];
+        if ($targetId === (int)$_SESSION['user_id']) {
             $this->json(['error' => '不能删除自己'], 403);
             return;
         }
 
         $userModel = new User();
-        $u = $userModel->findById($data['id']);
-        if (!$u) { $this->json(['error' => '用户不存在'], 404); return; }
-        $username = $u['username'];
+        $u = $userModel->findById($targetId);
+        if ($u === null) {
+            $this->json(['error' => '用户不存在'], 404);
+            return;
+        }
+        
+        $username = $u['username'] ?? '';
+        $targetRole = $u['role'] ?? 'user';
+        
+        // 删除管理员需要密码确认
+        if ($targetRole === 'admin') {
+            $confirmPassword = $data['confirm_password'] ?? '';
+            if (empty($confirmPassword)) {
+                $this->json(['error' => '删除管理员需要输入当前密码确认'], 400);
+                return;
+            }
+            
+            // 验证当前管理员密码
+            $currentAdmin = $userModel->findById((int)$_SESSION['user_id']);
+            if ($currentAdmin === null || !password_verify($confirmPassword, $currentAdmin['password'])) {
+                Logger::warning('删除管理员密码验证失败: operator=' . ($_SESSION['user_id'] ?? 'unknown') . ', target=' . $targetId . ', ip=' . SecurityMiddleware::getClientIp());
+                $this->json(['error' => '密码验证失败'], 403);
+                return;
+            }
+        }
 
-        $okDb = (bool) $userModel->delete($data['id']);
+        $okDb = (bool) $userModel->delete($targetId);
         $base = __DIR__ . '/../../public/uploads/' . $username;
         $okFs = true;
-        if (is_dir($base)) { $okFs = $this->rrmdir($base) && $okFs; }
+        if (is_dir($base)) {
+            $okFs = $this->rrmdir($base) && $okFs;
+        }
+        
+        // 清理缩略图
         $imageModel = new Image();
         $total = $imageModel->countList('all', '', $username);
         for ($offset = 0; $offset < $total; $offset += 200) {
             $imgs = $imageModel->getList(200, $offset, 'all', '', $username);
             foreach ($imgs as $im) {
-                $tp = __DIR__ . '/../../public/temp/' . $im['hash'] . '.webp';
-                if (file_exists($tp)) { @unlink($tp); }
+                $tp = __DIR__ . '/../../public/temp/' . ($im['hash'] ?? '') . '.webp';
+                if (file_exists($tp)) {
+                    @unlink($tp);
+                }
             }
         }
+        
         if ($okDb && $okFs) {
+            Logger::info('用户删除成功: id=' . $targetId . ', username=' . $username . ', role=' . $targetRole . ', by=' . ($_SESSION['user_id'] ?? 'unknown'));
             $this->json(['success' => true, 'message' => '用户删除成功']);
         } else {
+            Logger::error('用户删除失败: id=' . $targetId . ', db=' . ($okDb ? 'ok' : 'fail') . ', fs=' . ($okFs ? 'ok' : 'fail'));
             $this->json(['error' => '用户删除失败', 'details' => ['db' => $okDb, 'fs' => $okFs, 'dir' => [$base]]], 500);
         }
     }
