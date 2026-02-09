@@ -310,16 +310,19 @@
             position: absolute;
             top: 50%;
             left: 50%;
-            width: 0;
-            height: 0;
-            border-radius: 50%;
-            background: rgba(255, 255, 255, 0.3);
-            transform: translate(-50%, -50%);
-            transition: width 0.5s cubic-bezier(0.2, 0, 0, 1), height 0.5s cubic-bezier(0.2, 0, 0, 1);
-        }
-        .btn:active::before, .nav-item:active::before {
             width: 300px;
             height: 300px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.3);
+            transform: translate(-50%, -50%) scale(0);
+            opacity: 0;
+        }
+        .btn:active::before, .nav-item:active::before {
+            animation: md-ripple 0.4s cubic-bezier(0.2, 0, 0, 1) forwards;
+        }
+        @keyframes md-ripple {
+            0% { transform: translate(-50%, -50%) scale(0); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
         }
         
         /* Material 3 卡片悬浮效果 */
