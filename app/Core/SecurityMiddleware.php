@@ -198,10 +198,10 @@ class SecurityMiddleware
     
     /**
      * 检查并执行防火墙自动清理
+     * CleanupService 内部已有概率触发和日志记录
      */
     private static function checkFirewallCleanup(): void
     {
-        // 避免重复检查
         if (self::$cleanupChecked) {
             return;
         }
@@ -209,17 +209,9 @@ class SecurityMiddleware
         
         try {
             $cleanupService = FirewallCleanupService::getInstance();
-            
-            // 检查是否需要清理（不强制）
-            $stats = $cleanupService->checkAndCleanup(false);
-            
-            // 如果执行了清理，记录日志
-            if ($stats !== null && ($stats['rate_files_deleted'] > 0 || $stats['expired_bans_removed'] > 0)) {
-                Logger::info("防火墙自动清理: 删除 {$stats['rate_files_deleted']} 个文件, 移除 {$stats['expired_bans_removed']} 个过期封禁");
-            }
-        } catch (\Exception $e) {
-            // 清理失败不应影响正常请求
-            Logger::error("防火墙自动清理失败: " . $e->getMessage());
+            $cleanupService->checkAndCleanup(false);
+        } catch (\Throwable $e) {
+            Logger::error('防火墙自动清理失败: ' . $e->getMessage());
         }
     }
 }

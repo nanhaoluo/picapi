@@ -3,7 +3,6 @@
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use App\Core\Router;
-use App\Core\RateLimiter;
 use App\Core\Logger;
 
 // 初始化日志目录
@@ -59,12 +58,8 @@ if (!$firewallCheck['allowed']) {
     exit;
 }
 
-// 速率限制检查（保留原有逻辑作为备用）
+// RateLimiter 已由 Firewall 统一处理，不再重复检查
 $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
-
-if (strpos($uri, '/api/') === 0 || (preg_match('#^/[^/]+(?:/[^/]+)?$#', $uri) && strpos($uri, '/imgadmin') !== 0)) {
-    RateLimiter::check(100, 60);
-}
 
 $router = new Router();
 

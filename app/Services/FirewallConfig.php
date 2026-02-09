@@ -12,6 +12,9 @@ class FirewallConfig
     private static ?FirewallConfig $instance = null;
     private string $configFile;
     
+    /** @var array|null In-memory config cache */
+    private ?array $configCache = null;
+    
     // 默认配置
     private array $defaults = [
         // 速率限制
@@ -90,12 +93,17 @@ class FirewallConfig
     }
     
     /**
-     * 获取完整配置
+     * 获取完整配置（带内存缓存）
      */
     public function getConfig(): array
     {
+        if ($this->configCache !== null) {
+            return $this->configCache;
+        }
+        
         $saved = $this->loadConfig();
-        return array_merge($this->defaults, $saved);
+        $this->configCache = array_merge($this->defaults, $saved);
+        return $this->configCache;
     }
     
     /**
@@ -116,6 +124,7 @@ class FirewallConfig
         $config[$key] = $value;
         $config['updated_at'] = time();
         $this->saveConfig($config);
+        $this->configCache = null;
     }
     
     /**
@@ -135,8 +144,9 @@ class FirewallConfig
         
         $config['updated_at'] = time();
         $this->saveConfig($config);
+        $this->configCache = null;
         
-        Logger::info("防火墙配置已更新: " . json_encode(array_keys($updates)));
+        Logger::info('防火墙配置已更新: ' . json_encode(array_keys($updates)));
     }
     
     /**
@@ -147,7 +157,8 @@ class FirewallConfig
         if (file_exists($this->configFile)) {
             @unlink($this->configFile);
         }
-        Logger::info("防火墙配置已重置为默认值");
+        $this->configCache = null;
+        Logger::info('防火墙配置已重置为默认值');
     }
     
     /**
