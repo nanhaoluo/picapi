@@ -1,0 +1,5 @@
+Options -Indexes
+# Only allow webp and json files
+<FilesMatch "\.(?!webp|json)[^.]+$">
+    Deny from all
+</FilesMatch>

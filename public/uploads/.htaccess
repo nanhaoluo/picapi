@@ -1,0 +1,5 @@
+Options -Indexes
+# Deny access to non-image files
+<FilesMatch "\.(?!jpg|jpeg|png|gif|webp|url)[^.]+$">
+    Deny from all
+</FilesMatch>

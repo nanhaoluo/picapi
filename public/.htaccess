@@ -1,11 +1,17 @@
 RewriteEngine On
 
+# Disable directory listing
+Options -Indexes
+
 # HTTPS 强制跳转（生产环境启用，取消注释即可）
 RewriteCond %{HTTPS} off
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
+# 禁止访问 .git 目录
+RedirectMatch 404 /\.git
+
 # 禁止访问敏感文件
-<FilesMatch "\.(log|json|key|ini)$">
+<FilesMatch "\.(log|json|key|ini|env|bak|sql)$">
     Deny from all
 </FilesMatch>
 

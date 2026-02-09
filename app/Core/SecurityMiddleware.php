@@ -200,6 +200,10 @@ class SecurityMiddleware
         if (is_string($data)) {
             // 移除NULL字节
             $data = str_replace("\0", '', $data);
+            // 移除 javascript: 协议（防止 XSS）
+            $data = preg_replace('/javascript\s*:/i', 'blocked:', $data);
+            // 移除事件处理器属性（onerror, onload 等）
+            $data = preg_replace('/\bon\w+\s*=/i', 'blocked=', $data);
             // 转义HTML特殊字符
             $data = htmlspecialchars($data, ENT_QUOTES | ENT_HTML5, 'UTF-8');
         }

@@ -212,7 +212,10 @@ class Firewall
 		$config = $this->getConfig();
 		$ip = $this->getClientIP();
 		$key = 'login_' . md5($ip . '_' . $username);
-		$data = $this->getRateLimitData($key);
+
+		// Check memory cache first, then file
+		$data = $this->rateLimitCache[$key] ?? $this->getRateLimitData($key);
+		$this->rateLimitCache[$key] = $data;
 
 		$now = time();
 		$lockoutTime = $config->get('login_lockout_time', 300);
@@ -246,7 +249,10 @@ class Firewall
 		}
 		$attempts[] = time();
 		$data['attempts'] = $attempts;
-		$this->saveRateLimitData($key, $data);
+
+		// Immediate write for login failures (must be visible to next checkLoginAttempt)
+		$this->saveRateLimitDataDirect($key, $data);
+		$this->rateLimitCache[$key] = $data;
 
 		if (count($attempts) >= 3) {
 			$this->incrementSuspiciousCount($ip);

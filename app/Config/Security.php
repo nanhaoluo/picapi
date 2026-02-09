@@ -138,15 +138,11 @@ class Security
             'X-Content-Type-Options' => 'nosniff',
             'X-Frame-Options' => 'DENY',
             'X-XSS-Protection' => '1; mode=block',
+            'Strict-Transport-Security' => 'max-age=31536000; includeSubDomains',
             'Referrer-Policy' => 'strict-origin-when-cross-origin',
             'Permissions-Policy' => 'geolocation=(), microphone=(), camera=()',
             'Content-Security-Policy' => implode('; ', self::CSP_HEADER)
         ];
-        
-        // HTTPS 环境下添加 HSTS 头
-        if (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') {
-            $headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
-        }
         
         return $headers;
     }
@@ -205,6 +201,11 @@ class Security
     }
     
     /**
+     * 危险的文件扩展名
+     */
+    const DANGEROUS_EXTENSIONS = ['php', 'phtml', 'php3', 'php4', 'php5', 'phar', 'exe', 'sh', 'bat', 'cmd', 'com', 'jsp', 'asp', 'aspx', 'cgi', 'pl'];
+
+    /**
      * 清理文件名
      */
     public static function sanitizeFilename(string $filename): string
@@ -214,6 +215,17 @@ class Security
         
         // 只保留安全字符
         $filename = preg_replace('/[^a-zA-Z0-9._-]/', '_', $filename);
+        
+        // 移除危险扩展名（防止双扩展名攻击如 shell.php.jpg）
+        foreach (self::DANGEROUS_EXTENSIONS as $ext) {
+            $filename = preg_replace('/\.' . preg_quote($ext, '/') . '\b/i', '_' . $ext, $filename);
+        }
+        
+        // 检查最终扩展名是否安全
+        $finalExt = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+        if (in_array($finalExt, self::DANGEROUS_EXTENSIONS, true)) {
+            $filename = pathinfo($filename, PATHINFO_FILENAME) . '.blocked';
+        }
         
         // 限制长度
         if (strlen($filename) > 255) {

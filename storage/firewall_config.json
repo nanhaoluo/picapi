@@ -16,5 +16,7 @@
     "ip_whitelist": [],
     "ip_blacklist": [],
     "token_validity_minutes": 5,
+    "api_max_requests": 60,
+    "api_time_window": 60,
     "updated_at": 1766689230
 }
