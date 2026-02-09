@@ -134,7 +134,7 @@ class Security
      */
     public static function getSecurityHeaders(): array
     {
-        return [
+        $headers = [
             'X-Content-Type-Options' => 'nosniff',
             'X-Frame-Options' => 'DENY',
             'X-XSS-Protection' => '1; mode=block',
@@ -142,6 +142,13 @@ class Security
             'Permissions-Policy' => 'geolocation=(), microphone=(), camera=()',
             'Content-Security-Policy' => implode('; ', self::CSP_HEADER)
         ];
+        
+        // HTTPS 环境下添加 HSTS 头
+        if (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') {
+            $headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+        }
+        
+        return $headers;
     }
     
     // ==================== 验证方法 ====================

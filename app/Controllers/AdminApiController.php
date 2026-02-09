@@ -188,6 +188,12 @@ class AdminApiController extends Controller
 
     public function updateUser()
     {
+        // 仅管理员可以修改用户
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+
         $data = json_decode(file_get_contents('php://input'), true);
         if (!$data || !isset($data['id'])) {
             $this->json(['error' => '无效的数据'], 400);
@@ -282,6 +288,31 @@ class AdminApiController extends Controller
 
         $userId = $_SESSION['user_id'];
         $password = $data['password'];
+        $userModel = new User();
+        
+        // Verify old password before allowing reset (skip for first-login forced reset)
+        $currentUser = $userModel->findById($userId);
+        if ($currentUser === null) {
+            Logger::error('resetPassword: user not found, id=' . $userId);
+            $this->json(['error' => '用户不存在'], 404);
+            return;
+        }
+        
+        $isFirstLoginReset = !empty($currentUser['first_login_reset_required']);
+        
+        if (!$isFirstLoginReset) {
+            // Non-first-login: must provide and verify old password
+            $oldPassword = $data['old_password'] ?? '';
+            if (empty($oldPassword)) {
+                $this->json(['error' => '请输入当前密码'], 400);
+                return;
+            }
+            if (!password_verify($oldPassword, $currentUser['password'])) {
+                Logger::warning('resetPassword: old password mismatch, user_id=' . $userId . ', ip=' . SecurityMiddleware::getClientIp());
+                $this->json(['error' => '当前密码错误'], 403);
+                return;
+            }
+        }
 
         $validation = Security::validatePassword($password, false);
         if (!$validation['valid']) {
@@ -289,14 +320,10 @@ class AdminApiController extends Controller
             return;
         }
 
-        $userModel = new User();
-        
-        // Transaction-like behavior (manual since we don't have explicit transaction support in Model base yet, or assuming InnoDB)
-        // Ideally should be wrapped in transaction, but individual updates are fine for now.
-        
         if ($userModel->updatePassword($userId, $password)) {
             $userModel->setResetRequired($userId, false);
             $userModel->clearTempPassword($userId);
+            Logger::info('密码重置成功: user_id=' . $userId);
             $this->json(['success' => true, 'message' => '密码重置成功']);
         } else {
             $this->json(['error' => '密码重置失败'], 500);
@@ -305,6 +332,12 @@ class AdminApiController extends Controller
 
     public function deleteUser()
     {
+        // 仅管理员可以删除用户
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+
         $data = json_decode(file_get_contents('php://input'), true);
         if (!$data || !isset($data['id'])) {
             $this->json(['error' => '无效的数据'], 400);

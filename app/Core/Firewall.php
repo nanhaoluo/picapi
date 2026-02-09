@@ -446,21 +446,63 @@ class Firewall
 		$this->saveRateLimitData($key, ['ws' => $windowStart, 'c' => $count]);
 	}
 
+	/**
+	 * Get client IP with proxy spoofing protection.
+	 * Only trust proxy headers when REMOTE_ADDR is a trusted proxy.
+	 */
 	public function getClientIP(): string
 	{
-		$headers = ['HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR', 'REMOTE_ADDR'];
-		foreach ($headers as $header) {
-			if (!empty($_SERVER[$header])) {
-				$ip = $_SERVER[$header];
-				if (strpos($ip, ',') !== false) {
-					$ip = trim(explode(',', $ip)[0]);
-				}
-				if (filter_var($ip, FILTER_VALIDATE_IP)) {
-					return ($ip === '::1') ? '127.0.0.1' : $ip;
+		$remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+		
+		// Trusted proxy ranges (loopback + private networks)
+		$trustedProxies = ['127.0.0.1', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
+		
+		if ($this->isInTrustedRange($remoteAddr, $trustedProxies)) {
+			$proxyHeaders = ['HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR'];
+			foreach ($proxyHeaders as $header) {
+				if (!empty($_SERVER[$header])) {
+					$ip = $_SERVER[$header];
+					if (strpos($ip, ',') !== false) {
+						$ip = trim(explode(',', $ip)[0]);
+					}
+					if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+						return $ip;
+					}
 				}
 			}
 		}
+		
+		if (filter_var($remoteAddr, FILTER_VALIDATE_IP)) {
+			return ($remoteAddr === '::1') ? '127.0.0.1' : $remoteAddr;
+		}
+		
 		return '0.0.0.0';
+	}
+	
+	/**
+	 * Check if IP is within trusted proxy ranges
+	 */
+	private function isInTrustedRange(string $ip, array $ranges): bool
+	{
+		foreach ($ranges as $range) {
+			if (strpos($range, '/') !== false) {
+				list($subnet, $bits) = explode('/', $range);
+				$subnetLong = ip2long($subnet);
+				$ipLong = ip2long($ip);
+				if ($subnetLong === false || $ipLong === false) {
+					continue;
+				}
+				$mask = -1 << (32 - (int)$bits);
+				if (($ipLong & $mask) === ($subnetLong & $mask)) {
+					return true;
+				}
+			} else {
+				if ($ip === $range) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	// ========== Storage Layer ==========

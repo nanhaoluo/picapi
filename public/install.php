@@ -13,8 +13,7 @@ error_reporting(E_ALL);
 set_error_handler(function($errno, $errstr, $errfile, $errline) {
     echo "<div style='background:#fee;padding:20px;margin:20px;border:1px solid #f00;'>";
     echo "<h3>PHP Error</h3>";
-    echo "<p><strong>Error:</strong> $errstr</p>";
-    echo "<p><strong>File:</strong> $errfile:$errline</p>";
+    echo "<p><strong>Error:</strong> " . htmlspecialchars($errstr) . "</p>";
     echo "</div>";
     return true;
 });
@@ -23,8 +22,6 @@ set_exception_handler(function($e) {
     echo "<div style='background:#fee;padding:20px;margin:20px;border:1px solid #f00;'>";
     echo "<h3>Exception</h3>";
     echo "<p><strong>Message:</strong> " . htmlspecialchars($e->getMessage()) . "</p>";
-    echo "<p><strong>File:</strong> " . $e->getFile() . ":" . $e->getLine() . "</p>";
-    echo "<pre>" . htmlspecialchars($e->getTraceAsString()) . "</pre>";
     echo "</div>";
 });
 
@@ -38,7 +35,7 @@ $basePath = dirname(__DIR__);
 
 // 安装锁定检查
 $lockFile = $basePath . '/storage/.installed';
-if (file_exists($lockFile) && !isset($_GET['force'])) {
+if (file_exists($lockFile)) {
     ?>
     <!DOCTYPE html>
     <html><head><meta charset="UTF-8"><title>已安装</title></head>
@@ -127,8 +124,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         
         if (strlen($adminUser) < 3) {
             $error = '用户名至少3个字符';
-        } elseif (strlen($adminPass) < 6) {
-            $error = '密码至少6个字符';
+        } elseif (strlen($adminPass) < 8) {
+            $error = '密码至少8个字符';
+        } elseif (!preg_match('/\d/', $adminPass)) {
+            $error = '密码必须包含数字';
+        } elseif (!preg_match('/[!@#$%^&*(),.?":{}|<>]/', $adminPass)) {
+            $error = '密码必须包含特殊字符';
         } elseif ($adminPass !== $adminPass2) {
             $error = '两次密码不一致';
         } else {
@@ -294,7 +295,7 @@ foreach ($checks as $c) { if ($c['req'] && !$c['pass']) { $allOk = false; break;
         <h3 style="margin-bottom:15px">创建管理员</h3>
         <form method="POST">
             <div class="fg"><label>用户名</label><input name="admin_user" value="admin" required minlength="3"></div>
-            <div class="fg"><label>密码</label><input type="password" name="admin_pass" required minlength="6"><p class="hint">至少6位</p></div>
+            <div class="fg"><label>密码</label><input type="password" name="admin_pass" required minlength="8"><p class="hint">至少8位，需包含数字和特殊字符</p></div>
             <div class="fg"><label>确认密码</label><input type="password" name="admin_pass2" required></div>
             <div class="acts">
                 <a href="?step=3" class="btn btn-s">← 返回</a>

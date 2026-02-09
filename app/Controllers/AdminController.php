@@ -252,7 +252,10 @@ class AdminController extends Controller
             // Check ownership
             if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
                 if ($image['user_id'] != $_SESSION['user_id']) {
-                    die('无权操作');
+                    http_response_code(403);
+                    header('Content-Type: application/json');
+                    echo json_encode(['error' => '无权操作']);
+                    exit;
                 }
             }
 

@@ -114,30 +114,78 @@ class SecurityMiddleware
     
     /**
      * 获取客户端IP
+     * 
+     * Only trust proxy headers when REMOTE_ADDR is a trusted proxy.
+     * This prevents IP spoofing via X-Forwarded-For etc.
      */
     public static function getClientIp(): string
     {
-        $headers = [
-            'HTTP_CF_CONNECTING_IP',  // Cloudflare
-            'HTTP_X_FORWARDED_FOR',
-            'HTTP_X_REAL_IP',
-            'REMOTE_ADDR'
+        $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+        
+        // Trusted proxy list (loopback, private ranges commonly used by reverse proxies)
+        $trustedProxies = [
+            '127.0.0.1',
+            '::1',
+            '10.0.0.0/8',
+            '172.16.0.0/12',
+            '192.168.0.0/16',
         ];
         
-        foreach ($headers as $header) {
-            if (!empty($_SERVER[$header])) {
-                $ip = $_SERVER[$header];
-                // 如果是多个IP，取第一个
-                if (strpos($ip, ',') !== false) {
-                    $ip = trim(explode(',', $ip)[0]);
-                }
-                if (filter_var($ip, FILTER_VALIDATE_IP)) {
-                    return $ip;
+        // Only read proxy headers if REMOTE_ADDR is a trusted proxy
+        if (self::isInTrustedRange($remoteAddr, $trustedProxies)) {
+            $proxyHeaders = [
+                'HTTP_CF_CONNECTING_IP',  // Cloudflare
+                'HTTP_X_FORWARDED_FOR',
+                'HTTP_X_REAL_IP',
+            ];
+            
+            foreach ($proxyHeaders as $header) {
+                if (!empty($_SERVER[$header])) {
+                    $ip = $_SERVER[$header];
+                    // X-Forwarded-For may contain multiple IPs, take the first
+                    if (strpos($ip, ',') !== false) {
+                        $ip = trim(explode(',', $ip)[0]);
+                    }
+                    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                        return $ip;
+                    }
                 }
             }
         }
         
+        // Fallback to REMOTE_ADDR
+        if (filter_var($remoteAddr, FILTER_VALIDATE_IP)) {
+            return $remoteAddr;
+        }
+        
         return '0.0.0.0';
+    }
+    
+    /**
+     * Check if an IP is within trusted proxy ranges
+     */
+    private static function isInTrustedRange(string $ip, array $ranges): bool
+    {
+        foreach ($ranges as $range) {
+            if (strpos($range, '/') !== false) {
+                // CIDR notation
+                list($subnet, $bits) = explode('/', $range);
+                $subnetLong = ip2long($subnet);
+                $ipLong = ip2long($ip);
+                if ($subnetLong === false || $ipLong === false) {
+                    continue;
+                }
+                $mask = -1 << (32 - (int)$bits);
+                if (($ipLong & $mask) === ($subnetLong & $mask)) {
+                    return true;
+                }
+            } else {
+                if ($ip === $range) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
     
     /**

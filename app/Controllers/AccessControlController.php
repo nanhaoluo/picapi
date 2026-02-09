@@ -236,13 +236,16 @@ class AccessControlController extends Controller
      */
     private function generateAccessControlHTML($tokenData)
     {
-        $tokenId = $tokenData['token_id'] ?? '';
-        $username = $tokenData['username'] ?? '';
-        $ip = $tokenData['ip'] ?? '';
-        $userAgent = $tokenData['user_agent'] ?? '';
-        $fingerprint = $tokenData['fingerprint'] ?? '';
-        $issuedAt = $tokenData['issued_at'] ?? '';
-        $expiresAt = $tokenData['expires_at'] ?? '';
+        $tokenId = htmlspecialchars($tokenData['token_id'] ?? '', ENT_QUOTES, 'UTF-8');
+        $username = htmlspecialchars($tokenData['username'] ?? '', ENT_QUOTES, 'UTF-8');
+        $ip = htmlspecialchars($tokenData['ip'] ?? '', ENT_QUOTES, 'UTF-8');
+        $userAgent = htmlspecialchars($tokenData['user_agent'] ?? '', ENT_QUOTES, 'UTF-8');
+        $fingerprint = htmlspecialchars($tokenData['fingerprint'] ?? '', ENT_QUOTES, 'UTF-8');
+        $issuedAt = htmlspecialchars($tokenData['issued_at'] ?? '', ENT_QUOTES, 'UTF-8');
+        $expiresAt = htmlspecialchars($tokenData['expires_at'] ?? '', ENT_QUOTES, 'UTF-8');
+        
+        // JS中使用的tokenId需要额外转义
+        $tokenIdJs = htmlspecialchars($tokenData['token_id'] ?? '', ENT_QUOTES, 'UTF-8');
         
         // 生成HTML（这部分内容会被加密传输）
         $html = <<<HTML
@@ -303,7 +306,7 @@ class AccessControlController extends Controller
     </div>
     
     <div class="panel-footer">
-        <button class="btn btn-secondary" onclick="PicAPI.Security.revokeToken('{$tokenId}')">
+        <button class="btn btn-secondary" onclick="PicAPI.Security.revokeToken('{$tokenIdJs}')">
             注销令牌
         </button>
     </div>
