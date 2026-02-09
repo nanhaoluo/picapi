@@ -121,6 +121,71 @@ class AccessControlController extends Controller
     }
 
     /**
+     * 重置管理员密码
+     */
+    public function resetAdminPassword()
+    {
+        try {
+            // 验证会话
+            if (!SecurityMiddleware::validateSession()) {
+                $this->json(['error' => '会话已过期'], 401);
+                return;
+            }
+
+            // 权限验证：仅管理员可访问
+            if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+                $this->json(['error' => '无权访问'], 403);
+                return;
+            }
+
+            $data = json_decode(file_get_contents('php://input'), true);
+            if (!$data || !isset($data['id']) || !isset($data['password'])) {
+                $this->json(['error' => '缺少必要参数'], 400);
+                return;
+            }
+
+            $targetId = (int)$data['id'];
+            $newPassword = (string)$data['password'];
+
+            if ($targetId <= 0) {
+                $this->json(['error' => '无效的用户ID'], 400);
+                return;
+            }
+
+            // 密码验证
+            $validation = \App\Config\Security::validatePassword($newPassword, false);
+            if (!$validation['valid']) {
+                $this->json(['error' => '密码不符合要求', 'details' => $validation['errors'] ?? []], 400);
+                return;
+            }
+
+            $userModel = new \App\Models\User();
+            $user = $userModel->findById($targetId);
+
+            if (!$user) {
+                $this->json(['error' => '用户不存在'], 404);
+                return;
+            }
+
+            if ($user['role'] !== 'admin') {
+                $this->json(['error' => '该用户不是管理员'], 400);
+                return;
+            }
+
+            if ($userModel->updatePassword($targetId, $newPassword)) {
+                Logger::info('管理员密码已重置: id=' . $targetId . ', by=' . ($_SESSION['user_id'] ?? 'unknown'));
+                $this->json(['success' => true, 'message' => '密码重置成功']);
+            } else {
+                Logger::error('管理员密码重置失败: id=' . $targetId);
+                $this->json(['error' => '密码重置失败'], 500);
+            }
+        } catch (\Throwable $e) {
+            Logger::error('重置管理员密码异常: ' . $e->getMessage());
+            $this->json(['error' => '操作失败'], 500);
+        }
+    }
+
+    /**
      * 生成访问控制页面HTML内容
      */
     private function generateAccessControlHTML($tokenData)

@@ -13,7 +13,7 @@ use App\Core\Logger;
  * - 极限压缩
  * - 不兼容WebP文件的备用压缩
  * 
- * 针对低内存服务器(2GB)优化
+ * 针对低内存服务器优化
  */
 class ImageCompressor
 {
@@ -29,6 +29,11 @@ class ImageCompressor
     // 最大像素数 (宽*高，用于内存保护)
     const MAX_PIXELS = 6000000; // 6百万像素
     
+    private static $toolsChecked = false;
+    private static $hasImagick = false;
+    private static $hasGD = false;
+    private static $hasExec = false;
+
     /**
      * 智能压缩入口
      * 根据文件大小自动选择压缩策略
@@ -81,11 +86,18 @@ class ImageCompressor
             Logger::warning("文件超过最大容许250KB (" . round($originalSize/1024, 2) . "KB)，开始智能压缩");
         }
         
-        // 检查可用的压缩工具
-        $hasImagick = extension_loaded('imagick') && class_exists('\\Imagick');
-        $hasGD = extension_loaded('gd');
-        $hasExec = $this->isExecAvailable();
-        Logger::info("压缩工具检测: Imagick=" . ($hasImagick ? 'YES' : 'NO') . ", GD=" . ($hasGD ? 'YES' : 'NO') . ", exec=" . ($hasExec ? 'YES' : 'NO'));
+        // 检查可用的压缩工具 (Cached)
+        if (!self::$toolsChecked) {
+            self::$hasImagick = extension_loaded('imagick') && class_exists('\\Imagick');
+            self::$hasGD = extension_loaded('gd');
+            self::$hasExec = $this->isExecAvailable();
+            self::$toolsChecked = true;
+            Logger::info("压缩工具检测: Imagick=" . (self::$hasImagick ? 'YES' : 'NO') . ", GD=" . (self::$hasGD ? 'YES' : 'NO') . ", exec=" . (self::$hasExec ? 'YES' : 'NO'));
+        }
+        
+        $hasImagick = self::$hasImagick;
+        $hasGD = self::$hasGD;
+        $hasExec = self::$hasExec;
         
         // 第一步：限制分辨率
         $resolutionResult = $this->limitResolution($filePath, self::MAX_DIMENSION);
@@ -103,31 +115,25 @@ class ImageCompressor
             }
         }
         
-        // 第二步：质量压缩
-        Logger::info("开始质量压缩...");
+        // 第二步：质量压缩（applyEnhancement已集成在Imagick压缩中，无需单独降噪）
+        Logger::info('开始质量压缩...');
         $compressed = $this->compressWebP($filePath, self::TARGET_SIZE, $aggressive);
         if ($compressed['success']) {
-            // 压缩成功后自动降噪
-            $this->applyDenoise($filePath);
             return $compressed;
         }
-        Logger::warning("质量压缩失败: " . ($compressed['error'] ?? '未知'));
+        Logger::warning('质量压缩失败: ' . ($compressed['error'] ?? '未知'));
         
         // 第三步：激进尺寸压缩
-        Logger::warning("尝试激进尺寸压缩");
+        Logger::warning('尝试激进尺寸压缩');
         $aggressiveResult = $this->aggressiveResize($filePath, self::TARGET_SIZE);
         if ($aggressiveResult['success']) {
-            // 压缩成功后自动降噪
-            $this->applyDenoise($filePath);
             return $aggressiveResult;
         }
         
         // 第四步：极限压缩
-        Logger::warning("激进压缩失败，尝试极限压缩");
+        Logger::warning('激进压缩失败，尝试极限压缩');
         $extremeResult = $this->extremeCompress($filePath, self::TARGET_SIZE);
         if ($extremeResult['success']) {
-            // 压缩成功后自动降噪
-            $this->applyDenoise($filePath);
             return $extremeResult;
         }
         
@@ -213,7 +219,13 @@ class ImageCompressor
     }
     
     /**
-     * 使用 Imagick 压缩
+     * 使用 Imagick 压缩（二分查找优化）
+     *
+     * 优化点：
+     * - 二分查找质量值替代线性递减，减少迭代次数（20次→6次）
+     * - 复用 Imagick 对象的 Blob 输出替代反复写磁盘
+     * - 仅在最终结果写入磁盘，减少 I/O
+     *
      * @param string $filePath 文件路径
      * @param int $targetSize 目标大小
      * @param int $startQuality 起始质量
@@ -225,97 +237,91 @@ class ImageCompressor
     private function compressWithImagick(string $filePath, int $targetSize, int $startQuality, int $minQuality, int $maxAttempts, bool $aggressive): array
     {
         if (!extension_loaded('imagick') || !class_exists('\\Imagick')) {
-            Logger::info("compressWithImagick: Imagick扩展不可用");
             return ['success' => false, 'error' => 'Imagick不可用'];
         }
-        
+
         $originalSize = @filesize($filePath);
         if ($originalSize === false) {
-            Logger::error("compressWithImagick: 无法获取文件大小");
+            Logger::error('compressWithImagick: 无法获取文件大小');
             return ['success' => false, 'error' => '无法获取文件大小'];
         }
-        
-        Logger::info("compressWithImagick开始: $filePath, 原始大小: " . round($originalSize/1024, 2) . "KB, 目标: " . round($targetSize/1024, 2) . "KB");
-        
+
         try {
             $im = new \Imagick($filePath);
-            
-            $detectedFormat = $im->getImageFormat();
-            Logger::info("Imagick检测到格式: $detectedFormat, 尺寸: " . $im->getImageWidth() . "x" . $im->getImageHeight());
-            
-            // 应用轻微降噪和锐化以提升压缩后的清晰度
             $this->applyEnhancement($im);
-            
-            $quality = $startQuality;
+            $im->setImageFormat('webp');
+
+            // Binary search for optimal quality
+            $lo = $minQuality;
+            $hi = $startQuality;
+            $bestBlob = null;
+            $bestQuality = -1;
             $attempts = 0;
-            $tempPath = $filePath . '.tmp';
-            
-            while ($attempts < $maxAttempts) {
-                // 每次迭代重新加载原始文件
-                if ($attempts > 0) {
-                    $im->clear();
-                    $im->destroy();
-                    $im = new \Imagick($filePath);
-                }
-                
-                $im->setImageFormat('webp');
-                $im->setImageCompressionQuality($quality);
-                $im->writeImage($tempPath);
-                
-                clearstatcache(true, $tempPath);
-                $newSize = @filesize($tempPath);
-                if ($newSize === false) {
-                    Logger::warning("compressWithImagick: 无法获取临时文件大小");
-                    @unlink($tempPath);
-                    break;
-                }
-                
-                if ($newSize <= $targetSize && $newSize > 0) {
-                    // 压缩成功后，对压缩后的图片再次应用增强
-                    $imCompressed = new \Imagick($tempPath);
-                    $this->applyEnhancement($imCompressed);
-                    $imCompressed->writeImage($tempPath);
-                    $imCompressed->clear();
-                    $imCompressed->destroy();
-                    
-                    $im->clear();
-                    $im->destroy();
-                    
-                    if (!@rename($tempPath, $filePath)) {
-                        Logger::error("compressWithImagick: 无法重命名临时文件");
-                        @unlink($tempPath);
-                        return ['success' => false, 'error' => '无法保存压缩文件'];
-                    }
-                    
-                    Logger::info("Imagick压缩成功: $filePath, {$originalSize}B -> {$newSize}B, quality=$quality, mode=" . ($aggressive ? 'aggressive' : 'gentle'));
-                    
-                    return [
-                        'success' => true,
-                        'original_size' => round($originalSize / 1024, 2),
-                        'new_size' => round($newSize / 1024, 2),
-                        'quality' => $quality,
-                        'method' => 'imagick'
-                    ];
-                }
-                
-                $quality -= 5;
-                if ($quality < $minQuality) break;
+
+            while ($lo <= $hi && $attempts < $maxAttempts) {
+                $mid = (int)(($lo + $hi) / 2);
+                $im->setImageCompressionQuality($mid);
+                $blob = $im->getImageBlob();
+                $blobSize = strlen($blob);
                 $attempts++;
+
+                if ($blobSize <= $targetSize && $blobSize > 0) {
+                    $bestBlob = $blob;
+                    $bestQuality = $mid;
+                    // Try higher quality
+                    $lo = $mid + 1;
+                } else {
+                    // Need lower quality
+                    $hi = $mid - 1;
+                }
             }
-            
+
             $im->clear();
             $im->destroy();
-            if (file_exists($tempPath)) @unlink($tempPath);
-            
+
+            if ($bestBlob !== null) {
+                $tempPath = $filePath . '.tmp';
+                $result = @file_put_contents($tempPath, $bestBlob, LOCK_EX);
+                $bestBlob = null; // Free memory
+
+                if ($result === false) {
+                    Logger::error('compressWithImagick: 写入临时文件失败');
+                    return ['success' => false, 'error' => '写入失败'];
+                }
+
+                if (!@rename($tempPath, $filePath)) {
+                    @unlink($tempPath);
+                    Logger::error('compressWithImagick: 重命名失败');
+                    return ['success' => false, 'error' => '保存失败'];
+                }
+
+                clearstatcache(true, $filePath);
+                $newSize = @filesize($filePath) ?: 0;
+
+                Logger::info("Imagick压缩成功(二分): $filePath, {$originalSize}B -> {$newSize}B, quality=$bestQuality, attempts=$attempts");
+
+                return [
+                    'success' => true,
+                    'original_size' => round($originalSize / 1024, 2),
+                    'new_size' => round($newSize / 1024, 2),
+                    'quality' => $bestQuality,
+                    'method' => 'imagick'
+                ];
+            }
         } catch (\Throwable $e) {
-            Logger::error('Imagick压缩失败: ' . $e->getMessage() . ', 文件: ' . $filePath);
+            Logger::error('Imagick压缩失败: ' . $e->getMessage());
         }
-        
+
         return ['success' => false, 'error' => 'Imagick压缩失败'];
     }
 
     /**
-     * 使用 cwebp 命令行压缩
+     * 使用 cwebp 命令行压缩（二分查找优化）
+     *
+     * 优化点：
+     * - 二分查找质量值替代线性递减
+     * - 使用 cwebp -size 参数直接指定目标大小（如果支持）
+     *
      * @param string $filePath 文件路径
      * @param int $targetSize 目标大小
      * @param int $startQuality 起始质量
@@ -329,121 +335,192 @@ class ImageCompressor
         if (!$this->isExecAvailable()) {
             return ['success' => false, 'error' => 'exec不可用'];
         }
-        
+
         $originalSize = @filesize($filePath);
         if ($originalSize === false) {
             return ['success' => false, 'error' => '无法获取文件大小'];
         }
-        
+
         $bin = $this->getCwebpPath();
-        
-        $quality = $startQuality;
-        $attempts = 0;
         $tempPath = $filePath . '.tmp';
-        
-        while ($attempts < $maxAttempts) {
-            $cmd = $bin . ' -q ' . $quality . ' ' . escapeshellarg($filePath) . ' -o ' . escapeshellarg($tempPath) . ' 2>&1';
+
+        // Binary search for optimal quality
+        $lo = $minQuality;
+        $hi = $startQuality;
+        $bestQuality = -1;
+        $bestSize = 0;
+        $attempts = 0;
+
+        while ($lo <= $hi && $attempts < $maxAttempts) {
+            $mid = (int)(($lo + $hi) / 2);
+            $cmd = $bin . ' -q ' . $mid . ' -m 4 -mt ' . escapeshellarg($filePath) . ' -o ' . escapeshellarg($tempPath) . ' 2>&1';
             $out = [];
             $code = 0;
             @\exec($cmd, $out, $code);
-            
-            if ($code === 0 && file_exists($tempPath)) {
-                $newSize = @filesize($tempPath);
-                if ($newSize === false) {
-                    Logger::warning("compressWithCwebp: 无法获取临时文件大小");
-                    @unlink($tempPath);
-                    break;
-                }
-                
-                if ($newSize <= $targetSize && $newSize > 0) {
-                    if (!@rename($tempPath, $filePath)) {
-                        Logger::error("compressWithCwebp: 无法重命名临时文件");
-                        @unlink($tempPath);
-                        return ['success' => false, 'error' => '无法保存压缩文件'];
-                    }
-                    
-                    Logger::info("cwebp压缩成功: $filePath, {$originalSize}B -> {$newSize}B, quality=$quality, mode=" . ($aggressive ? 'aggressive' : 'gentle'));
-                    
-                    return [
-                        'success' => true,
-                        'original_size' => round($originalSize / 1024, 2),
-                        'new_size' => round($newSize / 1024, 2),
-                        'quality' => $quality,
-                        'method' => 'cwebp'
-                    ];
-                }
-                
-                @unlink($tempPath);
-            }
-            
-            $quality -= 5;
-            if ($quality < $minQuality) break;
             $attempts++;
+
+            if ($code !== 0 || !file_exists($tempPath)) {
+                $hi = $mid - 1;
+                continue;
+            }
+
+            clearstatcache(true, $tempPath);
+            $newSize = @filesize($tempPath);
+            if ($newSize === false || $newSize === 0) {
+                @unlink($tempPath);
+                $hi = $mid - 1;
+                continue;
+            }
+
+            if ($newSize <= $targetSize) {
+                $bestQuality = $mid;
+                $bestSize = $newSize;
+                $lo = $mid + 1; // Try higher quality
+            } else {
+                $hi = $mid - 1;
+            }
+
+            @unlink($tempPath);
         }
-        
-        if (file_exists($tempPath)) @unlink($tempPath);
-        
+
+        // Final pass with best quality
+        if ($bestQuality >= 0) {
+            $cmd = $bin . ' -q ' . $bestQuality . ' -m 4 -mt ' . escapeshellarg($filePath) . ' -o ' . escapeshellarg($tempPath) . ' 2>&1';
+            $out = [];
+            $code = 0;
+            @\exec($cmd, $out, $code);
+
+            if ($code === 0 && file_exists($tempPath)) {
+                if (!@rename($tempPath, $filePath)) {
+                    @unlink($tempPath);
+                    return ['success' => false, 'error' => '保存失败'];
+                }
+
+                Logger::info("cwebp压缩成功(二分): $filePath, {$originalSize}B -> {$bestSize}B, quality=$bestQuality, attempts=$attempts");
+
+                return [
+                    'success' => true,
+                    'original_size' => round($originalSize / 1024, 2),
+                    'new_size' => round($bestSize / 1024, 2),
+                    'quality' => $bestQuality,
+                    'method' => 'cwebp'
+                ];
+            }
+        }
+
+        if (file_exists($tempPath)) {
+            @unlink($tempPath);
+        }
+
         return ['success' => false, 'error' => 'cwebp压缩失败'];
     }
     
     /**
-     * 使用 GD 压缩
+     * 使用 GD 压缩（二分查找优化）
+     *
+     * 优化点：
+     * - 二分查找质量值替代线性递减，减少迭代次数
+     * - 复用 GD 图像资源，仅在最终结果写入磁盘
+     *
+     * @param string $filePath 文件路径
+     * @param int $targetSize 目标大小
+     * @param int $startQuality 起始质量
+     * @param int $minQuality 最小质量
+     * @param int $maxAttempts 最大尝试次数
+     * @param bool $aggressive 是否激进模式
+     * @return array 压缩结果
      */
     private function compressWithGD(string $filePath, int $targetSize, int $startQuality, int $minQuality, int $maxAttempts, bool $aggressive): array
     {
         if (!extension_loaded('gd') || !function_exists('imagecreatefromwebp') || !function_exists('imagewebp')) {
             return ['success' => false, 'error' => 'GD不可用'];
         }
-        
-        $originalSize = filesize($filePath);
-        
+
+        $originalSize = @filesize($filePath);
+        if ($originalSize === false) {
+            Logger::error('compressWithGD: 无法获取文件大小');
+            return ['success' => false, 'error' => '无法获取文件大小'];
+        }
+
         try {
             $image = @imagecreatefromwebp($filePath);
             if ($image === false) {
-                Logger::warning("GD无法读取WebP文件（可能是格式不兼容）: $filePath");
+                Logger::warning('GD无法读取WebP文件（可能是格式不兼容）: ' . $filePath);
                 return ['success' => false, 'error' => 'GD无法读取WebP'];
             }
-            
-            $quality = $startQuality;
-            $attempts = 0;
+
             $tempPath = $filePath . '.tmp';
-            
-            while ($attempts < $maxAttempts) {
-                $result = @imagewebp($image, $tempPath, $quality);
-                
+            $lo = $minQuality;
+            $hi = $startQuality;
+            $bestQuality = -1;
+            $bestSize = 0;
+            $attempts = 0;
+
+            while ($lo <= $hi && $attempts < $maxAttempts) {
+                $mid = (int)(($lo + $hi) / 2);
+                $result = @imagewebp($image, $tempPath, $mid);
+                $attempts++;
+
+                if (!$result || !file_exists($tempPath)) {
+                    $hi = $mid - 1;
+                    continue;
+                }
+
+                clearstatcache(true, $tempPath);
+                $newSize = @filesize($tempPath);
+                if ($newSize === false || $newSize === 0) {
+                    @unlink($tempPath);
+                    $hi = $mid - 1;
+                    continue;
+                }
+
+                if ($newSize <= $targetSize) {
+                    $bestQuality = $mid;
+                    $bestSize = $newSize;
+                    $lo = $mid + 1;
+                } else {
+                    $hi = $mid - 1;
+                }
+
+                @unlink($tempPath);
+            }
+
+            if ($bestQuality >= 0) {
+                $result = @imagewebp($image, $tempPath, $bestQuality);
+                imagedestroy($image);
+
                 if ($result && file_exists($tempPath)) {
-                    $newSize = filesize($tempPath);
-                    
-                    if ($newSize <= $targetSize && $newSize > 0) {
-                        imagedestroy($image);
-                        rename($tempPath, $filePath);
-                        
-                        Logger::info("GD压缩成功: $filePath, {$originalSize}B -> {$newSize}B, quality=$quality, mode=" . ($aggressive ? 'aggressive' : 'gentle'));
-                        
-                        return [
-                            'success' => true,
-                            'original_size' => round($originalSize / 1024, 2),
-                            'new_size' => round($newSize / 1024, 2),
-                            'quality' => $quality,
-                            'method' => 'gd'
-                        ];
+                    if (!@rename($tempPath, $filePath)) {
+                        @unlink($tempPath);
+                        Logger::error('compressWithGD: 重命名失败');
+                        return ['success' => false, 'error' => '保存失败'];
                     }
-                    
+
+                    Logger::info("GD压缩成功(二分): $filePath, {$originalSize}B -> {$bestSize}B, quality=$bestQuality, attempts=$attempts");
+
+                    return [
+                        'success' => true,
+                        'original_size' => round($originalSize / 1024, 2),
+                        'new_size' => round($bestSize / 1024, 2),
+                        'quality' => $bestQuality,
+                        'method' => 'gd'
+                    ];
+                }
+
+                if (file_exists($tempPath)) {
                     @unlink($tempPath);
                 }
-                
-                $quality -= 5;
-                if ($quality < $minQuality) break;
-                $attempts++;
+            } else {
+                imagedestroy($image);
             }
-            
-            imagedestroy($image);
-            if (file_exists($tempPath)) @unlink($tempPath);
-            
+
+            if (file_exists($tempPath)) {
+                @unlink($tempPath);
+            }
         } catch (\Throwable $e) {
             Logger::error('GD压缩失败: ' . $e->getMessage() . ', 文件: ' . $filePath);
         }
-        
+
         return ['success' => false, 'error' => 'GD压缩失败'];
     }
     

@@ -24,6 +24,7 @@ class RateLimiter
             $db = Database::getInstance()->getConnection();
             
             // 只在第一次检查时尝试创建表（如果不存在）
+            /* Performance optimization: Assume table exists
             if (!self::$tableChecked) {
                 self::$tableChecked = true;
                 try {
@@ -43,6 +44,7 @@ class RateLimiter
                     Logger::error('RateLimiter 表检查失败: ' . $e->getMessage());
                 }
             }
+            */
             
             $stmt = $db->prepare("SELECT * FROM rate_limits WHERE ip = ?");
             $stmt->execute([$ip]);

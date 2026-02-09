@@ -1315,6 +1315,22 @@
             </div>
         </div>
     </div>
+    <!-- 模态框：重置管理员密码 -->
+    <div class="modal" id="resetAdminPwdModal">
+        <div class="modal-content">
+            <h3>重置管理员密码</h3>
+            <div style="margin-top: 20px;">
+                <p id="reset-admin-name" style="margin-bottom: 12px; color: var(--on-surface-variant);"></p>
+                <input type="hidden" id="reset-admin-id">
+                <input type="password" id="reset-admin-password" placeholder="新密码" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                <input type="password" id="reset-admin-password-confirm" placeholder="确认新密码" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                    <button class="btn" onclick="closeModal('resetAdminPwdModal')">取消</button>
+                    <button class="btn btn-primary" onclick="submitResetAdminPassword()">确认重置</button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <!-- 模态框：新增分类 -->
     <div class="modal" id="userModal">
@@ -2721,23 +2737,28 @@
 
         async function deleteUser(id) {
             if (!confirm('确定要删除该用户吗？该操作不可恢复！')) return;
-            const res = await fetch('/api/admin/users/delete', {
-                method: 'POST',
-                body: JSON.stringify({ id })
-            });
-            const data = await res.json();
-            if (data.success) {
-                showToast('删除成功');
-                if (currentView === 'users') loadUsers(1);
-                if (currentView === 'access-control') loadAdmins();
-            } else {
-                showToast(data.error, 'error');
+            try {
+                const res = await fetch('/api/admin/users/delete', {
+                    method: 'POST',
+                    body: JSON.stringify({ id })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showToast('删除成功');
+                    if (currentView === 'users') loadUsers(1);
+                    if (currentView === 'access-control') loadAdmins();
+                } else {
+                    showToast(data.error || '删除失败', 'error');
+                }
+            } catch (e) {
+                console.error('删除用户失败:', e);
+                showToast('操作失败', 'error');
             }
         }
         
         async function loadAdmins() {
             try {
-                const res = await fetch(`/api/admin/users?role=admin`);
+                const res = await fetch('/api/admin/users?role=admin');
                 const data = await res.json();
                 
                 const tbody = document.querySelector('#admins-table tbody');
@@ -2747,14 +2768,15 @@
                 const list = data.users || [];
                 list.forEach(u => {
                     const canDelete = (u.id !== currentUserId);
+                    const actions = canDelete
+                        ? `<button class="btn btn-sm" onclick="showResetAdminPwd(${u.id}, '${escapeHtml(u.username)}')">重置密码</button> <button class="btn btn-sm btn-danger" onclick="deleteUser(${u.id})">删除</button>`
+                        : `<button class="btn btn-sm" onclick="showResetAdminPwd(${u.id}, '${escapeHtml(u.username)}')">重置密码</button> <span class="current-user-badge">当前</span>`;
                     tbody.innerHTML += `
                         <tr>
                             <td>${u.id}</td>
                             <td>${escapeHtml(u.username)}</td>
                             <td>${u.created_at}</td>
-                            <td>
-                                ${canDelete ? `<button class="btn btn-sm btn-danger" onclick="deleteUser(${u.id})">删除</button>` : `<span class="current-user-badge">当前</span>`}
-                            </td>
+                            <td>${actions}</td>
                         </tr>
                     `;
                 });
@@ -2763,35 +2785,94 @@
             }
         }
 
-        async function createAdminUser() {
-            const usernameInput = document.getElementById('new-admin-username');
-            const username = usernameInput.value.trim();
-            const password = document.getElementById('new-admin-password').value;
+        function showResetAdminPwd(id, username) {
+            if (!id || !username) {
+                console.error('showResetAdminPwd: 参数无效');
+                return;
+            }
+            const nameEl = document.getElementById('reset-admin-name');
+            const idEl = document.getElementById('reset-admin-id');
+            const pwdEl = document.getElementById('reset-admin-password');
+            const confirmEl = document.getElementById('reset-admin-password-confirm');
+            if (!nameEl || !idEl || !pwdEl || !confirmEl) return;
+            nameEl.textContent = '管理员: ' + username;
+            idEl.value = id;
+            pwdEl.value = '';
+            confirmEl.value = '';
+            showModal('resetAdminPwdModal');
+        }
 
-            if (!username) {
-                showToast('管理员名称不能为空', 'error');
-                usernameInput.focus();
+        async function submitResetAdminPassword() {
+            const id = document.getElementById('reset-admin-id')?.value;
+            const password = document.getElementById('reset-admin-password')?.value;
+            const confirm = document.getElementById('reset-admin-password-confirm')?.value;
+
+            if (!id) {
+                showToast('参数错误', 'error');
+                return;
+            }
+            if (!password) {
+                showToast('请输入新密码', 'error');
+                return;
+            }
+            if (password !== confirm) {
+                showToast('两次输入的密码不一致', 'error');
                 return;
             }
 
-            const res = await fetch('/api/admin/users/create', {
-                method: 'POST',
-                body: JSON.stringify({ 
-                    username,
-                    is_account: true,
-                    password: password,
-                    role: 'admin'
-                })
-            });
-            const data = await res.json();
-            if (data.success) {
-                showToast('管理员创建成功');
-                closeModal('adminUserModal');
-                loadAdmins();
-                usernameInput.value = '';
-                document.getElementById('new-admin-password').value = '';
-            } else {
-                showToast(data.error || '创建失败', 'error');
+            try {
+                const res = await fetch('/api/admin/access-control/reset-admin-password', {
+                    method: 'POST',
+                    body: JSON.stringify({ id: parseInt(id, 10), password })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showToast('密码重置成功');
+                    closeModal('resetAdminPwdModal');
+                } else {
+                    showToast(data.error || '重置失败', 'error');
+                }
+            } catch (e) {
+                console.error('重置管理员密码失败:', e);
+                showToast('操作失败', 'error');
+            }
+        }
+
+        async function createAdminUser() {
+            const usernameInput = document.getElementById('new-admin-username');
+            const username = usernameInput?.value?.trim() ?? '';
+            const password = document.getElementById('new-admin-password')?.value ?? '';
+
+            if (!username) {
+                showToast('管理员名称不能为空', 'error');
+                if (usernameInput) usernameInput.focus();
+                return;
+            }
+
+            try {
+                const res = await fetch('/api/admin/users/create', {
+                    method: 'POST',
+                    body: JSON.stringify({ 
+                        username,
+                        is_account: true,
+                        password: password,
+                        role: 'admin'
+                    })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    showToast('管理员创建成功');
+                    closeModal('adminUserModal');
+                    loadAdmins();
+                    if (usernameInput) usernameInput.value = '';
+                    const pwdInput = document.getElementById('new-admin-password');
+                    if (pwdInput) pwdInput.value = '';
+                } else {
+                    showToast(data.error || '创建失败', 'error');
+                }
+            } catch (e) {
+                console.error('创建管理员失败:', e);
+                showToast('操作失败', 'error');
             }
         }
 

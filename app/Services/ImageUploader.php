@@ -45,6 +45,9 @@ class ImageUploader
     // 低内存模式阈值
     const LOW_MEMORY_THRESHOLD = 5 * 1024 * 1024; // 5MB以上文件使用低内存模式
     
+    // 后台队列压缩阈值
+    const QUEUE_COMPRESS_THRESHOLD = 500 * 1024; // 500KB以上放入后台队列
+    
     public function __construct()
     {
         $this->compressor = new ImageCompressor();
@@ -273,11 +276,14 @@ class ImageUploader
             $skipped = 0;
             $results = [];
             
+            // Reuse model instances across ZIP entries to reduce overhead
+            $imageModel = new Image();
+            
             for ($i = 0; $i < $zip->numFiles; $i++) {
                 $entry = $zip->getNameIndex($i);
                 if (!$entry || substr($entry, -1) === '/') continue;
                 
-                $result = $this->processZipEntry($zip, $zipPath, $entry, $userId, $username, $manualType);
+                $result = $this->processZipEntry($zip, $zipPath, $entry, $userId, $username, $manualType, $imageModel);
                 
                 if ($result['success']) {
                     $imported++;
@@ -289,6 +295,11 @@ class ImageUploader
                 }
                 
                 $results[] = $result;
+                
+                // Periodic GC for large archives
+                if ($i > 0 && $i % 10 === 0) {
+                    gc_collect_cycles();
+                }
             }
             
             $zip->close();
@@ -316,10 +327,14 @@ class ImageUploader
      * @param int $userId 用户ID
      * @param string $username 用户名
      * @param string|null $manualType 手动指定类型（pc/mobile），null则自动判断
+     * @param Image|null $imageModel 复用的Image模型实例
      * @return array 处理结果
      */
-    private function processZipEntry(\ZipArchive $zip, string $zipPath, string $entry, int $userId, string $username, ?string $manualType): array
+    private function processZipEntry(\ZipArchive $zip, string $zipPath, string $entry, int $userId, string $username, ?string $manualType, ?Image $imageModel = null): array
     {
+        if ($imageModel === null) {
+            $imageModel = new Image();
+        }
         $ext = strtolower(pathinfo($entry, PATHINFO_EXTENSION));
         
         // 验证文件类型
@@ -384,7 +399,6 @@ class ImageUploader
         }
         
         // 检查去重
-        $imageModel = new Image();
         if ($imageModel->findByHash($hash)) {
             @unlink($tmp);
             return ['success' => false, 'error' => '图片已存在', 'hash' => $hash];
@@ -414,8 +428,8 @@ class ImageUploader
                 $fileSize = 0;
             }
             
-            // 超过500KB的文件放入后台队列处理，避免阻塞
-            if ($fileSize > 500 * 1024) {
+            // 超过阈值的文件放入后台队列处理，避免阻塞
+            if ($fileSize > self::QUEUE_COMPRESS_THRESHOLD) {
                 $taskQueue = TaskQueue::getInstance();
                 $taskQueue->addCompressTask($webpPath, $hash, ['source' => 'upload']);
                 Logger::info("大文件加入压缩队列: $hash (" . round($fileSize/1024, 2) . "KB)");
@@ -543,7 +557,7 @@ class ImageUploader
             
             if ($skipCompress) {
                 Logger::info("跳过服务器压缩（客户端已压缩）: " . round($fileSize/1024, 2) . "KB");
-            } elseif ($fileSize > 500 * 1024) {
+            } elseif ($fileSize > self::QUEUE_COMPRESS_THRESHOLD) {
                 $queueCompress = true;
                 Logger::info("大文件延迟压缩: " . round($fileSize/1024, 2) . "KB");
             } else {

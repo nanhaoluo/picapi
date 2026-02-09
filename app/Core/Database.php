@@ -28,7 +28,7 @@ class Database
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES => true
             ]);
-            $this->ensureTables();
+            // $this->ensureTables(); // Performance optimization: Don't check tables on every request
         } catch (PDOException $e) {
             Logger::error("数据库连接失败: " . $e->getMessage());
             die("系统错误：无法连接到数据库。请运行 install.php 进行安装。");

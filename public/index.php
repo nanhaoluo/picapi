@@ -179,6 +179,11 @@ $router->post('/api/admin/security/token/renew', ['App\\Controllers\\AdminApiCon
 $router->post('/api/admin/security/token/verify', ['App\\Controllers\\AdminApiController', 'verifySecurityToken']);
 $router->post('/api/admin/security/token/revoke', ['App\\Controllers\\AdminApiController', 'revokeSecurityToken']);
 
+// 访问控制 API（加密内容下发 + 管理员管理）
+$router->post('/api/admin/access-control/content', ['App\\Controllers\\AccessControlController', 'getEncryptedContent']);
+$router->post('/api/admin/access-control/delete-admin', ['App\\Controllers\\AccessControlController', 'deleteAdmin']);
+$router->post('/api/admin/access-control/reset-admin-password', ['App\\Controllers\\AccessControlController', 'resetAdminPassword']);
+
 // 防火墙配置 API
 $router->get('/api/admin/firewall/config', ['App\\Controllers\\AdminApiController', 'getFirewallConfig']);
 $router->post('/api/admin/firewall/config', ['App\\Controllers\\AdminApiController', 'updateFirewallConfig']);
@@ -199,7 +204,6 @@ $router->get('/temp/{filename}', function($filename) {
 $router->get('/images/{alias}/{filename}', ['App\\Controllers\\ImageController', 'serveAlias']);
 $router->get('/{username}', ['App\\Controllers\\ImageController', 'adaptive']);
 $router->get('/{username}/{type}', ['App\Controllers\ImageController', 'random']);
-$router->get('/{username}/{type}/{filename}', ['App\Controllers\ImageController', 'serveByFilename']);
 $router->get('/{username}/{type}/{filename}', ['App\\Controllers\\ImageController', 'serveByFilename']);
 
 $router->dispatch();

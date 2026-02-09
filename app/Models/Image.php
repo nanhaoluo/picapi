@@ -43,12 +43,35 @@ class Image extends Model
      */
     public function getRandom($username, $type)
     {
+        // Performance optimization: Avoid ORDER BY RAND()
+        // 1. Get count of matching images
+        $countSql = "SELECT COUNT(*) FROM images i 
+                JOIN users u ON i.user_id = u.id 
+                WHERE u.username = ? AND i.type = ? AND i.deleted_at IS NULL";
+        $stmt = $this->db->prepare($countSql);
+        $stmt->execute([$username, $type]);
+        $count = $stmt->fetchColumn();
+
+        if ($count == 0) {
+            return false;
+        }
+
+        // 2. Pick a random offset
+        $offset = rand(0, $count - 1);
+
+        // 3. Fetch the image
         $sql = "SELECT i.* FROM images i 
                 JOIN users u ON i.user_id = u.id 
                 WHERE u.username = ? AND i.type = ? AND i.deleted_at IS NULL
-                ORDER BY RAND() LIMIT 1";
+                LIMIT 1 OFFSET ?";
+        
+        // PDO limit/offset parameters need to be integers or bound strictly
         $stmt = $this->db->prepare($sql);
-        $stmt->execute([$username, $type]);
+        $stmt->bindParam(1, $username);
+        $stmt->bindParam(2, $type);
+        $stmt->bindParam(3, $offset, PDO::PARAM_INT);
+        $stmt->execute();
+        
         return $stmt->fetch();
     }
 
