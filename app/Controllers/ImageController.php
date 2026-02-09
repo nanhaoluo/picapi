@@ -802,14 +802,18 @@ class ImageController extends Controller
         }
         $this->setSecureMode($u);
         $now = microtime(true);
-        $last = $_SESSION['last_random_ts'] ?? 0;
+        // 按分类独立限流，避免首页同时加载多个分类时互相冲突
+        $rateLimitKey = 'rate_limit_' . $username;
+        $last = $_SESSION[$rateLimitKey] ?? 0;
         if ($now - $last < self::RATE_LIMIT_INTERVAL) {
             Logger::info("Rate limit (adaptive) exceeded for user: $username IP: " . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
             http_response_code(429);
-            echo 'Too Many Requests';
+            header('Content-Type: application/json; charset=utf-8');
+            header('Retry-After: 1');
+            echo json_encode(['status' => 'error', 'message' => '请求过于频繁，请稍后再试']);
             return;
         }
-        $_SESSION['last_random_ts'] = $now;
+        $_SESSION[$rateLimitKey] = $now;
 
         $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
         $isMobile = preg_match('/Mobile|Android|iPhone|iPad|Windows Phone/i', $ua);
