@@ -545,6 +545,57 @@
         }
 
         /* 首页 API 展示优化 */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            gap: 12px;
+        }
+        .stat-card {
+            background: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(10px);
+            border-radius: 16px;
+            padding: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.6);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.2s cubic-bezier(0.2, 0, 0, 1);
+        }
+        .stat-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        .stat-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .stat-value {
+            font-size: 22px;
+            font-weight: 700;
+            color: var(--md-on-surface);
+            line-height: 1.2;
+        }
+        .stat-label {
+            font-size: 12px;
+            color: var(--md-on-surface-variant);
+            font-weight: 500;
+        }
+        @media (max-width: 768px) {
+            .stats-grid {
+                grid-template-columns: repeat(3, 1fr);
+                gap: 8px;
+            }
+            .stat-card { padding: 12px 8px; }
+            .stat-icon { width: 36px; height: 36px; }
+            .stat-icon svg { width: 18px; height: 18px; }
+            .stat-value { font-size: 18px; }
+        }
         .api-grid { 
             display: grid; 
             grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); 
@@ -965,10 +1016,10 @@
         .file-name-row { display: flex; justify-content: space-between; align-items: center; }
         .file-name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
         .file-size { font-size: 12px; color: #888; }
-        .file-progress-row { display: flex; align-items: center; gap: 10px; height: 16px; }
-        .file-status-text { font-size: 12px; color: #666; white-space: nowrap; }
-        .file-progress-track { flex: 1; height: 6px; background: #eee; border-radius: 3px; overflow: hidden; display: none; }
-        .file-progress-bar { height: 100%; background: var(--primary-color); width: 0%; transition: width 0.3s cubic-bezier(0.2, 0, 0, 1); }
+        .file-progress-row { display: flex; flex-direction: column; gap: 4px; }
+        .file-status-text { font-size: 12px; color: #666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .file-progress-track { height: 6px; background: #eee; border-radius: 3px; overflow: hidden; display: none; }
+        .file-progress-bar { height: 100%; background: var(--primary-color); width: 0%; transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1); border-radius: 3px; }
         .file-progress-bar.striped {
             background-color: var(--primary-color);
             background-image: repeating-linear-gradient(
@@ -1103,34 +1154,50 @@
             
             <div class="api-grid" id="api-grid"></div>
 
-            <div class="card" style="margin-top: 30px;">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-                    <h3>系统概况</h3>
-                </div>
-                <div style="display: flex; gap: 40px; margin-top: 20px; flex-wrap: wrap;">
-                    <div>
-                        <div style="font-size: 14px; color: #888;">图片总数</div>
-                        <div style="font-size: 24px; font-weight: bold;" id="stat-count">-</div>
+            <div style="margin-top: 30px;">
+                <h3 style="margin-bottom: 16px;">系统概况</h3>
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: rgba(103,80,164,0.1); color: var(--md-primary);">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+                        </div>
+                        <div class="stat-value" id="stat-count">-</div>
+                        <div class="stat-label">图片总数</div>
                     </div>
-                    <div>
-                        <div style="font-size: 14px; color: #888;">占用空间</div>
-                        <div style="font-size: 24px; font-weight: bold;" id="stat-size">-</div>
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: rgba(0,150,136,0.1); color: #009688;">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h20v-4H2v4zm2-3h2v2H4v-2zM2 4v4h20V4H2zm4 3H4V5h2v2zm-4 7h20v-4H2v4zm2-3h2v2H4v-2z"/></svg>
+                        </div>
+                        <div class="stat-value" id="stat-size">-</div>
+                        <div class="stat-label">占用空间</div>
                     </div>
-                     <div>
-                        <div style="font-size: 14px; color: #888;">回收站</div>
-                        <div style="font-size: 24px; font-weight: bold;" id="stat-trash">-</div>
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: rgba(244,67,54,0.1); color: #f44336;">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                        </div>
+                        <div class="stat-value" id="stat-trash">-</div>
+                        <div class="stat-label">回收站</div>
                     </div>
-                    <div>
-                        <div style="font-size: 14px; color: #888;">缓存数量</div>
-                        <div style="font-size: 24px; font-weight: bold;" id="stat-temp-count">-</div>
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: rgba(255,152,0,0.1); color: #ff9800;">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                        </div>
+                        <div class="stat-value" id="stat-temp-count">-</div>
+                        <div class="stat-label">缓存数量</div>
                     </div>
-                    <div>
-                        <div style="font-size: 14px; color: #888;">缓存空间</div>
-                        <div style="font-size: 24px; font-weight: bold;" id="stat-temp-size">-</div>
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: rgba(33,150,243,0.1); color: #2196f3;">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/></svg>
+                        </div>
+                        <div class="stat-value" id="stat-temp-size">-</div>
+                        <div class="stat-label">缓存空间</div>
                     </div>
-                    <div>
-                        <div style="font-size: 14px; color: #888;">任务队列</div>
-                        <div style="font-size: 24px; font-weight: bold; cursor: pointer;" id="stat-queue" title="查看任务队列">-</div>
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: rgba(156,39,176,0.1); color: #9c27b0;">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9h-4v4h-2v-4H9V9h4V5h2v4h4v2z"/></svg>
+                        </div>
+                        <div class="stat-value" style="cursor: pointer;" id="stat-queue" title="查看任务队列">-</div>
+                        <div class="stat-label">任务队列</div>
                     </div>
                 </div>
             </div>
@@ -1558,9 +1625,9 @@
 
             <!-- 总进度条 -->
             <div class="progress-container" id="total-progress-container" style="display:none; margin-top:15px;">
-                <div id="total-progress-info" style="font-size:14px; color:#333; margin-bottom:8px; font-weight:500;"></div>
-                <div class="progress-track" style="height:12px;">
-                    <div class="progress-bar" id="total-progress-bar" style="transition:width 0.3s;"></div>
+                <div id="total-progress-info" style="font-size:13px; color:var(--md-on-surface-variant); margin-bottom:6px; font-weight:500;"></div>
+                <div class="progress-track" style="height:10px; border-radius:5px;">
+                    <div class="progress-bar" id="total-progress-bar" style="transition:width 0.25s cubic-bezier(0.4,0,0.2,1); border-radius:5px;"></div>
                 </div>
             </div>
 
@@ -4452,6 +4519,7 @@
             let skippedCount = 0;
             const totalFiles = uploadQueue.filter(item => item.status !== 'success' && item.status !== 'error').length;
             let currentIndex = 0;
+            const batchStartTime = Date.now();
             
             for (const item of uploadQueue) {
                 // 跳过已成功或已失败的文件
@@ -4462,8 +4530,11 @@
 
                 currentIndex++;
                 
-                // 更新总进度信息
-                totalInfo.innerText = `正在上传第 ${currentIndex} 张图片，共 ${totalFiles} 张`;
+                // 更新总进度信息（含耗时）
+                const elapsed = ((Date.now() - batchStartTime) / 1000).toFixed(0);
+                const avgTime = currentIndex > 1 ? (Date.now() - batchStartTime) / (currentIndex - 1) / 1000 : 0;
+                const etaStr = avgTime > 0 ? formatEta(avgTime * (totalFiles - currentIndex + 1)) : '';
+                totalInfo.innerText = `${currentIndex}/${totalFiles}${etaStr ? ' · 预计 ' + etaStr : ''}`;
                 const totalProgress = Math.floor((currentIndex - 1) / totalFiles * 100);
                 totalBar.style.width = totalProgress + '%';
 
@@ -4512,7 +4583,8 @@
             
             // 完成后设置为100%
             totalBar.style.width = '100%';
-            totalInfo.innerText = `上传完成：共 ${totalFiles} 张图片`;
+            const totalElapsed = ((Date.now() - batchStartTime) / 1000).toFixed(1);
+            totalInfo.innerText = `完成 ${totalFiles} 张 · 耗时 ${totalElapsed}秒`;
             
             btn.innerText = originalText;
             btn.disabled = false;
@@ -4776,14 +4848,19 @@
             await doUpload();
         }
 
-        // 通用分片上传（支持图片和ZIP）
+        // 上传常量
+        const UPLOAD_CHUNK_SIZE = 2 * 1024 * 1024; // 2MB per chunk
+        const UPLOAD_CONCURRENCY = 3; // 并发分片数
+        const UPLOAD_MAX_RETRIES = 3; // 每个分片最大重试次数
+        const UPLOAD_RETRY_DELAY = 1000; // 重试间隔 ms
+
+        // 通用分片上传（支持断点续传 + 多线程并发）
         async function uploadResumableFile(item) {
             const file = item.file;
-            const chunkSize = 2 * 1024 * 1024; // 2MB per chunk
-            const totalChunks = Math.ceil(file.size / chunkSize);
-            
-            updateItemStatus(item.id, 'uploading', '初始化上传...', 0, false);
-            
+            const totalChunks = Math.ceil(file.size / UPLOAD_CHUNK_SIZE);
+
+            updateItemStatus(item.id, 'uploading', '初始化...', 0, false);
+
             // 1. 初始化上传
             const initRes = await fetch('/api/admin/uploads/init', {
                 method: 'POST',
@@ -4791,32 +4868,64 @@
                 body: JSON.stringify({
                     original_name: file.name,
                     total_size: file.size,
-                    chunk_size: chunkSize,
+                    chunk_size: UPLOAD_CHUNK_SIZE,
                     user_id: document.getElementById('upload-user-id').value,
                     manual_type: document.getElementById('upload-type').value
                 })
             });
-            
+
             const initData = await initRes.json();
             if (!initData.upload_id) {
                 throw new Error(initData.error || '初始化上传失败');
             }
-            
+
             const uploadId = initData.upload_id;
-            
-            // 2. 分片上传
+
+            // 2. 断点续传：查询已上传分片
+            let completedChunks = new Set();
+            let uploadedBytes = 0;
+            try {
+                const statusRes = await fetch(`/api/admin/uploads/status?upload_id=${uploadId}`);
+                if (statusRes.ok) {
+                    const statusData = await statusRes.json();
+                    if (Array.isArray(statusData.chunks_received)) {
+                        statusData.chunks_received.forEach(idx => completedChunks.add(idx));
+                        uploadedBytes = statusData.received_bytes || 0;
+                    }
+                }
+            } catch (e) {
+                // 查询失败不影响上传，从头开始
+                console.warn('Resume check failed:', e);
+            }
+
+            // 3. 构建待上传分片列表
+            const pendingChunks = [];
             for (let i = 0; i < totalChunks; i++) {
-                const start = i * chunkSize;
-                const end = Math.min(start + chunkSize, file.size);
+                if (!completedChunks.has(i)) {
+                    pendingChunks.push(i);
+                }
+            }
+
+            if (completedChunks.size > 0) {
+                updateItemStatus(item.id, 'uploading', `续传: 已有 ${completedChunks.size}/${totalChunks} 片`, Math.floor(completedChunks.size / totalChunks * 90), false);
+            }
+
+            // 4. 多线程并发上传分片
+            let finishedCount = completedChunks.size;
+            const startTime = Date.now();
+            let totalSent = uploadedBytes;
+
+            // 上传单个分片（带重试）
+            const uploadSingleChunk = async (chunkIndex) => {
+                const start = chunkIndex * UPLOAD_CHUNK_SIZE;
+                const end = Math.min(start + UPLOAD_CHUNK_SIZE, file.size);
                 const chunk = file.slice(start, end);
-                
                 const chunkFormData = new FormData();
                 chunkFormData.append('upload_id', uploadId);
-                chunkFormData.append('chunk_index', i);
-                chunkFormData.append('file', chunk); // 使用 file 字段名
-                
-                // 带重试的分片上传
-                let retries = 3;
+                chunkFormData.append('chunk_index', chunkIndex);
+                chunkFormData.append('file', chunk);
+
+                let retries = UPLOAD_MAX_RETRIES;
                 while (retries > 0) {
                     try {
                         const chunkRes = await fetch('/api/admin/uploads/chunk', {
@@ -4824,34 +4933,77 @@
                             body: chunkFormData
                         });
                         const chunkData = await chunkRes.json();
-                        if (!chunkData.success) throw new Error(chunkData.error);
-                        break; // 成功则跳出重试循环
+                        if (!chunkData.success) {
+                            throw new Error(chunkData.error || '分片上传失败');
+                        }
+                        totalSent += (end - start);
+                        finishedCount++;
+                        // 更新进度（0-90%区间给分片上传）
+                        const pct = Math.floor((finishedCount / totalChunks) * 90);
+                        const elapsed = (Date.now() - startTime) / 1000;
+                        const speed = elapsed > 0 ? totalSent / elapsed : 0;
+                        const remaining = speed > 0 ? (file.size - totalSent) / speed : 0;
+                        const speedStr = formatSpeed(speed);
+                        const etaStr = remaining > 0 ? formatEta(remaining) : '';
+                        const sizeStr = `${formatBytes(totalSent)}/${formatBytes(file.size)}`;
+                        updateItemStatus(item.id, 'uploading', `${sizeStr} ${speedStr} ${etaStr}`, pct, false);
+                        return;
                     } catch (e) {
                         retries--;
                         if (retries === 0) throw e;
-                        await new Promise(r => setTimeout(r, 1000));
+                        await new Promise(r => setTimeout(r, UPLOAD_RETRY_DELAY));
                     }
                 }
-                
-                const progress = Math.floor(((i + 1) / totalChunks) * 90);
-                updateItemStatus(item.id, 'uploading', `上传中 (${i + 1}/${totalChunks})...`, progress, false);
+            };
+
+            // 并发控制器
+            let cursor = 0;
+            const workers = [];
+            const runWorker = async () => {
+                while (cursor < pendingChunks.length) {
+                    const idx = cursor++;
+                    if (idx >= pendingChunks.length) break;
+                    await uploadSingleChunk(pendingChunks[idx]);
+                }
+            };
+            const concurrency = Math.min(UPLOAD_CONCURRENCY, pendingChunks.length);
+            for (let w = 0; w < concurrency; w++) {
+                workers.push(runWorker());
             }
-            
-            // 3. 完成上传
-            updateItemStatus(item.id, 'processing', '处理中...', 90, true);
-            
+            await Promise.all(workers);
+
+            // 5. 完成上传
+            updateItemStatus(item.id, 'processing', '服务端处理中...', 92, true);
+
             const completeRes = await fetch('/api/admin/uploads/complete', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ upload_id: uploadId })
             });
-            
+
             const completeData = await completeRes.json();
             if (!completeData.success) {
                 throw new Error(completeData.error || '处理失败');
             }
-            
+
             updateItemStatus(item.id, 'success', '上传成功', 100, false);
+        }
+
+        // 格式化上传速度
+        function formatSpeed(bytesPerSec) {
+            if (bytesPerSec <= 0) return '';
+            if (bytesPerSec < 1024) return bytesPerSec.toFixed(0) + ' B/s';
+            if (bytesPerSec < 1024 * 1024) return (bytesPerSec / 1024).toFixed(1) + ' KB/s';
+            return (bytesPerSec / (1024 * 1024)).toFixed(1) + ' MB/s';
+        }
+
+        // 格式化剩余时间
+        function formatEta(seconds) {
+            if (seconds <= 0) return '';
+            if (seconds < 60) return Math.ceil(seconds) + '秒';
+            const m = Math.floor(seconds / 60);
+            const s = Math.ceil(seconds % 60);
+            return m + '分' + (s > 0 ? s + '秒' : '');
         }
 
         // 上传ZIP文件（分片上传） - 兼容旧调用，实际使用 uploadResumableFile
@@ -4870,7 +5022,7 @@
             scaleSteps: [1, 0.8, 0.6, 0.5, 0.4], // 缩放比例
         };
         
-        // 强力客户端压缩 - 确保图片在上传前压缩到目标大小
+        // 强力客户端压缩 - 使用 createImageBitmap 减少主线程阻塞
         async function compressImageLocally(file, statusCallback = null) {
             // GIF不压缩
             if (file.type === 'image/gif') {
@@ -4886,94 +5038,130 @@
                 if (statusCallback) statusCallback(msg);
             };
             
-            return new Promise((resolve, reject) => {
+            try {
+                // 使用 createImageBitmap 替代 new Image()，避免 DOM 操作
+                const bitmap = await createImageBitmap(file);
+                let w = bitmap.width;
+                let h = bitmap.height;
+                const originalW = w;
+                const originalH = h;
+                
+                // 限制最大尺寸
+                const MAX_DIM = CLIENT_COMPRESS_CONFIG.maxDimension;
+                if (w > MAX_DIM || h > MAX_DIM) {
+                    if (w > h) { 
+                        h = Math.round(h * (MAX_DIM / w)); 
+                        w = MAX_DIM; 
+                    } else { 
+                        w = Math.round(w * (MAX_DIM / h)); 
+                        h = MAX_DIM; 
+                    }
+                    updateStatus(`缩放: ${originalW}x${originalH} → ${w}x${h}`);
+                }
+                
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                
+                // 尝试不同的质量和尺寸组合
+                for (const scale of CLIENT_COMPRESS_CONFIG.scaleSteps) {
+                    const scaledW = Math.round(w * scale);
+                    const scaledH = Math.round(h * scale);
+                    
+                    if (scaledW < 200 || scaledH < 200) continue;
+                    
+                    canvas.width = scaledW;
+                    canvas.height = scaledH;
+                    ctx.clearRect(0, 0, scaledW, scaledH);
+                    ctx.drawImage(bitmap, 0, 0, scaledW, scaledH);
+                    
+                    let quality = CLIENT_COMPRESS_CONFIG.startQuality;
+                    while (quality >= CLIENT_COMPRESS_CONFIG.minQuality) {
+                        updateStatus(`压缩: ${scaledW}x${scaledH} Q${Math.round(quality * 100)}%`);
+                        
+                        try {
+                            const blob = await canvasToBlob(canvas, 'image/webp', quality);
+                            if (blob && blob.size <= CLIENT_COMPRESS_CONFIG.maxSize) {
+                                const ratio = ((1 - blob.size / file.size) * 100).toFixed(1);
+                                updateStatus(`${formatBytes(file.size)} → ${formatBytes(blob.size)} (-${ratio}%)`);
+                                bitmap.close();
+                                return blob;
+                            }
+                        } catch (e) {
+                            // continue
+                        }
+                        quality -= CLIENT_COMPRESS_CONFIG.qualityStep;
+                    }
+                }
+                
+                // 最后兜底
+                updateStatus('最大压缩');
+                canvas.width = Math.round(w * 0.4);
+                canvas.height = Math.round(h * 0.4);
+                ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                bitmap.close();
+                
+                try {
+                    const blob = await canvasToBlob(canvas, 'image/webp', 0.3);
+                    if (blob) return blob;
+                } catch (e) {}
+                
+                return file;
+            } catch (e) {
+                // createImageBitmap 不支持时降级
+                console.warn('createImageBitmap failed, fallback:', e);
+                return compressImageLocallyFallback(file, statusCallback);
+            }
+        }
+        
+        // 降级压缩（使用 Image 元素）
+        async function compressImageLocallyFallback(file, statusCallback) {
+            const updateStatus = (msg) => { if (statusCallback) statusCallback(msg); };
+            
+            return new Promise((resolve) => {
                 const img = new Image();
                 const url = URL.createObjectURL(file);
                 
                 img.onload = async () => {
                     URL.revokeObjectURL(url);
-                    
                     let w = img.width;
                     let h = img.height;
-                    const originalW = w;
-                    const originalH = h;
                     
-                    // 第一步：限制最大尺寸
                     const MAX_DIM = CLIENT_COMPRESS_CONFIG.maxDimension;
                     if (w > MAX_DIM || h > MAX_DIM) {
-                        if (w > h) { 
-                            h = Math.round(h * (MAX_DIM / w)); 
-                            w = MAX_DIM; 
-                        } else { 
-                            w = Math.round(w * (MAX_DIM / h)); 
-                            h = MAX_DIM; 
-                        }
-                        updateStatus(`缩放: ${originalW}x${originalH} → ${w}x${h}`);
+                        if (w > h) { h = Math.round(h * (MAX_DIM / w)); w = MAX_DIM; }
+                        else { w = Math.round(w * (MAX_DIM / h)); h = MAX_DIM; }
                     }
                     
-                    // 创建canvas
                     const canvas = document.createElement('canvas');
                     const ctx = canvas.getContext('2d');
                     
-                    // 尝试不同的质量和尺寸组合
                     for (const scale of CLIENT_COMPRESS_CONFIG.scaleSteps) {
-                        const scaledW = Math.round(w * scale);
-                        const scaledH = Math.round(h * scale);
+                        const sw = Math.round(w * scale);
+                        const sh = Math.round(h * scale);
+                        if (sw < 200 || sh < 200) continue;
                         
-                        // 最小尺寸保护
-                        if (scaledW < 200 || scaledH < 200) continue;
+                        canvas.width = sw;
+                        canvas.height = sh;
+                        ctx.clearRect(0, 0, sw, sh);
+                        ctx.drawImage(img, 0, 0, sw, sh);
                         
-                        canvas.width = scaledW;
-                        canvas.height = scaledH;
-                        ctx.clearRect(0, 0, scaledW, scaledH);
-                        ctx.drawImage(img, 0, 0, scaledW, scaledH);
-                        
-                        // 尝试不同质量
                         let quality = CLIENT_COMPRESS_CONFIG.startQuality;
                         while (quality >= CLIENT_COMPRESS_CONFIG.minQuality) {
-                            updateStatus(`压缩中: ${scaledW}x${scaledH}, 质量${Math.round(quality*100)}%`);
-                            
+                            updateStatus(`压缩: ${sw}x${sh} Q${Math.round(quality * 100)}%`);
                             try {
                                 const blob = await canvasToBlob(canvas, 'image/webp', quality);
-                                
                                 if (blob && blob.size <= CLIENT_COMPRESS_CONFIG.maxSize) {
-                                    const ratio = ((1 - blob.size / file.size) * 100).toFixed(1);
-                                    updateStatus(`压缩完成: ${formatBytes(file.size)} → ${formatBytes(blob.size)} (-${ratio}%)`);
                                     resolve(blob);
                                     return;
                                 }
-                            } catch (e) {
-                                // toBlob失败，继续尝试
-                            }
-                            
+                            } catch (e) {}
                             quality -= CLIENT_COMPRESS_CONFIG.qualityStep;
                         }
                     }
-                    
-                    // 所有尝试都失败，返回最后一次压缩结果或原文件
-                    updateStatus('使用最大压缩');
-                    canvas.width = Math.round(w * 0.4);
-                    canvas.height = Math.round(h * 0.4);
-                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                    
-                    try {
-                        const blob = await canvasToBlob(canvas, 'image/webp', 0.3);
-                        if (blob) {
-                            resolve(blob);
-                            return;
-                        }
-                    } catch (e) {}
-                    
-                    // 实在不行返回原文件
                     resolve(file);
                 };
                 
-                img.onerror = () => {
-                    URL.revokeObjectURL(url);
-                    // 图片加载失败，返回原文件让服务器处理
-                    resolve(file);
-                };
-                
+                img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
                 img.src = url;
             });
         }
