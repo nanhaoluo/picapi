@@ -100,6 +100,60 @@ class Image extends Model
     }
 
     /**
+     * 获取随机图片（不区分type，用于关闭自适应时）
+     *
+     * @param string $username 用户名
+     * @return array|false
+     */
+    public function getRandomAny(string $username)
+    {
+        $stmt = $this->db->prepare('SELECT id FROM users WHERE username = ? LIMIT 1');
+        $stmt->execute([$username]);
+        $userId = $stmt->fetchColumn();
+
+        if ($userId === false) {
+            return false;
+        }
+
+        $rangeSql = 'SELECT MIN(id) AS min_id, MAX(id) AS max_id
+            FROM images
+            WHERE user_id = ? AND deleted_at IS NULL';
+        $stmt = $this->db->prepare($rangeSql);
+        $stmt->execute([$userId]);
+        $range = $stmt->fetch();
+
+        if (!$range || $range['min_id'] === null) {
+            return false;
+        }
+
+        $minId = (int)$range['min_id'];
+        $maxId = (int)$range['max_id'];
+
+        $maxAttempts = 5;
+        for ($i = 0; $i < $maxAttempts; $i++) {
+            $randId = mt_rand($minId, $maxId);
+            $sql = 'SELECT * FROM images
+                WHERE user_id = ? AND deleted_at IS NULL AND id >= ?
+                ORDER BY id ASC LIMIT 1';
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute([$userId, $randId]);
+            $row = $stmt->fetch();
+
+            if ($row !== false) {
+                return $row;
+            }
+        }
+
+        $sql = 'SELECT * FROM images
+            WHERE user_id = ? AND deleted_at IS NULL
+            LIMIT 1';
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([$userId]);
+
+        return $stmt->fetch();
+    }
+
+    /**
      * 软删除图片
      * @param string $hash
      * @return bool

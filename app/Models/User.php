@@ -251,4 +251,32 @@ class User extends Model
         $stmt = $this->db->prepare("DELETE FROM users WHERE id = ?");
         return $stmt->execute([$id]);
     }
+
+    /**
+     * 更新自适应开关
+     * @param int $id 用户ID
+     * @param bool $enabled 是否启用
+     * @return bool
+     */
+    public function updateAdaptive(int $id, bool $enabled): bool
+    {
+        $stmt = $this->db->prepare('UPDATE users SET adaptive_enabled = ? WHERE id = ?');
+        return $stmt->execute([$enabled ? 1 : 0, $id]);
+    }
+
+    /**
+     * 获取自适应开关状态
+     * @param int $id 用户ID
+     * @return bool 是否启用自适应
+     */
+    public function isAdaptiveEnabled(int $id): bool
+    {
+        $stmt = $this->db->prepare('SELECT adaptive_enabled FROM users WHERE id = ?');
+        $stmt->execute([$id]);
+        $val = $stmt->fetchColumn();
+        if ($val === false) {
+            return true;
+        }
+        return (int)$val === 1;
+    }
 }

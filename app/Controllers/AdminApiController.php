@@ -3548,4 +3548,127 @@ class AdminApiController extends Controller
         
         $this->json($result);
     }
+
+    // --- 访问统计 API ---
+
+    /**
+     * 获取访问统计摘要
+     */
+    public function getAccessStats(): void
+    {
+        $period = $_GET['period'] ?? 'today';
+        $validPeriods = ['today', 'yesterday', 'week', 'month', 'all'];
+        if (!in_array($period, $validPeriods, true)) {
+            $period = 'today';
+        }
+
+        $userId = null;
+        if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
+            $userId = (int)$_SESSION['user_id'];
+        } elseif (isset($_GET['user_id']) && $_GET['user_id'] !== '') {
+            $userId = (int)$_GET['user_id'];
+        }
+
+        $log = new \App\Models\ApiAccessLog();
+        $summary = $log->getSummary($userId, $period);
+        $byEndpoint = $log->getByEndpoint($userId, $period);
+        $trend = $log->getDailyTrend($userId);
+        $topIPs = $log->getTopIPs($userId, $period);
+
+        $this->json([
+            'summary' => $summary,
+            'by_endpoint' => $byEndpoint,
+            'trend' => $trend,
+            'top_ips' => $topIPs,
+        ]);
+    }
+
+    /**
+     * 获取访问日志列表
+     */
+    public function getAccessLogs(): void
+    {
+        $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
+        $limit = isset($_GET['limit']) ? min(100, max(1, (int)$_GET['limit'])) : 50;
+        $offset = ($page - 1) * $limit;
+        $period = $_GET['period'] ?? 'today';
+
+        $validPeriods = ['today', 'yesterday', 'week', 'month', 'all'];
+        if (!in_array($period, $validPeriods, true)) {
+            $period = 'today';
+        }
+
+        $userId = null;
+        if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
+            $userId = (int)$_SESSION['user_id'];
+        } elseif (isset($_GET['user_id']) && $_GET['user_id'] !== '') {
+            $userId = (int)$_GET['user_id'];
+        }
+
+        $log = new \App\Models\ApiAccessLog();
+        $logs = $log->getList($limit, $offset, $userId, $period);
+        $total = $log->countList($userId, $period);
+
+        $this->json([
+            'logs' => $logs,
+            'total' => $total,
+            'page' => $page,
+            'pages' => $total > 0 ? (int)ceil($total / $limit) : 0,
+        ]);
+    }
+
+    /**
+     * 清理过期访问日志
+     */
+    public function cleanupAccessLogs(): void
+    {
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+
+        $data = json_decode(file_get_contents('php://input'), true);
+        $days = isset($data['days']) ? max(1, (int)$data['days']) : 30;
+
+        $log = new \App\Models\ApiAccessLog();
+        $deleted = $log->cleanup($days);
+
+        $this->json(['success' => true, 'deleted' => $deleted]);
+    }
+
+    // --- 自适应开关 API ---
+
+    /**
+     * 更新分类的自适应开关
+     */
+    public function updateAdaptive(): void
+    {
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+
+        $data = json_decode(file_get_contents('php://input'), true);
+        if (!$data || !isset($data['id'])) {
+            $this->json(['error' => '无效的数据'], 400);
+            return;
+        }
+
+        $id = (int)$data['id'];
+        $enabled = isset($data['adaptive_enabled']) ? (bool)$data['adaptive_enabled'] : true;
+
+        $userModel = new User();
+        $user = $userModel->findById($id);
+        if (!$user) {
+            $this->json(['error' => '用户不存在'], 404);
+            return;
+        }
+
+        if ($userModel->updateAdaptive($id, $enabled)) {
+            Logger::info('更新自适应开关: user_id=' . $id . ' enabled=' . ($enabled ? '1' : '0'));
+            $this->json(['success' => true, 'message' => '自适应设置已更新']);
+        } else {
+            $this->json(['error' => '更新失败'], 500);
+        }
+    }
 }

@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Core\Controller;
 use App\Models\Image;
 use App\Models\User;
+use App\Models\ApiAccessLog;
 use App\Core\Logger;
 
 class ImageController extends Controller
@@ -75,7 +76,33 @@ class ImageController extends Controller
     }
 
     /**
-     * 上传图片（优化版�?     */
+     * 记录API访问统计（非阻塞）
+     *
+     * @param int $userId 分类用户ID
+     * @param string $endpoint 端点名称
+     * @param string $imageType 图片类型
+     * @param string|null $imageHash 命中的图片哈希
+     */
+    private function recordAccess(
+        int $userId,
+        string $endpoint,
+        string $imageType,
+        ?string $imageHash
+    ): void {
+        try {
+            $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+            $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
+            $referer = $_SERVER['HTTP_REFERER'] ?? '';
+
+            $log = new ApiAccessLog();
+            $log->record($userId, $endpoint, $ip, $ua, $referer, $imageType, $imageHash);
+        } catch (\Throwable $e) {
+            Logger::error('记录访问统计失败: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 上传图片（优化版）
     public function upload()
     {
         $user = $this->auth->authenticate();
@@ -491,6 +518,7 @@ class ImageController extends Controller
         }
 
         // 301 Redirect 处理
+        $this->recordAccess((int)$u['id'], 'random', $type, $image['hash'] ?? null);
         if ($image['mime_type'] === 'application/x-url-redirect') {
             $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
             $urlFile = $uploadDir . '/' . $image['hash'] . '.url';
@@ -553,42 +581,33 @@ class ImageController extends Controller
         $isMobile = preg_match('/Mobile|Android|iPhone|iPad|Windows Phone/i', $ua);
         $type = $isMobile ? 'mobile' : 'pc';
 
+        // 检查自适应开关
+        $adaptiveEnabled = (int)($u['adaptive_enabled'] ?? 1) === 1;
+
         $image = null;
         $tries = 0;
         $allow = $this->loadAllowLowRes();
-        while ($tries < 10) {
-            $candidate = $this->imageModel->getRandom($username, $type);
-            if (!$candidate) break;
-            $dirFs = __DIR__ . '/../../public/uploads/' . $username . '/' . $candidate['type'];
-            $src = file_exists($dirFs . '/' . $candidate['hash'] . '.webp')
-                ? ($dirFs . '/' . $candidate['hash'] . '.webp')
-                : (file_exists($dirFs . '/' . $candidate['hash'] . '.jpg') ? ($dirFs . '/' . $candidate['hash'] . '.jpg') : (file_exists($dirFs . '/' . $candidate['hash'] . '.png') ? ($dirFs . '/' . $candidate['hash'] . '.png') : (file_exists($dirFs . '/' . $candidate['hash'] . '.gif') ? ($dirFs . '/' . $candidate['hash'] . '.gif') : null)));
-            $info = $src ? @getimagesize($src) : null;
-            $minSide = ($info && $info[0] > 0 && $info[1] > 0) ? min($info[0], $info[1]) : null;
-            if ($minSide === null || $minSide >= self::MIN_IMAGE_SIDE || in_array(strtolower($candidate['hash']), $allow, true)) { $image = $candidate; break; }
-            $tries++;
-        }
-        if (!$image) {
-            $tries = 0;
-            while ($tries < 10) {
-                $candidate = $this->imageModel->getRandom($username, $isMobile ? 'pc' : 'mobile');
-                if (!$candidate) break;
-                $dirFs = __DIR__ . '/../../public/uploads/' . $username . '/' . $candidate['type'];
-                $src = file_exists($dirFs . '/' . $candidate['hash'] . '.webp')
-                    ? ($dirFs . '/' . $candidate['hash'] . '.webp')
-                    : (file_exists($dirFs . '/' . $candidate['hash'] . '.jpg') ? ($dirFs . '/' . $candidate['hash'] . '.jpg') : (file_exists($dirFs . '/' . $candidate['hash'] . '.png') ? ($dirFs . '/' . $candidate['hash'] . '.png') : (file_exists($dirFs . '/' . $candidate['hash'] . '.gif') ? ($dirFs . '/' . $candidate['hash'] . '.gif') : null)));
-                $info = $src ? @getimagesize($src) : null;
-                $minSide = ($info && $info[0] > 0 && $info[1] > 0) ? min($info[0], $info[1]) : null;
-                if ($minSide === null || $minSide >= self::MIN_IMAGE_SIDE || in_array(strtolower($candidate['hash']), $allow, true)) { $image = $candidate; break; }
-                $tries++;
+
+        if (!$adaptiveEnabled) {
+            // 关闭自适应：不区分pc/mobile，从全部图片中随机
+            $image = $this->findValidImageAny($username, $allow);
+        } else {
+            // 开启自适应：先按type查找，找不到再回退
+            $image = $this->findValidImage($username, $type, $allow);
+            if (!$image) {
+                $fallbackType = $isMobile ? 'pc' : 'mobile';
+                $image = $this->findValidImage($username, $fallbackType, $allow);
             }
         }
         if (!$image) {
-            Logger::info("随机图片未找�?(adaptive): 用户 $username");
+            Logger::info("随机图片未找到(adaptive): 用户 $username");
             http_response_code(404);
-            echo '图片未找�?;
+            echo '图片未找到';
             return;
         }
+
+        $actualType = $image['type'] ?? $type;
+        $this->recordAccess((int)$u['id'], 'adaptive', $actualType, $image['hash'] ?? null);
 
         if ($image['mime_type'] === 'application/x-url-redirect') {
             $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $image['type'];
@@ -626,6 +645,99 @@ class ImageController extends Controller
                 echo '图片文件缺失';
             }
         }
+    }
+
+    /**
+     * 查找有效图片（按type）
+     *
+     * @param string $username 用户名
+     * @param string $type 图片类型
+     * @param array $allow 允许低分辨率的哈希列表
+     * @return array|null
+     */
+    private function findValidImage(string $username, string $type, array $allow): ?array
+    {
+        $tries = 0;
+        while ($tries < self::MAX_RETRY_ATTEMPTS) {
+            $candidate = $this->imageModel->getRandom($username, $type);
+            if (!$candidate) {
+                return null;
+            }
+            if ($this->isImageValid($candidate, $username, $allow)) {
+                return $candidate;
+            }
+            $tries++;
+        }
+        return null;
+    }
+
+    /**
+     * 查找有效图片（不区分type）
+     *
+     * @param string $username 用户名
+     * @param array $allow 允许低分辨率的哈希列表
+     * @return array|null
+     */
+    private function findValidImageAny(string $username, array $allow): ?array
+    {
+        $tries = 0;
+        while ($tries < self::MAX_RETRY_ATTEMPTS) {
+            $candidate = $this->imageModel->getRandomAny($username);
+            if (!$candidate) {
+                return null;
+            }
+            if ($this->isImageValid($candidate, $username, $allow)) {
+                return $candidate;
+            }
+            $tries++;
+        }
+        return null;
+    }
+
+    /**
+     * 检查图片是否满足分辨率要求
+     *
+     * @param array $candidate 图片记录
+     * @param string $username 用户名
+     * @param array $allow 允许低分辨率的哈希列表
+     * @return bool
+     */
+    private function isImageValid(array $candidate, string $username, array $allow): bool
+    {
+        $hash = $candidate['hash'] ?? '';
+        $imgType = $candidate['type'] ?? 'pc';
+        $dirFs = __DIR__ . '/../../public/uploads/' . $username . '/' . $imgType;
+
+        $src = $this->findImageFile($dirFs, $hash);
+        $info = $src ? @getimagesize($src) : null;
+        $minSide = ($info && $info[0] > 0 && $info[1] > 0) ? min($info[0], $info[1]) : null;
+
+        if ($minSide === null) {
+            return true;
+        }
+        if ($minSide >= self::MIN_IMAGE_SIDE) {
+            return true;
+        }
+        return in_array(strtolower($hash), $allow, true);
+    }
+
+    /**
+     * 查找图片文件路径（按优先级：webp > jpg > png > gif）
+     *
+     * @param string $dir 目录路径
+     * @param string $hash 图片哈希
+     * @return string|null 文件路径或null
+     */
+    private function findImageFile(string $dir, string $hash): ?string
+    {
+        $exts = ['webp', 'jpg', 'png', 'gif'];
+        foreach ($exts as $ext) {
+            $path = $dir . '/' . $hash . '.' . $ext;
+            if (file_exists($path)) {
+                return $path;
+            }
+        }
+        return null;
     }
 
     public function previewRandom($username, $type)

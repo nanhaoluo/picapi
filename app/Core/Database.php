@@ -145,8 +145,62 @@ class Database
             if (!in_array('temp_password', $columns)) {
                 $this->pdo->exec("ALTER TABLE users ADD COLUMN temp_password VARCHAR(255) DEFAULT NULL COMMENT '临时密码显示'");
             }
+            if (!in_array('adaptive_enabled', $columns)) {
+                $this->pdo->exec("ALTER TABLE users ADD COLUMN adaptive_enabled TINYINT(1) DEFAULT 1 COMMENT '是否启用自适应(1=区分横竖屏,0=不区分)'");
+            }
         } catch (PDOException $e) {
             Logger::error('列结构检查失败: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 确保 api_access_logs 表存在
+     * 在首次访问统计时自动调用
+     */
+    public function ensureAccessLogsTable(): void
+    {
+        try {
+            $result = $this->pdo->query("SHOW TABLES LIKE 'api_access_logs'");
+            if ($result->rowCount() > 0) {
+                return;
+            }
+
+            $this->pdo->exec("CREATE TABLE IF NOT EXISTS api_access_logs (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL COMMENT '分类用户ID',
+                endpoint VARCHAR(32) NOT NULL COMMENT '端点(random/adaptive)',
+                ip VARCHAR(45) NOT NULL,
+                ua VARCHAR(512) NOT NULL DEFAULT '',
+                referer VARCHAR(1024) NOT NULL DEFAULT '',
+                image_type VARCHAR(16) NOT NULL DEFAULT '' COMMENT 'pc/mobile',
+                image_hash CHAR(64) DEFAULT NULL COMMENT '命中的图片哈希',
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_access_user_date (user_id, created_at),
+                INDEX idx_access_date (created_at),
+                INDEX idx_access_ip (ip, created_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+            Logger::info('Created api_access_logs table');
+        } catch (PDOException $e) {
+            Logger::error('创建 api_access_logs 表失败: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 确保 users.adaptive_enabled 列存在
+     */
+    public function ensureAdaptiveColumn(): void
+    {
+        try {
+            $columns = [];
+            $stmt = $this->pdo->query("SHOW COLUMNS FROM users LIKE 'adaptive_enabled'");
+            if ($stmt->rowCount() > 0) {
+                return;
+            }
+            $this->pdo->exec("ALTER TABLE users ADD COLUMN adaptive_enabled TINYINT(1) DEFAULT 1 COMMENT '是否启用自适应(1=区分横竖屏,0=不区分)'");
+            Logger::info('Added adaptive_enabled column to users table');
+        } catch (PDOException $e) {
+            Logger::error('添加 adaptive_enabled 列失败: ' . $e->getMessage());
         }
     }
 
