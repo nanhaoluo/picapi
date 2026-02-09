@@ -74,7 +74,8 @@
             position: relative; cursor: pointer;
             background: var(--md-surface-variant); transition: all 0.2s;
         }
-        .card-image-container img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .card-image-container img { width: 100%; height: 100%; object-fit: cover; display: none; }
+        .card-image-container img[src] { display: block; }
         .api-block {
             width: 100%; margin-top: 12px;
             background: var(--md-surface-variant);
@@ -90,7 +91,7 @@
         @keyframes spin { to { transform: rotate(360deg); } }
         .empty-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 20px; color: var(--md-outline); text-align: center; }
         .empty-placeholder svg { width: 48px; height: 48px; margin-bottom: 12px; opacity: 0.5; }
-        .loading { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; gap: 8px; background: rgba(255,255,255,0.85); backdrop-filter: blur(4px); font-size: 12px; color: var(--md-secondary); }
+        .loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: rgba(255,255,255,0.85); backdrop-filter: blur(4px); font-size: 12px; color: var(--md-secondary); }
         @media (max-width: 480px) {
             .track { gap: 12px; padding: 4px 8px 20px; }
             .container { margin: 24px auto; }
@@ -261,9 +262,10 @@
             });
         }
 
-        // 初始加载：所有卡片并发请求内部预览通道（无限流冲突）
+        // 初始加载：所有卡片并发请求内部预览通道
         document.querySelectorAll('.card-image-container').forEach(function(container) {
             const img = container.querySelector('img');
+            const overlay = container.querySelector('.loading');
             if (!img) return;
             const baseUrl = container.dataset.preview || '';
             if (!baseUrl) {
@@ -272,10 +274,11 @@
             }
             fetchImage(baseUrl, 0).then(function(result) {
                 if (!result.ok || !result.blob) {
+                    if (overlay) overlay.style.display = 'none';
                     container.innerHTML = emptyPlaceholder;
                     return;
                 }
-                applyBlob(img, container, result.blob, null);
+                applyBlob(img, container, result.blob, overlay);
             });
         });
     </script>
