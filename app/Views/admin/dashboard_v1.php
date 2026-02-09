@@ -2352,20 +2352,39 @@
                 : `/uploads/${img.username}/${img.type}/${img.hash}.webp`;
             
             // 获取真实文件信息
+            const renderMeta = (size, resolution) => {
+                if (thisPreviewId !== currentPreviewId) return;
+                const fileName = `${img.hash}.webp`;
+                const resText = resolution || currentPreviewResolution || '加载中...';
+                const sizeText = size > 0 ? formatBytes(size) : '获取中...';
+                meta.innerHTML = `文件名：${fileName}<br>大小：${sizeText}<br>分辨率：${resText}<br>分类：${img.username}/${img.type} <button id="refreshMetaBtn" onclick="refreshPreviewMeta(event)" style="background: rgba(255,255,255,0.2); border: none; color: white; padding: 1px 6px; border-radius: 3px; cursor: pointer; font-size: 11px; margin-left: 4px;">刷新</button>`;
+            };
+
             const updateMetaInfo = async (resolution) => {
+                // 先用数据库中的 size 立即显示
+                const dbSize = parseInt(img.size) || 0;
+                renderMeta(dbSize, resolution);
+
+                // HEAD 请求获取真实大小，修正显示并同步数据库
                 try {
                     const headRes = await fetch(imageUrl, { method: 'HEAD' });
                     const contentLength = headRes.headers.get('Content-Length');
                     const realSize = contentLength ? parseInt(contentLength) : 0;
-                    const fileName = `${img.hash}.webp`;
-                    
-                    if (thisPreviewId !== currentPreviewId) return;
-                    
-                    const resText = resolution || currentPreviewResolution || '加载中...';
-                    meta.innerHTML = `文件名：${fileName}<br>大小：${formatBytes(realSize)}<br>分辨率：${resText}<br>分类：${img.username}/${img.type} <button id="refreshMetaBtn" onclick="refreshPreviewMeta(event)" style="background: rgba(255,255,255,0.2); border: none; color: white; padding: 1px 6px; border-radius: 3px; cursor: pointer; font-size: 11px; margin-left: 4px;">刷新</button>`;
+
+                    if (realSize > 0) {
+                        renderMeta(realSize, resolution);
+                        // 如果数据库值不一致，静默更新
+                        if (realSize !== dbSize) {
+                            img.size = realSize;
+                            fetch('/api/admin/images/update-size', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ hash: img.hash, size: realSize })
+                            }).catch(() => {});
+                        }
+                    }
                 } catch (e) {
-                    if (thisPreviewId !== currentPreviewId) return;
-                    meta.innerText = `文件名：${img.hash}.webp\n大小：${formatBytes(img.size || 0)}`;
+                    // HEAD 失败时保持数据库值显示，不覆盖
                 }
             };
             

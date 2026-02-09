@@ -401,6 +401,21 @@ class AdminApiController extends Controller
                         \App\Core\Logger::error("Thumb gen failed for {$row['hash']}: " . $e->getMessage());
                     }
                 }
+                // 修复 size 为 0 的历史数据：从文件系统获取真实大小并更新数据库
+                $dbSize = (int)($row['size'] ?? 0);
+                if ($dbSize <= 0 && $src !== null) {
+                    clearstatcache(true, $src);
+                    $realSize = @filesize($src);
+                    if ($realSize !== false && $realSize > 0) {
+                        $images[$i]['size'] = $realSize;
+                        try {
+                            $imageModel->updateSize($row['hash'], $realSize);
+                        } catch (\Throwable $e) {
+                            \App\Core\Logger::warning('自动修复文件大小失败: ' . $row['hash'] . ' - ' . $e->getMessage());
+                        }
+                    }
+                }
+
                 $info = $src ? @getimagesize($src) : null;
                 $minSide = ($info && $info[0] > 0 && $info[1] > 0) ? min($info[0], $info[1]) : null;
                 $lr = ($minSide !== null) ? ($minSide < 480) : false;
