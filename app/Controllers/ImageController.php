@@ -133,9 +133,9 @@ class ImageController extends Controller
         $targetUrl = $tokenService->consume($token);
 
         if ($targetUrl === null) {
-            http_response_code(502);
-            header('Content-Type: text/plain; charset=utf-8');
-            echo '502 Bad Gateway';
+            http_response_code(410);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['status' => 'error', 'message' => '链接已失效或已被使用']);
             return;
         }
 
@@ -152,8 +152,8 @@ class ImageController extends Controller
         if (!file_exists($filePath) || !is_file($filePath)) {
             Logger::error('安全令牌目标文件不存在: ' . $targetUrl);
             http_response_code(404);
-            header('Content-Type: text/plain; charset=utf-8');
-            echo '404 Not Found';
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['status' => 'error', 'message' => '文件不存在']);
             return;
         }
 
@@ -161,6 +161,8 @@ class ImageController extends Controller
         if ($fileSize === false) {
             Logger::error('无法获取文件大小: ' . $filePath);
             http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['status' => 'error', 'message' => '服务器内部错误']);
             return;
         }
 
@@ -186,6 +188,8 @@ class ImageController extends Controller
         if ($fp === false) {
             Logger::error('无法打开文件: ' . $filePath);
             http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['status' => 'error', 'message' => '服务器内部错误']);
             return;
         }
 
