@@ -103,6 +103,7 @@ class ImageController extends Controller
 
     /**
      * 上传图片（优化版）
+     */
     public function upload()
     {
         $user = $this->auth->authenticate();
