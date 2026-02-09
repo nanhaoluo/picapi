@@ -56,18 +56,34 @@ class SecurityToken
             $content = @file_get_contents($keyFile);
             if ($content === false) {
                 Logger::error("Failed to read secret key file: $keyFile");
-                // 生成新密钥
+                // 生成新密钥（256位）
                 $this->masterKey = bin2hex(random_bytes(64));
             } else {
-                $this->masterKey = $content;
+                $content = trim($content);
+                // 验证密钥长度（必须是128个十六进制字符 = 512位）
+                if (strlen($content) < 128) {
+                    Logger::warning("Secret key too short (" . strlen($content) . " chars), regenerating 512-bit key");
+                    $this->masterKey = bin2hex(random_bytes(64));
+                    $result = @file_put_contents($keyFile, $this->masterKey);
+                    if ($result === false) {
+                        Logger::error("Failed to upgrade secret key file: $keyFile");
+                    } else {
+                        @chmod($keyFile, 0600);
+                        Logger::info("Secret key upgraded to 512-bit");
+                    }
+                } else {
+                    $this->masterKey = $content;
+                }
             }
         } else {
+            // 生成512位主密钥（64字节 = 128个十六进制字符）
             $this->masterKey = bin2hex(random_bytes(64));
             $result = @file_put_contents($keyFile, $this->masterKey);
             if ($result === false) {
                 Logger::error("Failed to write secret key file: $keyFile");
             } else {
                 @chmod($keyFile, 0600);
+                Logger::info("Generated new 512-bit secret key");
             }
         }
         

@@ -195,10 +195,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 						if ($lockResult === false) {
 							$error = '无法创建安装锁定文件';
 						} else {
-							// Generate secret key
+							// Generate 512-bit secret key (64 bytes = 128 hex chars)
 							$secretFile = $basePath . '/storage/.secret_key';
 							if (!file_exists($secretFile)) {
-								@file_put_contents($secretFile, bin2hex(random_bytes(32)));
+								@file_put_contents($secretFile, bin2hex(random_bytes(64)));
+								@chmod($secretFile, 0600);
 							}
 
 							$pdo = null;
