@@ -3,32 +3,51 @@
 namespace App\Core;
 
 /**
- * 日志记录类
+ * 日志记录类（带写入缓冲优化）
  * 
  * 支持的日志级别：
  * - INFO: 一般信息
  * - WARNING: 警告信息
  * - ERROR: 错误信息
  * - DEBUG: 调试信息
+ * 
+ * 性能优化：
+ * - 使用内存缓冲区批量写入，减少磁盘 I/O 次数
+ * - ERROR/SECURITY/ALERT 级别立即刷新，确保关键日志不丢失
+ * - 请求结束时自动刷新缓冲区（register_shutdown_function）
  */
 class Logger
 {
     private static $logDir;
 
-    public static function init()
+    // Write buffer to reduce I/O
+    private static array $buffer = [];
+    private static int $bufferSize = 0;
+    private static bool $shutdownRegistered = false;
+
+    // Buffer flush threshold (4KB)
+    const BUFFER_FLUSH_SIZE = 4096;
+
+    public static function init(): void
     {
-        // 根目录下的 log 文件夹
+        // Root log directory
         self::$logDir = __DIR__ . '/../../log';
         if (!is_dir(self::$logDir)) {
             mkdir(self::$logDir, 0755, true);
         }
+
+        // Register shutdown flush once
+        if (!self::$shutdownRegistered) {
+            self::$shutdownRegistered = true;
+            register_shutdown_function([self::class, 'flush']);
+        }
     }
 
     /**
-     * 记录日志
+     * Record a log entry
      * 
-     * @param string $message 日志消息
-     * @param string $level 日志级别
+     * @param string $message Log message
+     * @param string $level Log level
      */
     public static function log(string $message, string $level = 'INFO'): void
     {
@@ -38,49 +57,80 @@ class Logger
 
         $date = date('Y-m-d');
         $time = date('H:i:s');
-        $file = self::$logDir . '/' . $date . '.log';
         
-        // 格式: [Time] [Level] Message
+        // Format: [Time] [Level] Message
         $content = "[$time] [$level] $message" . PHP_EOL;
-        
-        $result = @file_put_contents($file, $content, FILE_APPEND);
-        if ($result === false) {
-            // 日志写入失败，尝试输出到错误日志
-            error_log("Failed to write log file: $file - Message: $message");
+        $contentLen = strlen($content);
+
+        // Accumulate into buffer keyed by date
+        if (!isset(self::$buffer[$date])) {
+            self::$buffer[$date] = '';
+        }
+        self::$buffer[$date] .= $content;
+        self::$bufferSize += $contentLen;
+
+        // Immediate flush for critical levels
+        $critical = ($level === 'ERROR' || $level === 'SECURITY' || $level === 'ALERT');
+        if ($critical || self::$bufferSize >= self::BUFFER_FLUSH_SIZE) {
+            self::flush();
         }
     }
 
-    public static function info($message, $context = [])
+    /**
+     * Flush buffered log entries to disk
+     */
+    public static function flush(): void
+    {
+        if (self::$bufferSize === 0) {
+            return;
+        }
+
+        foreach (self::$buffer as $date => $content) {
+            if ($content === '') {
+                continue;
+            }
+            $file = self::$logDir . '/' . $date . '.log';
+            $result = @file_put_contents($file, $content, FILE_APPEND | LOCK_EX);
+            if ($result === false) {
+                error_log("Failed to write log file: $file");
+            }
+        }
+
+        self::$buffer = [];
+        self::$bufferSize = 0;
+    }
+
+    public static function info($message, $context = []): void
     {
         $contextStr = $context ? ' ' . json_encode($context, JSON_UNESCAPED_UNICODE) : '';
         self::log($message . $contextStr, 'INFO');
     }
 
-    public static function error($message, $context = [])
+    public static function error($message, $context = []): void
     {
         $contextStr = $context ? ' ' . json_encode($context, JSON_UNESCAPED_UNICODE) : '';
         self::log($message . $contextStr, 'ERROR');
     }
     
-    public static function warning($message, $context = [])
+    public static function warning($message, $context = []): void
     {
         $contextStr = $context ? ' ' . json_encode($context, JSON_UNESCAPED_UNICODE) : '';
         self::log($message . $contextStr, 'WARNING');
     }
     
-    public static function debug($message, $context = [])
+    public static function debug($message, $context = []): void
     {
         $contextStr = $context ? ' ' . json_encode($context, JSON_UNESCAPED_UNICODE) : '';
         self::log($message . $contextStr, 'DEBUG');
     }
     
-    public static function security($event, $context = [])
+    public static function security($event, $context = []): void
     {
         $contextStr = $context ? ' ' . json_encode($context, JSON_UNESCAPED_UNICODE) : '';
         self::log("SECURITY_EVENT: $event" . $contextStr, 'SECURITY');
     }
     
-    public static function alert($message, $context = [])
+    public static function alert($message, $context = []): void
     {
         $contextStr = $context ? ' ' . json_encode($context, JSON_UNESCAPED_UNICODE) : '';
         self::log($message . $contextStr, 'ALERT');

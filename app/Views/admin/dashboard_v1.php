@@ -85,10 +85,11 @@
             display: flex;
             flex-direction: column;
             padding: 16px 12px;
-            transition: transform 0.3s cubic-bezier(0.2, 0, 0, 1);
+            transition: transform 0.35s cubic-bezier(0.2, 0, 0, 1);
             z-index: 100;
             height: 100%;
             overflow-y: auto;
+            will-change: transform;
         }
         .logo { 
             font-size: 20px; 
@@ -102,7 +103,7 @@
             margin-bottom: 4px;
             border-radius: var(--radius-lg);
             cursor: pointer;
-            transition: all 0.2s cubic-bezier(0.2, 0, 0, 1);
+            transition: background 0.2s cubic-bezier(0.2, 0, 0, 1), color 0.2s cubic-bezier(0.2, 0, 0, 1);
             color: var(--md-on-surface-variant);
             font-size: 14px;
             font-weight: 500;
@@ -177,7 +178,7 @@
         ::-webkit-scrollbar-thumb { background: var(--md-outline-variant); border-radius: 4px; }
         ::-webkit-scrollbar-thumb:hover { background: var(--md-outline); }
 
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translate3d(0, 8px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 
         /* 卡片 - M3 Surface 风格 */
         .card {
@@ -194,7 +195,7 @@
         /* 按钮辅助样式 */
         .btn-sm { padding: 0 12px; font-size: 12px; height: 28px; line-height: 28px; border-radius: 8px; }
         .btn:disabled { opacity: 0.6; cursor: not-allowed; }
-        .btn-spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(0,0,0,0.15); border-top-color: currentColor; border-radius: 50%; animation: spin 0.8s linear infinite; margin-right: 6px; }
+        .btn-spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(0,0,0,0.15); border-top-color: currentColor; border-radius: 50%; animation: spin 0.8s linear infinite; margin-right: 6px; will-change: transform; }
         
         /* Material 3 按钮图标文字组合 */
         .btn-icon-text {
@@ -202,11 +203,11 @@
             align-items: center;
             gap: 6px;
             padding: 6px 12px;
-            transition: all 0.2s cubic-bezier(0.2, 0, 0, 1);
+            transition: background 0.15s cubic-bezier(0.2, 0, 0, 1), transform 0.15s cubic-bezier(0.2, 0, 0, 1);
         }
         .btn-icon-text svg {
             flex-shrink: 0;
-            transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1);
+            transition: transform 0.15s cubic-bezier(0.2, 0, 0, 1);
         }
         .btn-icon-text:hover svg {
             transform: scale(1.1);
@@ -297,7 +298,7 @@
         th, td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--md-outline-variant); }
         th { font-weight: 500; color: var(--md-on-surface-variant); font-size: 13px; }
         td { color: var(--md-on-surface); font-size: 14px; }
-        tr:hover td { background: rgba(103, 80, 164, 0.04); transition: background 0.2s; }
+        tr:hover td { background: rgba(103, 80, 164, 0.04); transition: background 0.15s; }
         
         /* Material 3 涟漪效果 */
         .btn, .nav-item, .image-item, .api-card {
@@ -314,7 +315,7 @@
             border-radius: 50%;
             background: rgba(255, 255, 255, 0.3);
             transform: translate(-50%, -50%);
-            transition: width 0.6s, height 0.6s;
+            transition: width 0.5s cubic-bezier(0.2, 0, 0, 1), height 0.5s cubic-bezier(0.2, 0, 0, 1);
         }
         .btn:active::before, .nav-item:active::before {
             width: 300px;
@@ -323,11 +324,12 @@
         
         /* Material 3 卡片悬浮效果 */
         .card {
-            transition: all 0.3s cubic-bezier(0.2, 0, 0, 1);
+            transition: transform 0.25s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.25s cubic-bezier(0.2, 0, 0, 1);
+            will-change: transform;
         }
         .card:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            transform: translate3d(0, -2px, 0);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.12);
         }
         
         /* Material 3 按钮状态层 */
@@ -341,7 +343,7 @@
             border-radius: inherit;
             background: currentColor;
             opacity: 0;
-            transition: opacity 0.2s;
+            transition: opacity 0.15s cubic-bezier(0.2, 0, 0, 1);
         }
         .btn:hover::after {
             opacity: 0.08;
@@ -373,7 +375,8 @@
             align-items: center;
             justify-content: center;
             z-index: 1000;
-            transition: all 0.3s cubic-bezier(0.2, 0, 0, 1);
+            transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.2s cubic-bezier(0.2, 0, 0, 1);
+            will-change: transform;
         }
         /* 桌面端FAB永远不显示 */
         @media (min-width: 769px) {
@@ -420,7 +423,7 @@
             font-weight: 500;
             border: 1px solid var(--md-outline-variant);
             cursor: pointer;
-            transition: all 0.2s;
+            transition: background 0.15s cubic-bezier(0.2, 0, 0, 1), border-color 0.15s;
             gap: 6px;
         }
         .chip:hover {
@@ -478,7 +481,7 @@
             font-size: 14px;
             background: var(--md-surface);
             color: var(--md-on-surface);
-            transition: all 0.2s;
+            transition: border-color 0.2s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.2s cubic-bezier(0.2, 0, 0, 1);
         }
         input:focus, textarea:focus {
             border-color: var(--md-primary);
@@ -549,15 +552,18 @@
             background: rgba(255, 255, 255, 0.8);
             border-radius: 16px;
             overflow: hidden;
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: transform 0.25s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.25s cubic-bezier(0.2, 0, 0, 1), border-color 0.25s;
             border: 1px solid rgba(255, 255, 255, 0.6);
             box-shadow: 0 4px 6px rgba(0,0,0,0.05), 0 10px 15px -3px rgba(0,0,0,0.1);
             backdrop-filter: blur(10px);
             display: flex;
             flex-direction: column;
+            will-change: transform;
         }
         .api-card:hover { 
             border-color: var(--md-outline-variant);
+            transform: translate3d(0, -4px, 0);
+            box-shadow: 0 8px 20px rgba(0,0,0,0.1);
         }
         .api-preview {
             width: 100%;
@@ -577,7 +583,7 @@
             height: 100%; 
             object-fit: contain; 
             opacity: 0; 
-            transition: opacity 0.3s ease; 
+            transition: opacity 0.4s cubic-bezier(0.2, 0, 0, 1); 
         }
         .api-preview.loaded img { opacity: 1; }
         .api-info { 
@@ -619,6 +625,12 @@
             min-width: 80px;
         }
 
+        body.power-save *,
+        body.power-save *::before,
+        body.power-save *::after {
+            animation-duration: 0s !important;
+            transition-duration: 0s !important;
+        }
         body.power-save .card,
         body.power-save .sidebar,
         body.power-save .toast {
@@ -641,12 +653,13 @@
             border: 2px solid #f3f3f3;
             border-top: 2px solid var(--primary-color);
             border-radius: 50%;
-            animation: spin 1s linear infinite;
+            animation: spin 0.8s linear infinite;
+            will-change: transform;
         }
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
         
         /* 后台上传指示器动画 */
-        .upload-spin { animation: spin 1.5s linear infinite; }
+        .upload-spin { animation: spin 1.2s linear infinite; }
 
         /* 图片管理 - 紧凑风格 */
         .image-grid { 
@@ -666,11 +679,13 @@
             overflow: hidden; 
             aspect-ratio: 1; 
             cursor: pointer;
-            transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.25s cubic-bezier(0.2, 0, 0, 1);
             box-shadow: 0 1px 3px rgba(0,0,0,0.1), 0 1px 2px rgba(0,0,0,0.06);
+            will-change: transform;
         }
         .image-item:hover { 
-            box-shadow: 0 4px 8px rgba(0,0,0,0.12), 0 2px 4px rgba(0,0,0,0.08);
+            transform: translate3d(0, -3px, 0);
+            box-shadow: 0 6px 16px rgba(0,0,0,0.1), 0 2px 4px rgba(0,0,0,0.06);
         }
         .image-item img { 
             width: 100%; 
@@ -716,15 +731,15 @@
             min-width: 140px;
             z-index: 2000;
             display: none;
-            animation: menuFadeIn 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+            animation: menuFadeIn 0.15s cubic-bezier(0.16, 1, 0.3, 1);
             border: 1px solid rgba(0,0,0,0.06);
         }
         .context-menu.active {
             display: block;
         }
         @keyframes menuFadeIn {
-            from { opacity: 0; transform: scale(0.95) translateY(-4px); }
-            to { opacity: 1; transform: scale(1) translateY(0); }
+            from { opacity: 0; transform: scale(0.95) translate3d(0, -4px, 0); }
+            to { opacity: 1; transform: scale(1) translate3d(0, 0, 0); }
         }
         .context-menu-item {
             padding: 8px 16px;
@@ -734,7 +749,7 @@
             gap: 8px;
             font-size: 13px;
             color: #333;
-            transition: background 0.15s;
+            transition: background 0.12s cubic-bezier(0.2, 0, 0, 1);
             line-height: 1.4;
         }
         .context-menu-item:hover {
@@ -769,7 +784,7 @@
             opacity: 0;
             visibility: hidden;
             pointer-events: none;
-            transition: all 0.25s cubic-bezier(0.2, 0, 0, 1);
+            transition: opacity 0.3s cubic-bezier(0.2, 0, 0, 1), visibility 0.3s, background 0.3s cubic-bezier(0.2, 0, 0, 1), backdrop-filter 0.3s;
         }
         .modal.active { 
             visibility: visible;
@@ -779,7 +794,7 @@
             opacity: 1;
         }
         .modal.active .modal-content {
-            transform: scale(1); opacity: 1;
+            transform: translate3d(0, 0, 0) scale(1); opacity: 1;
         }
         .modal-content {
             position: relative;
@@ -787,9 +802,10 @@
             padding: 24px;
             border-radius: var(--radius-lg);
             width: 90%; max-width: 480px;
-            transform: scale(0.92); opacity: 0;
-            transition: all 0.25s cubic-bezier(0.2, 0, 0, 1);
+            transform: translate3d(0, 8px, 0) scale(0.95); opacity: 0;
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s cubic-bezier(0.2, 0, 0, 1);
             box-shadow: 0 8px 32px rgba(0,0,0,0.24);
+            will-change: transform, opacity;
         }
         .modal-content h3 {
             font-size: 18px;
@@ -799,11 +815,12 @@
         }
         
         #previewContainer {
-            transform: scale(0.95); opacity: 0;
-            transition: all 0.25s cubic-bezier(0.2, 0, 0, 1);
+            transform: translate3d(0, 0, 0) scale(0.95); opacity: 0;
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s cubic-bezier(0.2, 0, 0, 1);
+            will-change: transform, opacity;
         }
         #previewContainer.active {
-            transform: scale(1); opacity: 1;
+            transform: translate3d(0, 0, 0) scale(1); opacity: 1;
         }
 
         /* Toast - M3 Snackbar 风格 */
@@ -816,11 +833,15 @@
             box-shadow: 0 4px 12px rgba(0,0,0,0.25);
             margin-bottom: 8px;
             display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
-            animation: toastIn 0.25s cubic-bezier(0.2, 0, 0, 1);
+            animation: toastIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
             font-size: 14px;
         }
         .toast .detail { color: rgba(255,255,255,0.7); font-size: 12px; white-space: pre-wrap; word-break: break-all; }
-        @keyframes toastIn { from { transform: translateY(16px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        @keyframes toastIn {
+            from { transform: translate3d(0, 20px, 0) scale(0.96); opacity: 0; }
+            60% { transform: translate3d(0, -2px, 0) scale(1.01); opacity: 1; }
+            to { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+        }
 
         /* 页面切换动画 */
         .view-section { 
@@ -833,11 +854,11 @@
         }
         .view-section.active { 
             display: flex; 
-            animation: viewFadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            animation: viewFadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
         @keyframes viewFadeIn {
-            from { opacity: 0; transform: translateY(15px) scale(0.99); }
-            to { opacity: 1; transform: translateY(0) scale(1); }
+            from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.995); }
+            to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
         }
         /* 分页 - M3 风格 */
         .pagination-wrapper {
@@ -856,7 +877,7 @@
             background: transparent;
             color: var(--md-on-surface);
             font-size: 13px;
-            transition: all 0.2s;
+            transition: background 0.15s cubic-bezier(0.2, 0, 0, 1), color 0.15s;
         }
         .page-item:hover { background: var(--md-surface-variant); }
         .page-item.active { background: var(--md-primary); color: var(--md-on-primary); }
@@ -868,7 +889,7 @@
             text-align: center; 
             border-radius: var(--radius-lg);
             cursor: pointer; 
-            transition: all 0.2s cubic-bezier(0.2, 0, 0, 1);
+            transition: border-color 0.2s cubic-bezier(0.2, 0, 0, 1), background 0.2s cubic-bezier(0.2, 0, 0, 1), transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
             background: rgba(103, 80, 164, 0.04);
         }
         .upload-area:hover { 
@@ -877,7 +898,7 @@
         }
         .upload-area * { pointer-events: none; }
         .upload-area.drag-active { 
-            transform: scale(1.02); 
+            transform: scale(1.015); 
             background: rgba(103, 80, 164, 0.12); 
             box-shadow: 0 8px 24px rgba(103, 80, 164, 0.2);
             border-color: var(--md-primary);
@@ -886,7 +907,7 @@
         /* 进度条 */
         .progress-container { width: 100%; margin-top: 16px; display: none; }
         .progress-track { width: 100%; background: var(--md-surface-variant); height: 8px; border-radius: 4px; overflow: hidden; }
-        .progress-bar { height: 100%; background: var(--md-primary); width: 0%; transition: width 0.2s; border-radius: 4px; }
+        .progress-bar { height: 100%; background: var(--md-primary); width: 0%; transition: width 0.3s cubic-bezier(0.2, 0, 0, 1); border-radius: 4px; }
         .progress-bar.striped {
             background-color: var(--md-primary);
             background-image: repeating-linear-gradient(
@@ -936,7 +957,7 @@
         .file-progress-row { display: flex; align-items: center; gap: 10px; height: 16px; }
         .file-status-text { font-size: 12px; color: #666; white-space: nowrap; }
         .file-progress-track { flex: 1; height: 6px; background: #eee; border-radius: 3px; overflow: hidden; display: none; }
-        .file-progress-bar { height: 100%; background: var(--primary-color); width: 0%; transition: width 0.2s; }
+        .file-progress-bar { height: 100%; background: var(--primary-color); width: 0%; transition: width 0.3s cubic-bezier(0.2, 0, 0, 1); }
         .file-progress-bar.striped {
             background-color: var(--primary-color);
             background-image: repeating-linear-gradient(
@@ -951,7 +972,7 @@
         }
         .file-remove { cursor: pointer; font-size: 18px; color: #999; padding: 0 5px; display: flex; align-items: center; }
         .file-remove:hover { color: var(--danger-color); }
-        .btn-retry { background: none; border: none; cursor: pointer; padding: 4px; display: flex; align-items: center; color: var(--md-primary); border-radius: 4px; transition: background 0.2s; }
+        .btn-retry { background: none; border: none; cursor: pointer; padding: 4px; display: flex; align-items: center; color: var(--md-primary); border-radius: 4px; transition: background 0.15s cubic-bezier(0.2, 0, 0, 1); }
         .btn-retry:hover { background: var(--md-primary-container); }
         .file-list-item.success .file-status-text { color: var(--success-color); }
         .file-list-item.error .file-status-text { color: var(--danger-color); }
@@ -967,7 +988,7 @@
             cursor: pointer;
             font-weight: 500;
             font-size: 13px;
-            transition: all 0.2s cubic-bezier(0.2, 0, 0, 1);
+            transition: background 0.15s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.15s cubic-bezier(0.2, 0, 0, 1), transform 0.1s cubic-bezier(0.2, 0, 0, 1);
             background: var(--md-surface);
             color: var(--md-on-surface);
             box-shadow: var(--shadow-1);
@@ -997,7 +1018,7 @@
         @media (max-width: 992px) and (orientation: landscape) {
             .mobile-only { display: none !important; }
         }
-        .btn-icon { padding: 0; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: rgba(255,255,255,0.9); box-shadow: 0 2px 8px rgba(0,0,0,0.08); transition: transform 0.12s, box-shadow 0.12s; }
+        .btn-icon { padding: 0; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: rgba(255,255,255,0.9); box-shadow: 0 2px 8px rgba(0,0,0,0.08); transition: transform 0.1s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.12s cubic-bezier(0.2, 0, 0, 1); }
         .btn-icon:hover { box-shadow: 0 3px 12px rgba(0,0,0,0.12); }
         .btn-icon:active { transform: scale(0.96); }
         .hamburger { width: 20px; height: 16px; display: inline-flex; flex-direction: column; justify-content: space-between; filter: drop-shadow(0 1px 1px rgba(0,0,0,0.15)); }
@@ -1007,7 +1028,7 @@
         .preview-close:hover { background: rgba(0,0,0,0.8); }
         .preview-img { max-width: 95vw; max-height: 85vh; user-select: none; will-change: transform; -webkit-user-drag: none; cursor: grab; }
         .preview-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #fff; font-size: 14px; }
-        .preview-loading .spinner { width: 36px; height: 36px; border: 3px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: spin 0.8s linear infinite; }
+        .preview-loading .spinner { width: 36px; height: 36px; border: 3px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: spin 0.8s linear infinite; will-change: transform; }
         .preview-fallback { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; max-width: 80vw; }
         .preview-url { font-size: 14px; color: #666; word-break: break-all; }
         #previewContainer { pointer-events: none; }

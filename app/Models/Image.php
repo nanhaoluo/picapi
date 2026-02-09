@@ -37,41 +37,65 @@ class Image extends Model
 
     /**
      * 获取随机图片 (忽略已删除的)
+     * 
+     * 性能优化：
+     * - 使用子查询先获取 user_id，避免每次 JOIN users 表
+     * - 使用 id 范围随机替代 COUNT + OFFSET 扫描
+     * - 大 OFFSET 在 InnoDB 中需要扫描跳过的行，此方案避免该问题
+     * 
      * @param string $username 用户名
      * @param string $type 分类
      * @return array|false
      */
-    public function getRandom($username, $type)
+    public function getRandom(string $username, string $type)
     {
-        // Performance optimization: Avoid ORDER BY RAND()
-        // 1. Get count of matching images
-        $countSql = "SELECT COUNT(*) FROM images i 
-                JOIN users u ON i.user_id = u.id 
-                WHERE u.username = ? AND i.type = ? AND i.deleted_at IS NULL";
-        $stmt = $this->db->prepare($countSql);
-        $stmt->execute([$username, $type]);
-        $count = $stmt->fetchColumn();
+        // Step 1: Resolve username -> user_id (avoids JOIN in heavy query)
+        $stmt = $this->db->prepare('SELECT id FROM users WHERE username = ? LIMIT 1');
+        $stmt->execute([$username]);
+        $userId = $stmt->fetchColumn();
 
-        if ($count == 0) {
+        if ($userId === false) {
             return false;
         }
 
-        // 2. Pick a random offset
-        $offset = rand(0, $count - 1);
+        // Step 2: Get min/max id range for this user+type (covered by index)
+        $rangeSql = 'SELECT MIN(id) AS min_id, MAX(id) AS max_id
+            FROM images
+            WHERE user_id = ? AND type = ? AND deleted_at IS NULL';
+        $stmt = $this->db->prepare($rangeSql);
+        $stmt->execute([$userId, $type]);
+        $range = $stmt->fetch();
 
-        // 3. Fetch the image
-        $sql = "SELECT i.* FROM images i 
-                JOIN users u ON i.user_id = u.id 
-                WHERE u.username = ? AND i.type = ? AND i.deleted_at IS NULL
-                LIMIT 1 OFFSET ?";
-        
-        // PDO limit/offset parameters need to be integers or bound strictly
+        if (!$range || $range['min_id'] === null) {
+            return false;
+        }
+
+        $minId = (int)$range['min_id'];
+        $maxId = (int)$range['max_id'];
+
+        // Step 3: Random probe within id range (up to 5 attempts)
+        $maxAttempts = 5;
+        for ($i = 0; $i < $maxAttempts; $i++) {
+            $randId = mt_rand($minId, $maxId);
+            $sql = 'SELECT * FROM images
+                WHERE user_id = ? AND type = ? AND deleted_at IS NULL AND id >= ?
+                ORDER BY id ASC LIMIT 1';
+            $stmt = $this->db->prepare($sql);
+            $stmt->execute([$userId, $type, $randId]);
+            $row = $stmt->fetch();
+
+            if ($row !== false) {
+                return $row;
+            }
+        }
+
+        // Fallback: pick the first available row
+        $sql = 'SELECT * FROM images
+            WHERE user_id = ? AND type = ? AND deleted_at IS NULL
+            LIMIT 1';
         $stmt = $this->db->prepare($sql);
-        $stmt->bindParam(1, $username);
-        $stmt->bindParam(2, $type);
-        $stmt->bindParam(3, $offset, PDO::PARAM_INT);
-        $stmt->execute();
-        
+        $stmt->execute([$userId, $type]);
+
         return $stmt->fetch();
     }
 

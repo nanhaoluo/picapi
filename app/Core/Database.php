@@ -26,7 +26,10 @@ class Database
             $this->pdo = new PDO($dsn, $user, $pass, [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                PDO::ATTR_EMULATE_PREPARES => true
+                // Use native prepared statements for better query plan caching
+                PDO::ATTR_EMULATE_PREPARES => false,
+                // Stringify fetches disabled for correct int/float types
+                PDO::ATTR_STRINGIFY_FETCHES => false,
             ]);
             // $this->ensureTables(); // Performance optimization: Don't check tables on every request
         } catch (PDOException $e) {
@@ -144,6 +147,44 @@ class Database
             }
         } catch (PDOException $e) {
             Logger::error('列结构检查失败: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 确保关键索引存在（性能优化）
+     * 
+     * 需要手动调用一次（如安装/升级脚本中）：
+     *   Database::getInstance()->ensureIndexes();
+     * 
+     * 索引说明：
+     * - idx_images_user_type_active: 覆盖 getRandom / getList 等高频查询
+     * - idx_images_deleted_at: 覆盖回收站查询
+     */
+    public function ensureIndexes(): void
+    {
+        $indexes = [
+            // Composite index for getRandom, getList, countList
+            'idx_images_user_type_active' => 'CREATE INDEX idx_images_user_type_active ON images (user_id, type, deleted_at, id)',
+            // Index for trash queries
+            'idx_images_deleted_at' => 'CREATE INDEX idx_images_deleted_at ON images (deleted_at)',
+        ];
+
+        foreach ($indexes as $name => $sql) {
+            try {
+                $check = $this->pdo->prepare(
+                    'SELECT COUNT(*) FROM information_schema.STATISTICS WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?'
+                );
+                $table = (strpos($name, 'images') !== false) ? 'images' : 'rate_limits';
+                $check->execute([$table, $name]);
+                $exists = (int)$check->fetchColumn() > 0;
+
+                if (!$exists) {
+                    $this->pdo->exec($sql);
+                    Logger::info('Created index: ' . $name);
+                }
+            } catch (PDOException $e) {
+                Logger::error('Index creation failed (' . $name . '): ' . $e->getMessage());
+            }
         }
     }
 }
