@@ -882,7 +882,7 @@
             transform: translate3d(0, 0, 0) scale(1); opacity: 1;
         }
 
-        /* Toast - M3 Snackbar 风格 */
+        /* Toast */
         .toast-container { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 2000; }
         .toast {
             background: #323232; 
@@ -919,7 +919,7 @@
             from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.995); }
             to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
         }
-        /* 分页 - M3 风格 */
+        /* 分页 */
         .pagination-wrapper {
             margin-top: auto;
             padding: 16px 0 0 0;
@@ -941,7 +941,7 @@
         .page-item:hover { background: var(--md-surface-variant); }
         .page-item.active { background: var(--md-primary); color: var(--md-on-primary); }
         
-        /* 上传区域 - M3 风格 */
+        /* 上传区域 */
         .upload-area {
             border: 2px dashed var(--md-outline-variant); 
             padding: 32px; 
@@ -1037,7 +1037,6 @@
         .file-list-item.error .file-status-text { color: var(--danger-color); }
 
         /* 按钮通用样式 */
-        /* 按钮 - M3 风格 */
         .btn {
             padding: 0 16px;
             height: 36px;
@@ -1108,7 +1107,7 @@
     
     <div class="toast-container" id="toastContainer"></div>
     
-    <!-- Material 3 FAB - 移动端快捷操作，默认隐藏 -->
+    <!-- 移动端快捷操作，默认隐藏 -->
     <button class="fab fab-extended" id="mainFab" onclick="handleFabClick()" title="快捷操作" style="display: none;">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -1359,36 +1358,9 @@
             </div>
         </div>
 
-        <!-- 访问控制 - 初始为空，SSL握手后动态加载内容 -->
+        <!-- 访问控制 - 初始为空，SSL握手后动态加载全部内容 -->
         <div id="access-control-view" class="view-section">
-            <div style="padding: 24px;">
-                <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 12px;">
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <button class="menu-toggle btn btn-icon mobile-only" onclick="toggleSidebar()"><span class="hamburger"><span></span><span></span><span></span></span></button>
-                        <h2>管理员账户</h2>
-                        <span style="font-size: 12px; color: var(--md-on-surface-variant); background: var(--md-surface-variant); padding: 2px 8px; border-radius: 10px;" id="admin-count-badge">0</span>
-                    </div>
-                    <button class="btn btn-primary" onclick="showModal('adminUserModal')">新增管理员</button>
-                </div>
-                <div class="card" style="margin-bottom: 16px; padding: 12px 16px; background: rgba(255, 152, 0, 0.08); border-left: 3px solid #ff9800;">
-                    <div style="font-size: 13px; color: #e65100;">删除管理员和重置密码操作需要输入当前账户密码确认身份。密码要求：至少8位，包含数字和特殊字符。</div>
-                </div>
-                <div class="card">
-                    <div class="table-container">
-                        <table id="admins-table">
-                            <thead><tr><th>ID</th><th>管理员名称</th><th>创建时间</th><th>状态</th><th>操作</th></tr></thead>
-                            <tbody></tbody>
-                        </table>
-                    </div>
-                </div>
-                
-                <div style="margin-top: 40px; border-top: 1px solid rgba(0,0,0,0.1); padding-top: 24px;">
-                    <h2>访问控制详情</h2>
-                    <div id="access-control-main">
-                        <!-- 页面内容将在SSL握手成功后由JavaScript动态生成 -->
-                    </div>
-                </div>
-            </div>
+            <!-- 内容由 generateAccessControlHTML() 动态生成 -->
         </div>
     </div>
 
@@ -1494,58 +1466,6 @@
             </div>
         </div>
     </div>
-    <!-- 模态框：新增管理员 -->
-    <div class="modal" id="adminUserModal">
-        <div class="modal-content">
-            <h3>新增管理员</h3>
-            <div style="margin-top: 20px;">
-                <input type="text" id="new-admin-username" placeholder="管理员名称" maxlength="64" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
-                <input type="password" id="new-admin-password" placeholder="密码（至少8位，含数字和特殊字符）" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
-                <input type="password" id="new-admin-password-confirm" placeholder="确认密码" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
-                <div id="new-admin-pwd-strength" style="font-size: 12px; color: #888; margin-bottom: 10px;"></div>
-                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
-                    <button class="btn" onclick="closeModal('adminUserModal')">取消</button>
-                    <button class="btn btn-primary" onclick="createAdminUser()">保存</button>
-                </div>
-            </div>
-        </div>
-    </div>
-    <!-- 模态框：重置管理员密码 -->
-    <div class="modal" id="resetAdminPwdModal">
-        <div class="modal-content">
-            <h3>重置管理员密码</h3>
-            <div style="margin-top: 20px;">
-                <p id="reset-admin-name" style="margin-bottom: 12px; color: var(--on-surface-variant);"></p>
-                <input type="hidden" id="reset-admin-id">
-                <input type="password" id="reset-admin-password" placeholder="新密码（至少8位，含数字和特殊字符）" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
-                <input type="password" id="reset-admin-password-confirm" placeholder="确认新密码" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
-                <div id="reset-admin-pwd-strength" style="font-size: 12px; color: #888; margin-bottom: 10px;"></div>
-                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
-                    <button class="btn" onclick="closeModal('resetAdminPwdModal')">取消</button>
-                    <button class="btn btn-primary" onclick="submitResetAdminPassword()">确认重置</button>
-                </div>
-            </div>
-        </div>
-    </div>
-    <!-- 模态框：删除管理员确认（需要密码） -->
-    <div class="modal" id="deleteAdminModal">
-        <div class="modal-content">
-            <h3 style="color: var(--md-error, #d32f2f);">删除管理员</h3>
-            <div style="margin-top: 20px;">
-                <p id="delete-admin-name" style="margin-bottom: 12px; color: var(--on-surface-variant);"></p>
-                <input type="hidden" id="delete-admin-id">
-                <div style="background: rgba(211,47,47,0.08); border-radius: 8px; padding: 12px; margin-bottom: 16px; font-size: 13px; color: #c62828;">
-                    此操作不可恢复。请输入当前账户密码确认身份。
-                </div>
-                <input type="password" id="delete-admin-confirm-pwd" placeholder="输入当前账户密码" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
-                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
-                    <button class="btn" onclick="closeModal('deleteAdminModal')">取消</button>
-                    <button class="btn btn-danger" onclick="confirmDeleteAdmin()">确认删除</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
     <!-- 模态框：新增分类 -->
     <div class="modal" id="userModal">
         <div class="modal-content">
@@ -1842,25 +1762,6 @@
                     loadImages(1);
                 }
                 
-                // 密码强度实时检测绑定
-                const pwdStrengthBindings = [
-                    { input: 'new-admin-password', display: 'new-admin-pwd-strength' },
-                    { input: 'reset-admin-password', display: 'reset-admin-pwd-strength' }
-                ];
-                pwdStrengthBindings.forEach(({ input, display }) => {
-                    const el = document.getElementById(input);
-                    const hint = document.getElementById(display);
-                    if (el && hint) {
-                        el.addEventListener('input', () => {
-                            const val = el.value;
-                            if (!val) { hint.textContent = ''; return; }
-                            const s = checkPasswordStrength(val);
-                            hint.textContent = '强度: ' + s.text;
-                            hint.style.color = s.color;
-                        });
-                    }
-                });
-
                 // 启动后台队列处理器 (每5秒处理一次)
                 setInterval(processGlobalQueue, 5000);
             } catch (e) {
@@ -3554,10 +3455,7 @@
             }
         }
 
-        function initAccessControl() {
-            loadAdmins();
-            // 如果有其他访问控制初始化逻辑，可以在这里添加
-        }
+        // initAccessControl 由 SSL 握手版本统一处理（见后续代码）
         
         async function loadUserOptions() {
              try {
@@ -6363,8 +6261,84 @@
                 
                 <!-- 页面内容（SSL握手成功后显示） -->
                 <div id="access-control-main" style="display: none; padding: 24px; padding-bottom: 100px; overflow-y: auto; -webkit-overflow-scrolling: touch; position: relative; z-index: 1;">
+                    
+                    <!-- 管理员账户管理 -->
+                    <div style="margin-bottom: 32px;">
+                        <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">
+                            <div style="display:flex; align-items:center; gap:8px;">
+                                <button class="menu-toggle btn btn-icon mobile-only" onclick="toggleSidebar()"><span class="hamburger"><span></span><span></span><span></span></span></button>
+                                <h3 style="margin:0;">管理员账户</h3>
+                                <span style="font-size: 12px; color: var(--md-on-surface-variant); background: var(--md-surface-variant); padding: 2px 8px; border-radius: 10px;" id="admin-count-badge">0</span>
+                            </div>
+                            <button class="btn btn-primary" onclick="showModal('adminUserModal')">新增管理员</button>
+                        </div>
+                        <div class="card" style="margin-bottom: 16px; padding: 12px 16px; background: rgba(255, 152, 0, 0.08); border-left: 3px solid #ff9800;">
+                            <div style="font-size: 13px; color: #e65100;">删除管理员和重置密码操作需要输入当前账户密码确认身份。密码要求：至少8位，包含数字和特殊字符。</div>
+                        </div>
+                        <div class="card">
+                            <div class="table-container">
+                                <table id="admins-table">
+                                    <thead><tr><th>ID</th><th>管理员名称</th><th>创建时间</th><th>状态</th><th>操作</th></tr></thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 管理员模态框：新增 -->
+                    <div class="modal" id="adminUserModal">
+                        <div class="modal-content">
+                            <h3>新增管理员</h3>
+                            <div style="margin-top: 20px;">
+                                <input type="text" id="new-admin-username" placeholder="管理员名称" maxlength="64" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                                <input type="password" id="new-admin-password" placeholder="密码（至少8位，含数字和特殊字符）" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                                <input type="password" id="new-admin-password-confirm" placeholder="确认密码" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                                <div id="new-admin-pwd-strength" style="font-size: 12px; color: #888; margin-bottom: 10px;"></div>
+                                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                                    <button class="btn" onclick="closeModal('adminUserModal')">取消</button>
+                                    <button class="btn btn-primary" onclick="createAdminUser()">保存</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- 管理员模态框：重置密码 -->
+                    <div class="modal" id="resetAdminPwdModal">
+                        <div class="modal-content">
+                            <h3>重置管理员密码</h3>
+                            <div style="margin-top: 20px;">
+                                <p id="reset-admin-name" style="margin-bottom: 12px; color: var(--on-surface-variant);"></p>
+                                <input type="hidden" id="reset-admin-id">
+                                <input type="password" id="reset-admin-password" placeholder="新密码（至少8位，含数字和特殊字符）" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                                <input type="password" id="reset-admin-password-confirm" placeholder="确认新密码" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                                <div id="reset-admin-pwd-strength" style="font-size: 12px; color: #888; margin-bottom: 10px;"></div>
+                                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                                    <button class="btn" onclick="closeModal('resetAdminPwdModal')">取消</button>
+                                    <button class="btn btn-primary" onclick="submitResetAdminPassword()">确认重置</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- 管理员模态框：删除确认 -->
+                    <div class="modal" id="deleteAdminModal">
+                        <div class="modal-content">
+                            <h3 style="color: var(--md-error, #d32f2f);">删除管理员</h3>
+                            <div style="margin-top: 20px;">
+                                <p id="delete-admin-name" style="margin-bottom: 12px; color: var(--on-surface-variant);"></p>
+                                <input type="hidden" id="delete-admin-id">
+                                <div style="background: rgba(211,47,47,0.08); border-radius: 8px; padding: 12px; margin-bottom: 16px; font-size: 13px; color: #c62828;">
+                                    此操作不可恢复。请输入当前账户密码确认身份。
+                                </div>
+                                <input type="password" id="delete-admin-confirm-pwd" placeholder="输入当前账户密码" maxlength="128" style="width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 8px;">
+                                <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                                    <button class="btn" onclick="closeModal('deleteAdminModal')">取消</button>
+                                    <button class="btn btn-danger" onclick="confirmDeleteAdmin()">确认删除</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- 访问控制标题和令牌状态 -->
                     <div style="display:flex; align-items:center; gap:8px; margin-bottom:20px;">
-                        <button class="menu-toggle btn btn-icon mobile-only" onclick="toggleSidebar()"><span class="hamburger"><span></span><span></span><span></span></span></button>
                         <h2>访问控制</h2>
                         <div id="security-token-status" style="margin-left: auto; display: flex; align-items: center; gap: 12px;">
                             <div id="token-info-wrapper" style="position: relative;">
@@ -6782,6 +6756,7 @@
                 // 已初始化且令牌有效，只刷新数据
                 await loadFirewallStatus();
                 await loadBannedIPs();
+                loadAdmins();
                 return;
             }
             
@@ -6902,6 +6877,28 @@
                 renderTokenIdAsImage(securityTokenId);
                 
                 accessControlInitialized = true;
+                
+                // SSL握手成功后加载管理员列表
+                loadAdmins();
+                
+                // 绑定密码强度检测（动态生成的元素需要在此绑定）
+                const pwdBindings = [
+                    { input: 'new-admin-password', display: 'new-admin-pwd-strength' },
+                    { input: 'reset-admin-password', display: 'reset-admin-pwd-strength' }
+                ];
+                pwdBindings.forEach(({ input, display }) => {
+                    const el = document.getElementById(input);
+                    const hint = document.getElementById(display);
+                    if (el && hint) {
+                        el.addEventListener('input', () => {
+                            const val = el.value;
+                            if (!val) { hint.textContent = ''; return; }
+                            const s = checkPasswordStrength(val);
+                            hint.textContent = '强度: ' + s.text;
+                            hint.style.color = s.color;
+                        });
+                    }
+                });
                 
             } catch (e) {
                 console.error('SSL握手失败:', e);
