@@ -5,7 +5,7 @@ namespace App\Core;
 class Controller
 {
     /**
-     * 渲染视图
+     * 渲染视图（带网关过滤）
      * @param string $view 视图文件名
      * @param array $data 传递给视图的数据
      */
@@ -13,12 +13,48 @@ class Controller
     {
         extract($data);
         $viewPath = __DIR__ . '/../Views/' . $view . '.php';
-        if (file_exists($viewPath)) {
-            require $viewPath;
-        } else {
+        if (!file_exists($viewPath)) {
             Logger::error("视图未找到: $view");
-            echo "错误: 视图文件不存在。";
+            echo '错误: 视图文件不存在。';
+            return;
         }
+
+        ob_start();
+        require $viewPath;
+        $output = ob_get_clean();
+
+        if ($output === false) {
+            Logger::error("视图输出缓冲失败: $view");
+            return;
+        }
+
+        echo $this->filterGatewayOutput($output);
+    }
+
+    /**
+     * 网关输出过滤
+     * 移除 HTML 注释、服务器信息等敏感内容
+     *
+     * @param string $html 原始 HTML
+     * @return string 过滤后的 HTML
+     */
+    protected function filterGatewayOutput(string $html): string
+    {
+        // 移除 HTML 注释（保留 IE 条件注释）
+        $filtered = preg_replace('/<!--(?!\[if\s).*?-->/s', '', $html);
+        if ($filtered === null) {
+            Logger::warning('网关过滤正则执行失败，返回原始内容');
+            return $html;
+        }
+
+        // 移除多余空行（连续3个以上换行合并为2个）
+        $filtered = preg_replace('/\n{3,}/', "\n\n", $filtered);
+        if ($filtered === null) {
+            Logger::warning('网关过滤空行清理失败');
+            return $html;
+        }
+
+        return $filtered;
     }
 
     /**
@@ -31,7 +67,9 @@ class Controller
         http_response_code($status);
         header('Content-Type: application/json');
         $payload = json_encode($data);
-        if ($status >= 400) { Logger::error('API错误 ' . ($status) . ' ' . ($_SERVER['REQUEST_URI'] ?? '') . ' ' . (is_array($data) && isset($data['error']) ? $data['error'] : '')); }
+        if ($status >= 400) {
+            Logger::error('API错误 ' . ($status) . ' ' . ($_SERVER['REQUEST_URI'] ?? '') . ' ' . (is_array($data) && isset($data['error']) ? $data['error'] : ''));
+        }
         echo $payload;
         exit;
     }

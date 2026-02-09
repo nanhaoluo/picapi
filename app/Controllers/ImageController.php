@@ -479,76 +479,126 @@ class ImageController extends Controller
     public function random($username, $type)
     {
         $username = trim($username);
-        if (strtolower($username) === 'temp') { http_response_code(404); echo 'Not Found'; return; }
+        if (strtolower($username) === 'temp') {
+            http_response_code(404);
+            echo 'Not Found';
+            return;
+        }
+
         $userModel = new User();
         $u = $userModel->findByUsername($username);
         if (!$u || $u['role'] === 'admin') {
-            Logger::info("分类不存�? $username");
+            Logger::info("分类不存在: $username");
             http_response_code(404);
-            echo '分类不存�?;
+            echo '分类不存在';
             return;
         }
-        // API 响应缓存 (5分钟)
+
+        // API 响应缓存
         header('Cache-Control: public, max-age=' . self::API_CACHE_DURATION);
         header('Expires: ' . gmdate('D, d M Y H:i:s', time() + self::API_CACHE_DURATION) . ' GMT');
 
-        $tries = 0;
-        $image = null;
         $allow = $this->loadAllowLowRes();
-        while ($tries < self::MAX_RETRY_ATTEMPTS) {
-            $candidate = $this->imageModel->getRandom($username, $type);
-            if (!$candidate) { break; }
-            $dirFs = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
-            $src = file_exists($dirFs . '/' . $candidate['hash'] . '.webp')
-                ? ($dirFs . '/' . $candidate['hash'] . '.webp')
-                : (file_exists($dirFs . '/' . $candidate['hash'] . '.jpg') ? ($dirFs . '/' . $candidate['hash'] . '.jpg') : (file_exists($dirFs . '/' . $candidate['hash'] . '.png') ? ($dirFs . '/' . $candidate['hash'] . '.png') : (file_exists($dirFs . '/' . $candidate['hash'] . '.gif') ? ($dirFs . '/' . $candidate['hash'] . '.gif') : null)));
-            $info = $src ? @getimagesize($src) : null;
-            $minSide = ($info && $info[0] > 0 && $info[1] > 0) ? min($info[0], $info[1]) : null;
-            if ($minSide === null || $minSide >= self::MIN_IMAGE_SIDE || in_array(strtolower($candidate['hash']), $allow, true)) { $image = $candidate; break; }
-            $tries++;
+        $adaptiveEnabled = (int)($u['adaptive_enabled'] ?? 1) === 1;
+
+        // 关闭自适应时，/pc 和 /mobile 不区分类型
+        if (!$adaptiveEnabled) {
+            $image = $this->findValidImageAny($username, $allow);
+        } else {
+            $image = $this->findValidImage($username, $type, $allow);
         }
-        
+
         if (!$image) {
-             // 错误不缓存，或短时间缓存
-             header('Cache-Control: no-cache');
-             Logger::info("随机图片未找�? 用户 $username, 类型 $type");
-             http_response_code(404);
-             echo "图片未找�?;
-             return;
+            header('Cache-Control: no-cache');
+            Logger::info("随机图片未找到: 用户 $username, 类型 $type");
+            http_response_code(404);
+            echo '图片未找到';
+            return;
         }
+
+        $actualType = $image['type'] ?? $type;
+        $this->recordAccess((int)$u['id'], 'random', $actualType, $image['hash'] ?? null);
 
         // 301 Redirect 处理
-        $this->recordAccess((int)$u['id'], 'random', $type, $image['hash'] ?? null);
-        if ($image['mime_type'] === 'application/x-url-redirect') {
-            $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
-            $urlFile = $uploadDir . '/' . $image['hash'] . '.url';
-            if (file_exists($urlFile)) {
-                $url = trim(file_get_contents($urlFile));
-                header("Location: $url", true, 301);
-                exit;
-            }
+        if (($image['mime_type'] ?? '') === 'application/x-url-redirect') {
+            $this->serveUrlRedirect($username, $actualType, $image);
+            return;
         }
 
-        $ext = ($image['mime_type'] === 'image/jpeg') ? 'jpg' : 'png';
-        $publicBase = "/$username/$type/" . $image['hash'] . ".$ext";
+        $this->serveImageResponse($username, $actualType, $image);
+    }
+
+    /**
+     * 处理 URL 重定向类型图片
+     *
+     * @param string $username 用户名
+     * @param string $type 图片类型
+     * @param array $image 图片记录
+     */
+    private function serveUrlRedirect(string $username, string $type, array $image): void
+    {
+        $hash = $image['hash'] ?? '';
+        $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
+        $urlFile = $uploadDir . '/' . $hash . '.url';
+
+        if (!file_exists($urlFile)) {
+            Logger::error("URL文件缺失: $urlFile");
+            http_response_code(404);
+            echo '图片文件缺失';
+            return;
+        }
+
+        $url = trim(@file_get_contents($urlFile));
+        if (empty($url)) {
+            Logger::error("URL文件内容为空: $urlFile");
+            http_response_code(404);
+            echo '图片文件缺失';
+            return;
+        }
+
+        if (isset($_GET['api']) && $_GET['api'] === 'true') {
+            $ext = 'png';
+            $publicBase = "/$username/$type/$hash.$ext";
+            $this->json(['image' => $publicBase . '@webp']);
+            return;
+        }
+
+        header("Location: $url", true, 301);
+        exit;
+    }
+
+    /**
+     * 输出图片响应（重定向到文件或返回JSON）
+     *
+     * @param string $username 用户名
+     * @param string $type 图片类型
+     * @param array $image 图片记录
+     */
+    private function serveImageResponse(string $username, string $type, array $image): void
+    {
+        $hash = $image['hash'] ?? '';
+        $mime = $image['mime_type'] ?? 'image/png';
+        $ext = ($mime === 'image/jpeg') ? 'jpg' : 'png';
+        $publicBase = "/$username/$type/$hash.$ext";
+
         if (isset($_GET['api']) && $_GET['api'] === 'true') {
             $this->json(['image' => $publicBase . '@webp']);
             return;
         }
+
         $dir = "/uploads/$username/$type";
-        $webp = $dir . "/" . $image['hash'] . ".webp";
         $fsDir = __DIR__ . '/../../public' . $dir;
-        if (file_exists($fsDir . "/" . $image['hash'] . ".webp")) {
-            $this->redirect($webp);
+        $webpPath = $fsDir . '/' . $hash . '.webp';
+        $origPath = $fsDir . '/' . $hash . '.' . $ext;
+
+        if (file_exists($webpPath)) {
+            $this->redirect($dir . '/' . $hash . '.webp');
+        } elseif (file_exists($origPath)) {
+            $this->redirect($dir . '/' . $hash . '.' . $ext);
         } else {
-            $orig = $dir . "/" . $image['hash'] . ".$ext";
-            if (file_exists($fsDir . "/" . $image['hash'] . ".$ext")) {
-                $this->redirect($orig);
-            } else {
-                Logger::error("图片文件缺失: hash={$image['hash']} path=$orig");
-                http_response_code(404);
-                echo '图片文件缺失';
-            }
+            Logger::error("图片文件缺失: hash=$hash path=$dir");
+            http_response_code(404);
+            echo '图片文件缺失';
         }
     }
 
@@ -609,42 +659,12 @@ class ImageController extends Controller
         $actualType = $image['type'] ?? $type;
         $this->recordAccess((int)$u['id'], 'adaptive', $actualType, $image['hash'] ?? null);
 
-        if ($image['mime_type'] === 'application/x-url-redirect') {
-            $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $image['type'];
-            $urlFile = $uploadDir . '/' . $image['hash'] . '.url';
-            if (file_exists($urlFile)) {
-                $url = trim(file_get_contents($urlFile));
-                if (isset($_GET['api']) && $_GET['api'] === 'true') {
-                    $ext = 'png';
-                    $publicBase = "/$username/" . $image['type'] . "/" . $image['hash'] . ".$ext";
-                    $this->json(['image' => $publicBase . '@webp']);
-                } else {
-                    header("Location: $url", true, 301);
-                }
-                exit;
-            }
-        }
-
-        $ext = ($image['mime_type'] === 'image/jpeg') ? 'jpg' : 'png';
-        $publicBase = "/$username/" . $image['type'] . "/" . $image['hash'] . ".$ext";
-        if (isset($_GET['api']) && $_GET['api'] === 'true') {
-            $this->json(['image' => $publicBase . '@webp']);
+        if (($image['mime_type'] ?? '') === 'application/x-url-redirect') {
+            $this->serveUrlRedirect($username, $actualType, $image);
             return;
         }
-        $dir = "/uploads/$username/" . $image['type'];
-        $webp = $dir . "/" . $image['hash'] . ".webp";
-        $fsDir = __DIR__ . '/../../public' . $dir;
-        if (file_exists($fsDir . "/" . $image['hash'] . ".webp")) {
-            $this->redirect($webp);
-        } else {
-            $orig = $dir . "/" . $image['hash'] . ".$ext";
-            if (file_exists($fsDir . "/" . $image['hash'] . ".$ext")) {
-                $this->redirect($orig);
-            } else {
-                http_response_code(404);
-                echo '图片文件缺失';
-            }
-        }
+
+        $this->serveImageResponse($username, $actualType, $image);
     }
 
     /**

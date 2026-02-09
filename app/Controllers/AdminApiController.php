@@ -80,6 +80,7 @@ class AdminApiController extends Controller
                      'is_account' => $user['is_account'],
                      'first_login_reset_required' => $user['first_login_reset_required'],
                      'temp_password' => $user['temp_password'],
+                     'adaptive_enabled' => $user['adaptive_enabled'] ?? 1,
                      'created_at' => $user['created_at']
                  ];
                  $this->json([

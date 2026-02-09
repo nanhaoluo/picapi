@@ -1065,6 +1065,7 @@
         <div class="nav-item active" onclick="switchView('dashboard')">仪表盘</div>
         <div class="nav-item" onclick="switchView('users')">分类管理</div>
         <div class="nav-item" onclick="switchView('images')">图片管理</div>
+        <div class="nav-item" onclick="switchView('stats')">访问统计</div>
         <?php if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin'): ?>
         <div class="nav-item" onclick="switchView('access-control')">访问控制</div>
         <?php endif; ?>
@@ -1187,6 +1188,83 @@
                 <div class="image-grid" id="images-grid"></div>
                 <div class="pagination-wrapper">
                     <div class="pagination" id="images-pagination"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 访问统计 -->
+        <div id="stats-view" class="view-section" style="padding: 24px; overflow-y: auto;">
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:16px;">
+                <button class="menu-toggle btn btn-icon mobile-only" onclick="toggleSidebar()"><span class="hamburger"><span></span><span></span><span></span></span></button>
+                <h2>访问统计</h2>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; align-items:center;">
+                <select id="stats-period" onchange="loadAccessStats()" style="padding:8px; border-radius:8px; border:1px solid #ddd;">
+                    <option value="today">今天</option>
+                    <option value="yesterday">昨天</option>
+                    <option value="week" selected>近7天</option>
+                    <option value="month">近30天</option>
+                    <option value="all">全部</option>
+                </select>
+                <?php if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin'): ?>
+                <select id="stats-user-filter" onchange="loadAccessStats()" style="padding:8px; border-radius:8px; border:1px solid #ddd;">
+                    <option value="">全部分类</option>
+                </select>
+                <?php endif; ?>
+                <button class="btn" onclick="loadAccessStats()">刷新</button>
+                <?php if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin'): ?>
+                <button class="btn" onclick="cleanupAccessLogs()" style="margin-left:auto;">清理过期日志</button>
+                <?php endif; ?>
+            </div>
+
+            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:12px; margin-bottom:20px;">
+                <div class="card" style="text-align:center; margin-bottom:0;">
+                    <div style="font-size:13px; color:#888;">总请求数</div>
+                    <div style="font-size:28px; font-weight:700; color:var(--md-primary);" id="stats-total">-</div>
+                </div>
+                <div class="card" style="text-align:center; margin-bottom:0;">
+                    <div style="font-size:13px; color:#888;">独立IP数</div>
+                    <div style="font-size:28px; font-weight:700; color:var(--md-primary);" id="stats-ips">-</div>
+                </div>
+                <div class="card" style="text-align:center; margin-bottom:0;">
+                    <div style="font-size:13px; color:#888;">命中图片数</div>
+                    <div style="font-size:28px; font-weight:700; color:var(--md-primary);" id="stats-images">-</div>
+                </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:20px;">
+                <div class="card" style="margin-bottom:0;">
+                    <h3 style="font-size:15px; margin-bottom:12px;">端点分布</h3>
+                    <div id="stats-endpoints" style="font-size:13px; color:#555;">加载中...</div>
+                </div>
+                <div class="card" style="margin-bottom:0;">
+                    <h3 style="font-size:15px; margin-bottom:12px;">每日趋势</h3>
+                    <div id="stats-trend" style="font-size:13px; color:#555;">加载中...</div>
+                </div>
+            </div>
+
+            <div class="card" style="margin-bottom:0;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <h3 style="font-size:15px;">热门IP</h3>
+                </div>
+                <div class="table-container">
+                    <table id="stats-top-ips-table">
+                        <thead><tr><th>IP</th><th>请求数</th><th>最近UA</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card" style="margin-top:16px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <h3 style="font-size:15px;">访问日志</h3>
+                    <div class="pagination" id="stats-logs-pagination" style="margin:0;"></div>
+                </div>
+                <div class="table-container" style="max-height:400px; overflow-y:auto;">
+                    <table id="stats-logs-table">
+                        <thead><tr><th>时间</th><th>分类</th><th>端点</th><th>类型</th><th>IP</th><th class="mobile-hide">UA</th></tr></thead>
+                        <tbody></tbody>
+                    </table>
                 </div>
             </div>
         </div>
@@ -1546,6 +1624,7 @@
             if (view === 'dashboard' && typeof loadStats === 'function') loadStats();
             if (view === 'users' && typeof loadUsers === 'function') loadUsers(1);
             if (view === 'images' && typeof loadImages === 'function') loadImages(1);
+            if (view === 'stats' && typeof loadAccessStats === 'function') loadAccessStats();
             if (view === 'access-control' && typeof initAccessControl === 'function') initAccessControl();
             
             if (window.innerWidth <= 992 && typeof toggleSidebar === 'function') toggleSidebar();
@@ -1595,7 +1674,7 @@
                 }
                 
                 // 恢复当前视图
-                if (savedView && ['dashboard', 'users', 'images', 'access-control'].includes(savedView)) {
+                if (savedView && ['dashboard', 'users', 'images', 'stats', 'access-control'].includes(savedView)) {
                     document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
                     const viewEl = document.getElementById(savedView + '-view');
                     if (viewEl) viewEl.classList.add('active');
@@ -1604,7 +1683,8 @@
                         if ((savedView === 'dashboard' && i === 0) || 
                             (savedView === 'users' && i === 1) || 
                             (savedView === 'images' && i === 2) ||
-                            (savedView === 'access-control' && i === 3)) {
+                            (savedView === 'stats' && i === 3) ||
+                            (savedView === 'access-control' && i === 4)) {
                             el.classList.add('active');
                         }
                     });
@@ -1616,6 +1696,9 @@
                     // 如果恢复到访问控制页面，初始化它
                     if (savedView === 'access-control') {
                         initAccessControl();
+                    }
+                    if (savedView === 'stats') {
+                        loadAccessStats();
                     }
                 }
                 
@@ -2575,6 +2658,11 @@
                     if (u.first_login_reset_required == 1 && u.temp_password) {
                         passwordDisplay = ` <span style="color:#d32f2f; font-weight:bold; font-size:12px; margin-left:8px; background:#ffebee; padding:2px 6px; border-radius:4px;">密码：${escapeHtml(u.temp_password)}</span>`;
                     }
+                    const adaptiveOn = (u.adaptive_enabled === undefined || u.adaptive_enabled === null) ? true : (parseInt(u.adaptive_enabled) === 1);
+                    const adaptiveLabel = adaptiveOn ? '自适应' : '不区分';
+                    const adaptiveStyle = adaptiveOn
+                        ? 'background:var(--md-primary-container);color:var(--md-primary);'
+                        : 'background:#f5f5f5;color:#888;';
                     tbody.innerHTML += `
                         <tr>
                             <td>${u.id}</td>
@@ -2582,6 +2670,11 @@
                             <td class="mobile-hide">${u.created_at}</td>
                             <td>
                                 <div class="action-buttons">
+                                    <?php if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin'): ?>
+                                    <button class="btn btn-sm" style="${adaptiveStyle}border:none;cursor:pointer;font-size:11px;padding:4px 8px;border-radius:12px;" onclick="toggleAdaptive(${u.id}, ${adaptiveOn ? 'false' : 'true'})" title="${adaptiveOn ? '点击关闭自适应（/pc和/mobile不区分横竖屏）' : '点击开启自适应（/pc和/mobile区分横竖屏）'}">
+                                        ${adaptiveLabel}
+                                    </button>
+                                    <?php endif; ?>
                                     <button class="btn btn-sm btn-icon-text" onclick="openEditUser(${u.id}, '${escapeHtml(u.username)}')" title="重命名">
                                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                                         <span class="btn-text">重命名</span>
@@ -2776,6 +2869,33 @@
                 showToast('操作失败', 'error');
             }
         }
+
+        async function toggleAdaptive(userId, enabled) {
+            if (typeof userId !== 'number' || userId <= 0) {
+                console.error('Invalid userId for toggleAdaptive');
+                return;
+            }
+            try {
+                const res = await fetch('/api/admin/users/adaptive', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id: userId, adaptive_enabled: enabled })
+                });
+                if (!res.ok) {
+                    throw new Error('HTTP ' + res.status);
+                }
+                const data = await res.json();
+                if (data?.success) {
+                    showToast(enabled ? '已开启自适应' : '已关闭自适应（不区分横竖屏）', 'success');
+                    loadUsers(1);
+                } else {
+                    showToast(data?.error ?? '操作失败', 'error');
+                }
+            } catch (e) {
+                console.error('切换自适应失败:', e);
+                showToast('操作失败', 'error');
+            }
+        }
         
         async function loadAdmins() {
             try {
@@ -2894,6 +3014,216 @@
             } catch (e) {
                 console.error('创建管理员失败:', e);
                 showToast('操作失败', 'error');
+            }
+        }
+
+        // --- 访问统计 ---
+        let statsLogsPage = 1;
+        const STATS_LOGS_LIMIT = 50;
+
+        async function loadAccessStats() {
+            const period = document.getElementById('stats-period')?.value ?? 'week';
+            const userFilter = document.getElementById('stats-user-filter')?.value ?? '';
+            let url = '/api/admin/access-stats?period=' + encodeURIComponent(period);
+            if (userFilter) {
+                url += '&user_id=' + encodeURIComponent(userFilter);
+            }
+
+            try {
+                const res = await fetch(url, { cache: 'no-store' });
+                if (!res.ok) {
+                    throw new Error('HTTP ' + res.status);
+                }
+                const data = await res.json();
+                renderAccessStats(data);
+            } catch (e) {
+                console.error('加载访问统计失败:', e);
+                showToast('加载访问统计失败', 'error');
+            }
+
+            loadAccessLogs(1);
+            loadStatsUserFilter();
+        }
+
+        function renderAccessStats(data) {
+            const summary = data?.summary ?? {};
+            const totalEl = document.getElementById('stats-total');
+            const ipsEl = document.getElementById('stats-ips');
+            const imagesEl = document.getElementById('stats-images');
+
+            if (totalEl) totalEl.textContent = summary.total_requests ?? 0;
+            if (ipsEl) ipsEl.textContent = summary.unique_ips ?? 0;
+            if (imagesEl) imagesEl.textContent = summary.unique_images ?? 0;
+
+            renderEndpoints(data?.by_endpoint ?? []);
+            renderTrend(data?.trend ?? []);
+            renderTopIPs(data?.top_ips ?? []);
+        }
+
+        function renderEndpoints(endpoints) {
+            const el = document.getElementById('stats-endpoints');
+            if (!el) return;
+            if (!Array.isArray(endpoints) || endpoints.length === 0) {
+                el.textContent = '暂无数据';
+                return;
+            }
+            el.innerHTML = endpoints.map(function(e) {
+                const name = e?.endpoint ?? '-';
+                const cnt = e?.cnt ?? 0;
+                return '<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #f0f0f0;">' +
+                    '<span>' + escapeHtml(name) + '</span>' +
+                    '<span style="font-weight:600;">' + cnt + '</span></div>';
+            }).join('');
+        }
+
+        function renderTrend(trend) {
+            const el = document.getElementById('stats-trend');
+            if (!el) return;
+            if (!Array.isArray(trend) || trend.length === 0) {
+                el.textContent = '暂无数据';
+                return;
+            }
+            const maxCnt = Math.max(...trend.map(function(t) { return t?.cnt ?? 0; }), 1);
+            el.innerHTML = trend.map(function(t) {
+                const date = t?.date ?? '-';
+                const cnt = t?.cnt ?? 0;
+                const pct = Math.round((cnt / maxCnt) * 100);
+                return '<div style="display:flex;align-items:center;gap:8px;padding:3px 0;">' +
+                    '<span style="min-width:80px;font-size:12px;color:#888;">' + escapeHtml(date) + '</span>' +
+                    '<div style="flex:1;height:18px;background:#f0f0f0;border-radius:4px;overflow:hidden;">' +
+                    '<div style="width:' + pct + '%;height:100%;background:var(--md-primary-container);border-radius:4px;transition:width 0.3s;"></div></div>' +
+                    '<span style="min-width:40px;text-align:right;font-weight:600;font-size:12px;">' + cnt + '</span></div>';
+            }).join('');
+        }
+
+        function renderTopIPs(ips) {
+            const tbody = document.querySelector('#stats-top-ips-table tbody');
+            if (!tbody) return;
+            if (!Array.isArray(ips) || ips.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;color:#888;">暂无数据</td></tr>';
+                return;
+            }
+            tbody.innerHTML = ips.map(function(ip) {
+                const addr = ip?.ip ?? '-';
+                const cnt = ip?.cnt ?? 0;
+                const ua = ip?.last_ua ?? '-';
+                const shortUa = ua.length > 60 ? ua.substring(0, 60) + '...' : ua;
+                return '<tr><td>' + escapeHtml(addr) + '</td><td>' + cnt + '</td>' +
+                    '<td title="' + escapeHtml(ua) + '" style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(shortUa) + '</td></tr>';
+            }).join('');
+        }
+
+        async function loadAccessLogs(page) {
+            if (typeof page !== 'number' || page < 1) page = 1;
+            statsLogsPage = page;
+            const period = document.getElementById('stats-period')?.value ?? 'week';
+            const userFilter = document.getElementById('stats-user-filter')?.value ?? '';
+            let url = '/api/admin/access-logs?period=' + encodeURIComponent(period) +
+                '&page=' + page + '&limit=' + STATS_LOGS_LIMIT;
+            if (userFilter) {
+                url += '&user_id=' + encodeURIComponent(userFilter);
+            }
+
+            try {
+                const res = await fetch(url, { cache: 'no-store' });
+                if (!res.ok) {
+                    throw new Error('HTTP ' + res.status);
+                }
+                const data = await res.json();
+                renderAccessLogs(data);
+            } catch (e) {
+                console.error('加载访问日志失败:', e);
+            }
+        }
+
+        function renderAccessLogs(data) {
+            const tbody = document.querySelector('#stats-logs-table tbody');
+            if (!tbody) return;
+            const logs = data?.logs ?? [];
+            const total = data?.total ?? 0;
+            const pages = data?.pages ?? 0;
+
+            if (logs.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#888;">暂无日志</td></tr>';
+            } else {
+                tbody.innerHTML = logs.map(function(log) {
+                    const time = log?.created_at ?? '-';
+                    const user = log?.username ?? '-';
+                    const endpoint = log?.endpoint ?? '-';
+                    const imgType = log?.image_type ?? '-';
+                    const ip = log?.ip ?? '-';
+                    const ua = log?.ua ?? '-';
+                    const shortUa = ua.length > 40 ? ua.substring(0, 40) + '...' : ua;
+                    return '<tr><td style="white-space:nowrap;font-size:12px;">' + escapeHtml(time) + '</td>' +
+                        '<td>' + escapeHtml(user) + '</td>' +
+                        '<td>' + escapeHtml(endpoint) + '</td>' +
+                        '<td>' + escapeHtml(imgType) + '</td>' +
+                        '<td>' + escapeHtml(ip) + '</td>' +
+                        '<td class="mobile-hide" title="' + escapeHtml(ua) + '" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(shortUa) + '</td></tr>';
+                }).join('');
+            }
+
+            renderStatsLogsPagination(statsLogsPage, pages, total);
+        }
+
+        function renderStatsLogsPagination(current, totalPages, total) {
+            const el = document.getElementById('stats-logs-pagination');
+            if (!el) return;
+            if (totalPages <= 1) {
+                el.innerHTML = total > 0 ? '<span style="font-size:12px;color:#888;">共 ' + total + ' 条</span>' : '';
+                return;
+            }
+            let html = '<span style="font-size:12px;color:#888;margin-right:8px;">共 ' + total + ' 条</span>';
+            if (current > 1) {
+                html += '<button class="btn btn-sm" onclick="loadAccessLogs(' + (current - 1) + ')">上一页</button> ';
+            }
+            html += '<span style="font-size:12px;margin:0 8px;">' + current + '/' + totalPages + '</span>';
+            if (current < totalPages) {
+                html += '<button class="btn btn-sm" onclick="loadAccessLogs(' + (current + 1) + ')">下一页</button>';
+            }
+            el.innerHTML = html;
+        }
+
+        async function loadStatsUserFilter() {
+            const select = document.getElementById('stats-user-filter');
+            if (!select) return;
+            if (select.options.length > 1) return;
+
+            try {
+                const res = await fetch('/api/admin/users?limit=200', { cache: 'no-store' });
+                if (!res.ok) return;
+                const data = await res.json();
+                const users = data?.users ?? [];
+                users.forEach(function(u) {
+                    if (u?.role === 'admin') return;
+                    const opt = document.createElement('option');
+                    opt.value = u?.id ?? '';
+                    opt.textContent = u?.username ?? '-';
+                    select.appendChild(opt);
+                });
+            } catch (e) {
+                console.error('加载用户筛选失败:', e);
+            }
+        }
+
+        async function cleanupAccessLogs() {
+            if (!confirm('确定清理30天前的访问日志？')) return;
+            try {
+                const res = await fetch('/api/admin/access-logs/cleanup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ days: 30 })
+                });
+                if (!res.ok) {
+                    throw new Error('HTTP ' + res.status);
+                }
+                const data = await res.json();
+                const deleted = data?.deleted ?? 0;
+                showToast('已清理 ' + deleted + ' 条过期日志', 'success');
+                loadAccessStats();
+            } catch (e) {
+                console.error('清理日志失败:', e);
+                showToast('清理失败', 'error');
             }
         }
 

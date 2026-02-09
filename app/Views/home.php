@@ -115,8 +115,9 @@
             </div>
             <?php else: ?>
             <?php foreach (($users ?? []) as $u): ?>
+            <?php $adaptiveOn = !isset($u['adaptive_enabled']) || (int)$u['adaptive_enabled'] === 1; ?>
             <div class="card">
-                <span class="tag">自适应</span>
+                <span class="tag"><?= $adaptiveOn ? '自适应' : '不区分' ?></span>
                 <h2><?= htmlspecialchars($u['username']) ?></h2>
                 <div class="card-image-container" onclick="refreshPreview('<?= htmlspecialchars($u['username']) ?>', this)" data-ratio="0.66" style="height:calc(var(--card-width) * var(--card-ratio));">
                     <img src="/<?= htmlspecialchars($u['username']) ?>" alt="<?= htmlspecialchars($u['username']) ?>">

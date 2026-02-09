@@ -191,6 +191,14 @@ $router->post('/api/admin/firewall/config/reset', ['App\\Controllers\\AdminApiCo
 $router->get('/api/admin/firewall/config/export', ['App\\Controllers\\AdminApiController', 'exportFirewallConfig']);
 $router->post('/api/admin/firewall/config/import', ['App\\Controllers\\AdminApiController', 'importFirewallConfig']);
 
+// 访问统计 API
+$router->get('/api/admin/access-stats', ['App\\Controllers\\AdminApiController', 'getAccessStats']);
+$router->get('/api/admin/access-logs', ['App\\Controllers\\AdminApiController', 'getAccessLogs']);
+$router->post('/api/admin/access-logs/cleanup', ['App\\Controllers\\AdminApiController', 'cleanupAccessLogs']);
+
+// 自适应开关 API
+$router->post('/api/admin/users/adaptive', ['App\\Controllers\\AdminApiController', 'updateAdaptive']);
+
 // 管理后台预览（不参与速率限制）
 $router->get('/imgadmin/preview/{username}/{type}', ['App\\Controllers\\ImageController', 'previewRandom']);
 
