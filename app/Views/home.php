@@ -71,11 +71,21 @@
         .card-image-container {
             width: 100%; border-radius: 12px; overflow: hidden;
             position: relative; cursor: pointer;
-            background: var(--md-surface-variant);
+            background: #f0edf5;
             aspect-ratio: 3 / 2;
+            display: flex; align-items: center; justify-content: center;
         }
-        .card-image-container img { width: 100%; height: 100%; object-fit: contain; display: none; }
+        .card-image-container img {
+            max-width: 100%; max-height: 100%; object-fit: contain;
+            display: none; position: relative; z-index: 1;
+        }
         .card-image-container img[src] { display: block; }
+        .card-image-container .img-bg {
+            position: absolute; inset: 0;
+            background-size: cover; background-position: center;
+            filter: blur(20px) saturate(1.2); opacity: 0.4;
+            transform: scale(1.2);
+        }
         .api-block {
             width: 100%; margin-top: 12px;
             background: var(--md-surface-variant);
@@ -124,7 +134,8 @@
             <div class="card">
                 <span class="tag"><?= $adaptiveOn ? '自适应' : '不区分' ?></span>
                 <h2><?= $uname ?></h2>
-                <div class="card-image-container" onclick="refreshPreview('<?= $uname ?>', this)" data-username="<?= $uname ?>" data-preview="<?= htmlspecialchars($previewUrl) ?>">>
+                <div class="card-image-container" onclick="refreshPreview('<?= $uname ?>', this)" data-username="<?= $uname ?>" data-preview="<?= htmlspecialchars($previewUrl) ?>">
+                    <div class="img-bg"></div>
                     <img alt="<?= $uname ?>">
                     <div class="loading"><div class="spinner"></div><span>加载中</span></div>
                 </div>
@@ -213,6 +224,11 @@
             const probe = new Image();
             probe.onload = function() {
                 img.src = objUrl;
+                // 设置模糊背景
+                const bg = container.querySelector('.img-bg');
+                if (bg) {
+                    bg.style.backgroundImage = 'url(' + objUrl + ')';
+                }
                 if (overlay) overlay.style.display = 'none';
             };
             probe.onerror = function() {
