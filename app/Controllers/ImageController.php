@@ -204,7 +204,6 @@ class ImageController extends Controller
             fclose($fp);
         }
     }
-    }
 
     /**
      * Load allow_low_res.json (cached per request)
