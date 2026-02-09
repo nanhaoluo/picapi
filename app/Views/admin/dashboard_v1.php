@@ -5014,17 +5014,15 @@
 
         // 客户端图片压缩配置
         const CLIENT_COMPRESS_CONFIG = {
-            targetSize: 200 * 1024,      // 目标大小 200KB
-            maxSize: 300 * 1024,         // 最大允许 300KB
-            maxDimension: 2560,          // 最大边长 2560px
-            minQuality: 0.3,             // 最低质量
-            startQuality: 0.85,          // 起始质量
-            scaleSteps: [1, 0.75, 0.5],  // 缩放比例（减少步数）
+            targetSize: 250 * 1024,      // 目标大小 250KB
+            maxSize: 300 * 1024,         // 最大宽容值 300KB
+            maxDimension: 3840,          // 最大边长 3840px（4K）
+            minQuality: 0.4,             // 最低质量
         };
         
-        // 二分法查找最佳质量（减少 toBlob 调用次数）
+        // 二分法查找最佳质量（在 maxSize 内找最高质量）
         async function findBestQuality(canvas, maxSize, minQ, maxQ) {
-            const MAX_ITER = 5;
+            const MAX_ITER = 6;
             let lo = minQ;
             let hi = maxQ;
             let bestBlob = null;
@@ -5036,9 +5034,9 @@
                     if (!blob) break;
                     if (blob.size <= maxSize) {
                         bestBlob = blob;
-                        lo = mid + 0.01; // 尝试更高质量
+                        lo = mid + 0.01;
                     } else {
-                        hi = mid - 0.01; // 需要更低质量
+                        hi = mid - 0.01;
                     }
                 } catch (e) {
                     hi = mid - 0.01;
@@ -5048,7 +5046,7 @@
             return bestBlob;
         }
         
-        // 客户端压缩 - createImageBitmap + 二分法质量搜索
+        // 客户端压缩 - 单次绘制 + 二分法质量，不分档缩放
         async function compressImageLocally(file, statusCallback = null) {
             if (file.type === 'image/gif') return file;
             if (file.size <= CLIENT_COMPRESS_CONFIG.targetSize) return file;
@@ -5060,69 +5058,56 @@
                 let w = bitmap.width;
                 let h = bitmap.height;
                 
-                // 限制最大尺寸
+                // 限制最大边长到 4K
                 const MAX_DIM = CLIENT_COMPRESS_CONFIG.maxDimension;
                 if (w > MAX_DIM || h > MAX_DIM) {
-                    const ratio = MAX_DIM / Math.max(w, h);
-                    w = Math.round(w * ratio);
-                    h = Math.round(h * ratio);
+                    const r = MAX_DIM / Math.max(w, h);
+                    w = Math.round(w * r);
+                    h = Math.round(h * r);
                 }
                 
                 const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
                 const ctx = canvas.getContext('2d');
-                const maxSize = CLIENT_COMPRESS_CONFIG.maxSize;
-                
-                for (const scale of CLIENT_COMPRESS_CONFIG.scaleSteps) {
-                    const sw = Math.round(w * scale);
-                    const sh = Math.round(h * scale);
-                    if (sw < 200 || sh < 200) continue;
-                    
-                    canvas.width = sw;
-                    canvas.height = sh;
-                    ctx.drawImage(bitmap, 0, 0, sw, sh);
-                    updateStatus(`${sw}x${sh} 质量搜索中...`);
-                    
-                    // 先用起始质量快速测试
-                    try {
-                        const quickBlob = await canvasToBlob(canvas, 'image/webp', CLIENT_COMPRESS_CONFIG.startQuality);
-                        if (quickBlob && quickBlob.size <= maxSize) {
-                            bitmap.close();
-                            const r = ((1 - quickBlob.size / file.size) * 100).toFixed(0);
-                            updateStatus(`${formatBytes(file.size)} → ${formatBytes(quickBlob.size)} (-${r}%)`);
-                            return quickBlob;
-                        }
-                    } catch (e) {}
-                    
-                    // 二分法搜索最佳质量
-                    const blob = await findBestQuality(canvas, maxSize, CLIENT_COMPRESS_CONFIG.minQuality, CLIENT_COMPRESS_CONFIG.startQuality);
-                    if (blob) {
-                        bitmap.close();
-                        const r = ((1 - blob.size / file.size) * 100).toFixed(0);
-                        updateStatus(`${formatBytes(file.size)} → ${formatBytes(blob.size)} (-${r}%)`);
-                        return blob;
-                    }
-                }
-                
-                // 兜底：最小尺寸 + 最低质量
-                canvas.width = Math.round(w * 0.4);
-                canvas.height = Math.round(h * 0.4);
-                ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                ctx.drawImage(bitmap, 0, 0, w, h);
                 bitmap.close();
                 
+                updateStatus(`${w}x${h} 压缩中...`);
+                
+                // 先用 0.82 快速试一次，大部分图片一次就够
+                const maxSize = CLIENT_COMPRESS_CONFIG.maxSize;
                 try {
-                    const blob = await canvasToBlob(canvas, 'image/webp', CLIENT_COMPRESS_CONFIG.minQuality);
-                    if (blob) return blob;
+                    const quick = await canvasToBlob(canvas, 'image/webp', 0.82);
+                    if (quick && quick.size <= maxSize) {
+                        const r = ((1 - quick.size / file.size) * 100).toFixed(0);
+                        updateStatus(`${formatBytes(file.size)} → ${formatBytes(quick.size)} (-${r}%)`);
+                        return quick;
+                    }
+                } catch (e) {}
+                
+                // 二分法精确搜索
+                const blob = await findBestQuality(canvas, maxSize, CLIENT_COMPRESS_CONFIG.minQuality, 0.80);
+                if (blob) {
+                    const r = ((1 - blob.size / file.size) * 100).toFixed(0);
+                    updateStatus(`${formatBytes(file.size)} → ${formatBytes(blob.size)} (-${r}%)`);
+                    return blob;
+                }
+                
+                // 兜底：最低质量
+                try {
+                    const last = await canvasToBlob(canvas, 'image/webp', CLIENT_COMPRESS_CONFIG.minQuality);
+                    if (last) return last;
                 } catch (e) {}
                 
                 return file;
             } catch (e) {
-                // createImageBitmap 不支持时降级
                 console.warn('createImageBitmap failed, fallback:', e);
                 return compressImageLocallyFallback(file, statusCallback);
             }
         }
         
-        // 降级压缩（使用 Image 元素 + 二分法）
+        // 降级压缩（不支持 createImageBitmap 时）
         async function compressImageLocallyFallback(file, statusCallback) {
             const updateStatus = (msg) => { if (statusCallback) statusCallback(msg); };
             
@@ -5143,22 +5128,17 @@
                     }
                     
                     const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
                     const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+                    
+                    updateStatus(`${w}x${h} 压缩中...`);
                     const maxSize = CLIENT_COMPRESS_CONFIG.maxSize;
                     
-                    for (const scale of CLIENT_COMPRESS_CONFIG.scaleSteps) {
-                        const sw = Math.round(w * scale);
-                        const sh = Math.round(h * scale);
-                        if (sw < 200 || sh < 200) continue;
-                        
-                        canvas.width = sw;
-                        canvas.height = sh;
-                        ctx.drawImage(img, 0, 0, sw, sh);
-                        updateStatus(`${sw}x${sh} 压缩中...`);
-                        
-                        const blob = await findBestQuality(canvas, maxSize, CLIENT_COMPRESS_CONFIG.minQuality, CLIENT_COMPRESS_CONFIG.startQuality);
-                        if (blob) { resolve(blob); return; }
-                    }
+                    const blob = await findBestQuality(canvas, maxSize, CLIENT_COMPRESS_CONFIG.minQuality, 0.82);
+                    if (blob) { resolve(blob); return; }
+                    
                     resolve(file);
                 };
                 
