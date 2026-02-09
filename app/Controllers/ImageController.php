@@ -123,7 +123,7 @@ class ImageController extends Controller
     }
 
     /**
-     * 处理 /imgs/{token} 请求：消费一次性 token 并跳转
+     * 处理 /imgs/{token} 请求：消费一次性 token 并直接输出图片
      *
      * @param string $token 一次性令牌
      */
@@ -139,10 +139,71 @@ class ImageController extends Controller
             return;
         }
 
+        // 外部 URL：只能 302 跳转
+        if (preg_match('#^https?://#i', $targetUrl)) {
+            header('Cache-Control: no-store, no-cache, must-revalidate');
+            header('Pragma: no-cache');
+            header("Location: $targetUrl", true, 302);
+            exit;
+        }
+
+        // 本地文件：直接流式输出
+        $filePath = __DIR__ . '/../../public' . $targetUrl;
+        if (!file_exists($filePath) || !is_file($filePath)) {
+            Logger::error('安全令牌目标文件不存在: ' . $targetUrl);
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=utf-8');
+            echo '404 Not Found';
+            return;
+        }
+
+        $fileSize = @filesize($filePath);
+        if ($fileSize === false) {
+            Logger::error('无法获取文件大小: ' . $filePath);
+            http_response_code(500);
+            return;
+        }
+
+        // 根据扩展名确定 MIME 类型
+        $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        $mimeMap = [
+            'webp' => 'image/webp',
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'gif' => 'image/gif',
+        ];
+        $mime = $mimeMap[$ext] ?? 'application/octet-stream';
+
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . $fileSize);
         header('Cache-Control: no-store, no-cache, must-revalidate');
         header('Pragma: no-cache');
-        header("Location: $targetUrl", true, 302);
-        exit;
+        header('X-Content-Type-Options: nosniff');
+
+        // 流式输出，避免大文件占用内存
+        $fp = @fopen($filePath, 'rb');
+        if ($fp === false) {
+            Logger::error('无法打开文件: ' . $filePath);
+            http_response_code(500);
+            return;
+        }
+
+        try {
+            while (!feof($fp)) {
+                $chunk = @fread($fp, self::STREAM_BUFFER_SIZE);
+                if ($chunk === false) {
+                    break;
+                }
+                echo $chunk;
+                if (connection_aborted()) {
+                    break;
+                }
+            }
+        } finally {
+            fclose($fp);
+        }
+    }
     }
 
     /**
