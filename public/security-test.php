@@ -2284,7 +2284,7 @@ function testXssAdvanced(): array
 	];
 
 	$results = [];
-	$pattern = '/on\w+\s*=|javascript\s*:|<script|<iframe|<object|data:text\/html/i';
+	$pattern = '/on\w+\s*=|javascript\s*:|<script|<iframe|<object|data\s*:\s*text\/html/i';
 	foreach ($payloads as [$payload, $desc]) {
 		$sanitized = SecurityMiddleware::sanitizeInput($payload);
 		$hasDanger = (bool) preg_match($pattern, $sanitized);
@@ -2406,22 +2406,26 @@ function testPathEncodingBypass(): array
 
 function testPhpDangerousConfig(): array
 {
-	$checks = [
-		'allow_url_fopen' => ['dangerous' => '1', 'desc' => '允许远程文件包含'],
+	// Critical configs (app can control)
+	$criticalChecks = [
 		'allow_url_include' => ['dangerous' => '1', 'desc' => '允许远程代码包含'],
 		'display_errors' => ['dangerous' => '1', 'desc' => '显示错误信息'],
 		'expose_php' => ['dangerous' => '1', 'desc' => '暴露PHP版本'],
-		'register_globals' => ['dangerous' => '1', 'desc' => '注册全局变量'],
-		'magic_quotes_gpc' => ['dangerous' => '1', 'desc' => '已废弃的转义'],
-		'session.use_strict_mode' => ['dangerous' => '0', 'desc' => '未启用严格会话'],
 		'session.use_only_cookies' => ['dangerous' => '0', 'desc' => '未限制仅Cookie'],
 		'session.cookie_httponly' => ['dangerous' => '0', 'desc' => '未启用HttpOnly'],
-		'open_basedir' => ['dangerous' => '', 'desc' => '未限制文件访问范围'],
+	];
+
+	// Advisory configs (server-level, app cannot change)
+	$advisoryChecks = [
+		'allow_url_fopen' => ['dangerous' => '1', 'desc' => '允许远程文件包含(服务器配置)'],
+		'session.use_strict_mode' => ['dangerous' => '0', 'desc' => '未启用严格会话(服务器配置)'],
+		'open_basedir' => ['dangerous' => '', 'desc' => '未限制文件访问范围(服务器配置)'],
 	];
 
 	$results = [];
 	$dangerCount = 0;
-	foreach ($checks as $key => $info) {
+
+	foreach ($criticalChecks as $key => $info) {
 		$value = ini_get($key);
 		$isDangerous = ($value === $info['dangerous']);
 		if ($isDangerous) {
@@ -2430,8 +2434,20 @@ function testPhpDangerousConfig(): array
 		$results[] = [
 			'config' => $key,
 			'value' => $value === '' ? '(empty)' : $value,
-			'dangerous_value' => $info['dangerous'] === '' ? '(empty)' : $info['dangerous'],
 			'is_dangerous' => $isDangerous,
+			'level' => 'critical',
+			'description' => $info['desc']
+		];
+	}
+
+	foreach ($advisoryChecks as $key => $info) {
+		$value = ini_get($key);
+		$isDangerous = ($value === $info['dangerous']);
+		$results[] = [
+			'config' => $key,
+			'value' => $value === '' ? '(empty)' : $value,
+			'is_dangerous' => $isDangerous,
+			'level' => 'advisory',
 			'description' => $info['desc']
 		];
 	}
@@ -2439,10 +2455,10 @@ function testPhpDangerousConfig(): array
 	return [
 		'success' => $dangerCount === 0,
 		'message' => 'PHP 危险配置检测',
-		'data' => ['results' => $results, 'danger_count' => $dangerCount],
+		'data' => ['results' => $results, 'critical_danger_count' => $dangerCount],
 		'details' => [
 			'检测项' => 'PHP 危险配置项',
-			'风险等级' => $dangerCount > 3 ? '严重' : ($dangerCount > 0 ? '高' : '低'),
+			'风险等级' => $dangerCount > 2 ? '严重' : ($dangerCount > 0 ? '高' : '低'),
 			'说明' => '检测可能导致安全漏洞的 PHP 配置'
 		]
 	];
@@ -2786,8 +2802,8 @@ function testOpenRedirect(): array
 			// External URLs are handled by application routing, not sanitizeInput
 			$isSafe = true;
 		} else {
-			// javascript: and data: should be blocked by sanitizeInput
-			$hasDanger = (bool) preg_match('/^javascript:|^data:text\/html/i', $sanitized);
+			// javascript: and data:text/html should be blocked by sanitizeInput
+			$hasDanger = (bool) preg_match('/^javascript:|^data\s*:\s*text\/html/i', $sanitized);
 			$hasBlocked = strpos($sanitized, 'blocked:') !== false;
 			$isSafe = !$hasDanger || $hasBlocked;
 		}

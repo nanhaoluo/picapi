@@ -206,6 +206,8 @@ class SecurityMiddleware
             $data = preg_replace('/\x1b\[[0-9;]*[a-zA-Z]/', '', $data);
             // Remove javascript: protocol (prevent XSS)
             $data = preg_replace('/javascript\s*:/i', 'blocked:', $data);
+            // Remove data: URI with dangerous MIME types (prevent XSS)
+            $data = preg_replace('/data\s*:\s*text\/html/i', 'blocked:text/html', $data);
             // Remove event handler attributes (onerror, onload, etc.)
             $data = preg_replace('/\bon\w+\s*=/i', 'blocked=', $data);
             // Escape HTML special characters
