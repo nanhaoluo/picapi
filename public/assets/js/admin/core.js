@@ -304,18 +304,10 @@ PicAPI.init = function(config = {}) {
         this.UI.initRippleButtons();
     }
     
-    // 恢复保存的设置
+    // Restore saved settings
     const urlParams = new URLSearchParams(window.location.search);
     const settings = this.Settings.load();
     const savedView = urlParams.get('view') || settings.view || 'dashboard';
-    
-    // 恢复大图模式
-    if (settings.largeView) {
-        const grid = document.getElementById('images-grid');
-        const btn = document.getElementById('view-mode-btn');
-        if (grid) grid.classList.add('large-view');
-        if (btn) btn.innerText = '大图';
-    }
 
     if (this.Appearance) {
         this.Appearance.applyPowerSave(!!settings.powerSave);

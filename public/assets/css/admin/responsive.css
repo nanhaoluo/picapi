@@ -307,4 +307,24 @@
 		width: 16px;
 		height: 16px;
 	}
+
+	.image-grid.large-view {
+		grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+		gap: 10px;
+	}
+
+	.image-grid.list-view .image-item {
+		height: 48px;
+	}
+
+	.image-grid.list-view .image-item img,
+	.image-grid.list-view .image-redirect-placeholder {
+		width: 48px;
+		height: 48px;
+	}
+
+	.image-info-bar {
+		font-size: 10px;
+		padding: 2px 6px;
+	}
 }

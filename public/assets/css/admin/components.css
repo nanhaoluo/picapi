@@ -419,6 +419,7 @@ select {
 		box-shadow 0.25s var(--anim-easing);
 	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 	will-change: transform;
+	background: var(--md-surface-variant);
 }
 
 .image-item:hover {
@@ -430,6 +431,207 @@ select {
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
+	transition: opacity 0.3s var(--anim-easing);
+}
+
+.image-item .image-badge {
+	position: absolute;
+	left: 6px;
+	top: 6px;
+	border-radius: 10px;
+	padding: 2px 8px;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.4;
+	z-index: 2;
+	pointer-events: none;
+}
+
+.image-badge-lowres {
+	background: var(--md-error);
+	color: #fff;
+}
+
+.image-badge-redirect {
+	background: var(--md-tertiary-container);
+	color: var(--md-on-tertiary-container);
+}
+
+.image-item .image-select-checkbox {
+	position: absolute;
+	right: 6px;
+	top: 6px;
+	width: 20px;
+	height: 20px;
+	cursor: pointer;
+	z-index: 10;
+	accent-color: var(--md-primary);
+}
+
+.image-redirect-placeholder {
+	width: 100%;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-direction: column;
+	gap: 4px;
+	background: var(--md-tertiary-container);
+	color: var(--md-on-tertiary-container);
+	font-weight: 600;
+	font-size: 13px;
+	cursor: pointer;
+}
+
+.image-redirect-placeholder svg {
+	opacity: 0.6;
+}
+
+/* Image info overlay on hover */
+.image-item .image-info-bar {
+	position: absolute;
+	bottom: 0;
+	left: 0;
+	right: 0;
+	padding: 4px 8px;
+	background: linear-gradient(transparent, rgba(0, 0, 0, 0.6));
+	color: #fff;
+	font-size: 11px;
+	opacity: 0;
+	transition: opacity 0.2s var(--anim-easing);
+	pointer-events: none;
+	text-align: right;
+}
+
+.image-item:hover .image-info-bar {
+	opacity: 1;
+}
+
+/* Active toggle button */
+.btn-active {
+	background: var(--md-primary);
+	color: var(--md-on-primary);
+}
+
+.btn-active:hover {
+	background: #00796B;
+}
+
+[data-theme="dark"] .btn-active:hover {
+	background: #5EC4B8;
+}
+
+/* Large view mode */
+.image-grid.large-view {
+	grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+	gap: 16px;
+}
+
+/* List view mode */
+.image-grid.list-view {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.image-grid.list-view .image-item {
+	aspect-ratio: auto;
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	height: 56px;
+	border-radius: var(--radius-sm);
+	box-shadow: none;
+	background: var(--md-surface);
+	border: 1px solid var(--md-outline-variant);
+}
+
+.image-grid.list-view .image-item:hover {
+	transform: none;
+	box-shadow: none;
+	background: var(--state-hover);
+}
+
+.image-grid.list-view .image-item img {
+	width: 56px;
+	height: 56px;
+	flex-shrink: 0;
+	border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.image-grid.list-view .image-info-bar {
+	position: static;
+	background: none;
+	color: var(--md-on-surface-variant);
+	opacity: 1;
+	flex: 1;
+	padding: 0 12px;
+	text-align: left;
+	font-size: 12px;
+}
+
+.image-grid.list-view .image-badge {
+	position: static;
+	margin-left: 8px;
+	flex-shrink: 0;
+}
+
+.image-grid.list-view .image-select-checkbox {
+	position: static;
+	margin-right: 8px;
+	flex-shrink: 0;
+}
+
+.image-grid.list-view .image-redirect-placeholder {
+	width: 56px;
+	height: 56px;
+	flex-shrink: 0;
+	font-size: 10px;
+	border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+/* Image grid skeleton loading */
+.image-skeleton {
+	aspect-ratio: 1;
+	border-radius: var(--radius-sm);
+	background: var(--md-surface-variant);
+	position: relative;
+	overflow: hidden;
+}
+
+.image-skeleton::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(
+		90deg,
+		transparent,
+		rgba(255, 255, 255, 0.2),
+		transparent
+	);
+	animation: shimmer 1.5s infinite;
+}
+
+[data-theme="dark"] .image-skeleton::after {
+	background: linear-gradient(
+		90deg,
+		transparent,
+		rgba(255, 255, 255, 0.05),
+		transparent
+	);
+}
+
+/* Button spinner (inline) */
+.btn-spinner {
+	display: inline-block;
+	width: 14px;
+	height: 14px;
+	border: 2px solid currentColor;
+	border-top-color: transparent;
+	border-radius: 50%;
+	animation: spin 0.6s linear infinite;
+	vertical-align: -2px;
+	margin-right: 6px;
 }
 
 /* ========================================

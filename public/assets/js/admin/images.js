@@ -48,6 +48,9 @@ window.PicAPI.Images = {
             localStorage.setItem('imageUser', username);
             localStorage.setItem('imageType', type);
             localStorage.setItem('imagePageSize', String(pageSize));
+
+            // Show skeleton loading
+            this._showGridSkeleton(grid, pageSize);
             
             const res = await fetch(`/api/admin/images?page=${page}&limit=${pageSize}&type=${type}${trashQuery}${userQuery}`);
             if (this.lastApiCall !== ts) return;
@@ -67,39 +70,20 @@ window.PicAPI.Images = {
 
             this.currentImages = data.images;
             window.currentImages = data.images;
-            
+
+            const fragment = document.createDocumentFragment();
             data.images.forEach(img => {
-                const isRedirect = (img.mime_type === 'application/x-url-redirect') || img.is_redirect;
-                const url = `/uploads/${img.username}/${img.type}/${img.hash}.webp`;
-                
-                const lowBadge = (!isRedirect && img.is_low_res) ? '<div style="position:absolute;left:8px;top:8px;background:#e74c3c;color:#fff;border-radius:12px;padding:2px 6px;font-size:12px;">低分辨率</div>' : '';
-                const selectCheckbox = this.isSelectMode ? `<input type="checkbox" class="image-select-checkbox" ${this.selectedImages.has(img.hash) ? 'checked' : ''} onclick="PicAPI.Images.toggleImageSelection('${img.hash}', event)" style="position:absolute;right:8px;top:8px;width:20px;height:20px;cursor:pointer;z-index:10;">` : '';
-                const content = isRedirect
-                    ? `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#fffbe6;color:#faad14;font-weight:600;cursor:pointer;" onclick="PicAPI.Images.openImagePreviewByHash('${img.hash}')">301 跳转</div>`
-                    : `<img src="/temp/${img.hash}.webp" loading="lazy" style="cursor:pointer;" onclick="PicAPI.Images.openImagePreviewByHash('${img.hash}')" onerror="PicAPI.Images.onThumbError(this, '${img.hash}')" onload="PicAPI.Images.onThumbLoad(this, '${img.hash}')">`;
-                
-                const contextMenu = this.isTrashMode 
-                    ? `oncontextmenu="PicAPI.Images.showTrashContextMenu(event, '${img.hash}')"`
-                    : `oncontextmenu="PicAPI.Images.showContextMenu(event, '${img.hash}', '${img.username}', '${img.type}', ${isRedirect})"`;
-                
-                grid.innerHTML += `
-                    <div class="image-item scroll-fade-item" style="position:relative;" data-hash="${img.hash}" data-username="${img.username}" data-type="${img.type}" data-is-redirect="${isRedirect}" ${contextMenu}>
-                        ${lowBadge}
-                        ${selectCheckbox}
-                        ${content}
-                    </div>
-                `;
+                const el = this._createImageItem(img);
+                fragment.appendChild(el);
             });
+            grid.appendChild(fragment);
             
             this.renderPagination('images-pagination', data.page, data.pages);
             this.enableSwipe();
 
             // Apply V2 animations
             if (PicAPI.Animations) {
-                // Scroll fade-in for image items
                 PicAPI.Animations.observeScrollFadeIn(grid);
-
-                // 3D tilt effect on image items
                 const items = grid.querySelectorAll('.image-item');
                 for (let i = 0; i < items.length; i++) {
                     PicAPI.Animations.applyTiltEffect(items[i]);
@@ -109,6 +93,84 @@ window.PicAPI.Images = {
             console.error('加载图片失败:', e);
             PicAPI.UI.showToast('加载图片失败', 'error', e.message);
         }
+    },
+
+    /**
+     * Show skeleton placeholders while loading
+     * @private
+     */
+    _showGridSkeleton(grid, count) {
+        const SKELETON_COUNT = Math.min(count || 20, 24);
+        let html = '';
+        for (let i = 0; i < SKELETON_COUNT; i++) {
+            html += '<div class="image-skeleton"></div>';
+        }
+        grid.innerHTML = html;
+    },
+
+    /**
+     * Create a single image item DOM element
+     * @private
+     */
+    _createImageItem(img) {
+        const isRedirect = (img.mime_type === 'application/x-url-redirect') || img.is_redirect;
+        const hashShort = (img.hash || '').substring(0, 8);
+        const div = document.createElement('div');
+        div.className = 'image-item scroll-fade-item';
+        div.dataset.hash = img.hash || '';
+        div.dataset.username = img.username || '';
+        div.dataset.type = img.type || '';
+        div.dataset.isRedirect = String(!!isRedirect);
+
+        // Context menu
+        if (this.isTrashMode) {
+            div.oncontextmenu = (e) => this.showTrashContextMenu(e, img.hash);
+        } else {
+            div.oncontextmenu = (e) => this.showContextMenu(e, img.hash, img.username, img.type, isRedirect);
+        }
+
+        // Low-res badge
+        if (!isRedirect && img.is_low_res) {
+            const badge = document.createElement('div');
+            badge.className = 'image-badge image-badge-lowres';
+            badge.textContent = '低分辨率';
+            div.appendChild(badge);
+        }
+
+        // Select checkbox
+        if (this.isSelectMode) {
+            const chk = document.createElement('input');
+            chk.type = 'checkbox';
+            chk.className = 'image-select-checkbox';
+            chk.checked = this.selectedImages.has(img.hash);
+            chk.onclick = (e) => this.toggleImageSelection(img.hash, e);
+            div.appendChild(chk);
+        }
+
+        // Content
+        if (isRedirect) {
+            const placeholder = document.createElement('div');
+            placeholder.className = 'image-redirect-placeholder';
+            placeholder.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg><span>301</span>';
+            placeholder.onclick = () => this.openImagePreviewByHash(img.hash);
+            div.appendChild(placeholder);
+        } else {
+            const imgEl = document.createElement('img');
+            imgEl.src = '/temp/' + img.hash + '.webp';
+            imgEl.loading = 'lazy';
+            imgEl.onclick = () => this.openImagePreviewByHash(img.hash);
+            imgEl.onerror = () => this.onThumbError(imgEl, img.hash);
+            imgEl.onload = () => this.onThumbLoad(imgEl, img.hash);
+            div.appendChild(imgEl);
+        }
+
+        // Info bar
+        const infoBar = document.createElement('div');
+        infoBar.className = 'image-info-bar';
+        infoBar.textContent = hashShort;
+        div.appendChild(infoBar);
+
+        return div;
     },
 
     async refreshImages() {
@@ -150,6 +212,23 @@ window.PicAPI.Images = {
         const userSel = document.getElementById('image-user-filter');
         const savedUser = localStorage.getItem('imageUser');
         if (userSel && savedUser) userSel.value = savedUser;
+
+        // Restore view mode
+        const viewMode = PicAPI.Settings.get('viewMode') || 'grid';
+        const grid = document.getElementById('images-grid');
+        const btn = document.getElementById('view-mode-btn');
+        if (grid && btn) {
+            grid.classList.remove('large-view', 'list-view');
+            if (viewMode === 'large') {
+                grid.classList.add('large-view');
+                btn.innerText = '大图';
+            } else if (viewMode === 'list') {
+                grid.classList.add('list-view');
+                btn.innerText = '列表';
+            } else {
+                btn.innerText = '网格';
+            }
+        }
     },
 
     onPageSizeChange() {
@@ -162,9 +241,23 @@ window.PicAPI.Images = {
     toggleViewMode() {
         const grid = document.getElementById('images-grid');
         const btn = document.getElementById('view-mode-btn');
-        const large = grid.classList.toggle('large-view');
-        btn.innerText = large ? '大图' : '网格';
-        PicAPI.Settings.set('largeView', large);
+        if (!grid || !btn) return;
+
+        // Cycle: grid -> large -> list -> grid
+        if (grid.classList.contains('list-view')) {
+            grid.classList.remove('list-view');
+            btn.innerText = '网格';
+            PicAPI.Settings.set('viewMode', 'grid');
+        } else if (grid.classList.contains('large-view')) {
+            grid.classList.remove('large-view');
+            grid.classList.add('list-view');
+            btn.innerText = '列表';
+            PicAPI.Settings.set('viewMode', 'list');
+        } else {
+            grid.classList.add('large-view');
+            btn.innerText = '大图';
+            PicAPI.Settings.set('viewMode', 'large');
+        }
     },
 
     enableSwipe() {
@@ -555,39 +648,38 @@ window.PicAPI.Images = {
             return;
         }
         
-        let html = '<div class="pagination">';
+        let html = '';
         
         if (currentPage > 1) {
-            html += `<button onclick="PicAPI.Images.loadImages(${currentPage - 1})">上一页</button>`;
+            html += `<button class="page-item" onclick="PicAPI.Images.loadImages(${currentPage - 1})">上一页</button>`;
         }
         
-        const maxButtons = 7;
-        let startPage = Math.max(1, currentPage - Math.floor(maxButtons / 2));
-        let endPage = Math.min(totalPages, startPage + maxButtons - 1);
+        const MAX_BUTTONS = 7;
+        let startPage = Math.max(1, currentPage - Math.floor(MAX_BUTTONS / 2));
+        let endPage = Math.min(totalPages, startPage + MAX_BUTTONS - 1);
         
-        if (endPage - startPage < maxButtons - 1) {
-            startPage = Math.max(1, endPage - maxButtons + 1);
+        if (endPage - startPage < MAX_BUTTONS - 1) {
+            startPage = Math.max(1, endPage - MAX_BUTTONS + 1);
         }
         
         if (startPage > 1) {
-            html += `<button onclick="PicAPI.Images.loadImages(1)">1</button>`;
-            if (startPage > 2) html += '<span>...</span>';
+            html += '<button class="page-item" onclick="PicAPI.Images.loadImages(1)">1</button>';
+            if (startPage > 2) html += '<span class="page-item" style="cursor:default;">...</span>';
         }
         
         for (let i = startPage; i <= endPage; i++) {
-            html += `<button class="${i === currentPage ? 'active' : ''}" onclick="PicAPI.Images.loadImages(${i})">${i}</button>`;
+            html += `<button class="page-item ${i === currentPage ? 'active' : ''}" onclick="PicAPI.Images.loadImages(${i})">${i}</button>`;
         }
         
         if (endPage < totalPages) {
-            if (endPage < totalPages - 1) html += '<span>...</span>';
-            html += `<button onclick="PicAPI.Images.loadImages(${totalPages})">${totalPages}</button>`;
+            if (endPage < totalPages - 1) html += '<span class="page-item" style="cursor:default;">...</span>';
+            html += `<button class="page-item" onclick="PicAPI.Images.loadImages(${totalPages})">${totalPages}</button>`;
         }
         
         if (currentPage < totalPages) {
-            html += `<button onclick="PicAPI.Images.loadImages(${currentPage + 1})">下一页</button>`;
+            html += `<button class="page-item" onclick="PicAPI.Images.loadImages(${currentPage + 1})">下一页</button>`;
         }
         
-        html += '</div>';
         container.innerHTML = html;
     },
 
