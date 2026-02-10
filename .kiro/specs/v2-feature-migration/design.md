@@ -4,7 +4,7 @@
 
 将 V1 的所有缺失功能迁移到 V2，遵循 V2 现有的模块化架构（PicAPI 命名空间、模块化 CSS/JS）。所有新增功能使用 V2 的 Flutter/Material Design 3 设计语言、glass-card 风格、teal/amber/coral 暖色调。V1 页面保持不变。
 
-迁移范围：访问统计视图、任务队列详情、无效文件管理、图片锐化、图片预览模态框、右键菜单完善、上传功能完善、API 总览搜索筛选、分类统计表格、管理员管理、手动封禁 IP、排版优化。
+迁移范围：访问统计视图、任务队列详情、无效文件管理、图片锐化、图片预览模态框、右键菜单完善、上传功能完善、API 总览搜索筛选、分类统计表格、管理员管理、手动封禁 IP、排版优化、分片上传（断点续传）、锐化编辑器取景框和缩放增强、锐化客户端应用、安全水印遮罩、令牌详情面板、访问控制加密存储、图片预览样式优化。
 
 ## Architecture
 
@@ -13,14 +13,16 @@
 ```
 修改文件：
 ├── app/Views/admin/dashboard_v2.php    # 添加新视图、模态框 HTML
+├── app/Controllers/AdminApiController.php  # 分片上传 API 端点
 ├── public/assets/js/admin/core.js      # ViewManager 支持 stats 视图
 ├── public/assets/js/admin/stats.js     # 添加访问统计功能
 ├── public/assets/js/admin/images.js    # 图片预览、锐化、右键菜单完善
-├── public/assets/js/admin/upload.js    # URL/301 上传、后台上传指示器
+├── public/assets/js/admin/upload.js    # URL/301 上传、分片上传、后台上传指示器
 ├── public/assets/js/admin/users.js     # 分类统计表格
-├── public/assets/js/admin/security.js  # 管理员管理、封禁 IP
+├── public/assets/js/admin/security.js  # 管理员管理、封禁 IP、水印、令牌详情、加密存储
+├── public/assets/js/admin/crypto.js    # 加密存储模块（AES-256-GCM + XOR fallback）
 ├── public/assets/css/admin/layout.css  # view-header 统一布局
-├── public/assets/css/admin/components.css  # 新组件样式
+├── public/assets/css/admin/components.css  # 新组件样式、预览样式优化
 └── public/assets/css/admin/responsive.css  # 新视图响应式
 ```
 
@@ -35,6 +37,12 @@ PicAPI.ViewManager  ──→  PicAPI.AccessStats (新增)
 
 PicAPI.Images       ──→  PicAPI.UI (模态框)
                     ──→  PicAPI.Animations (动画)
+
+PicAPI.Upload       ──→  PicAPI.ResumableUploader (新增，分片上传)
+
+PicAPI.Security     ──→  PicAPI.EncryptedStorage (新增，加密存储)
+                    ──→  PicAPI.SecurityWatermark (新增，安全水印)
+                    ──→  PicAPI.TokenDetail (新增，令牌详情)
 
 PicAPI.AccessStats  ──→  PicAPI.UI (Toast/模态框)
                     ──→  PicAPI.Utils (工具函数)
@@ -338,6 +346,281 @@ PicAPI.ViewManager = {
 @media (max-width: 768px) { .fab.show { display: flex !important; } }
 ```
 
+### 11. 分片上传模块 - PicAPI.ResumableUploader
+
+在 `upload.js` 中新增分片上传模块，移植 V1 的 `uploadResumableFile()` 逻辑。当文件超过 2MB 时自动启用分片上传，支持并发上传和断点续传。
+
+```javascript
+// 在 upload.js 中新增
+PicAPI.ResumableUploader = {
+    CHUNK_SIZE: 2 * 1024 * 1024,     // 2MB per chunk
+    CONCURRENCY: 3,                   // 并发分片数
+    MAX_RETRIES: 3,                   // 每个分片最大重试次数
+
+    async upload(file, userId, manualType, onProgress),  // 主入口：判断是否需要分片
+    async initUpload(file, userId, manualType),           // POST /api/admin/upload/init 初始化
+    async uploadChunk(uploadId, chunkIndex, chunk, retries), // POST /api/admin/upload/chunk
+    async completeUpload(uploadId),                       // POST /api/admin/upload/complete
+    async queryProgress(uploadId),                        // GET /api/admin/upload/progress 查询已上传分片
+    calculateSpeed(startTime, uploadedBytes),              // 计算上传速度 (KB/s 或 MB/s)
+    calculateETA(speed, remainingBytes),                   // 计算剩余时间
+};
+```
+
+#### 分片上传流程
+```
+1. file.size > CHUNK_SIZE → 启用分片上传
+2. POST /api/admin/upload/init → 获取 upload_id
+3. GET /api/admin/upload/progress → 获取已上传分片列表（断点续传）
+4. 并发上传未完成分片（最多 CONCURRENCY 个同时）
+5. 每个分片失败时重试（最多 MAX_RETRIES 次，递增延迟）
+6. 所有分片完成 → POST /api/admin/upload/complete
+7. 初始化失败 → 降级为简单 XHR 上传
+```
+
+#### ZIP 文件处理
+- ZIP 文件使用相同的分片上传流程，不再显示"开发中"
+- 服务端在 complete 阶段解压 ZIP 并处理其中的图片
+
+### 12. 锐化编辑器取景框和缩放增强 - PicAPI.Images
+
+增强现有锐化模态框，添加 V1 的交互式取景框、拖拽平移和滚轮缩放功能。
+
+```javascript
+// 在 images.js 中增强 enhance 相关方法
+PicAPI.Images = {
+    // 新增锐化状态
+    enhanceZoom: 1,
+    enhanceViewOffset: { x: 0, y: 0 },
+    enhanceDragging: false,
+    currentEnhanceImage: null,
+
+    setupEnhanceInteractions(),       // 设置预览区域的拖拽和缩放事件
+    updateViewfinder(),               // 更新缩略图上的取景框位置和大小
+    updateEnhanceCanvasTransform(),   // 应用缩放和偏移到预览 canvas
+    updateZoomDisplay(),              // 更新缩放百分比显示
+    resetEnhanceZoom(),               // 重置缩放到默认级别
+};
+```
+
+#### 取景框交互逻辑
+- 缩略图 canvas 上叠加半透明取景框 (`#enhanceViewfinder`)
+- 取景框大小 = 预览区域尺寸 / 当前缩放比例
+- 取景框位置 = 当前偏移量 / 缩放比例 × 缩略图缩放系数
+- 鼠标滚轮缩放：最小缩放 = max(预览宽/图宽, 预览高/图高)，最大缩放 = 4x
+- 鼠标拖拽平移：更新偏移量并 clamp 到有效范围
+
+### 13. 锐化客户端应用 - PicAPI.Images
+
+增强 `applyEnhancement()` 方法，在客户端渲染全分辨率锐化图片并上传替换原图。
+
+```javascript
+PicAPI.Images = {
+    async applyEnhancement() {
+        // 1. 在全分辨率 canvas 上绘制原图
+        // 2. 应用卷积锐化核（与预览相同的 applySharpen 算法）
+        // 3. canvas.toBlob('image/webp', 0.92) 导出 WebP
+        // 4. 构建 FormData: image blob + hash + username + type
+        // 5. POST /api/admin/images/replace
+        // 6. 成功后关闭模态框并刷新图片列表
+    },
+
+    applySharpen(imageData, amount) {
+        // 3x3 卷积核: [0, -a, 0, -a, 1+4a, -a, 0, -a, 0]
+        // 逐像素应用，边缘像素直接复制
+        // 输出值 clamp 到 [0, 255]
+    },
+};
+```
+
+### 14. 安全水印遮罩 - PicAPI.SecurityWatermark
+
+在 `security.js` 中新增安全水印模块，移植 V1 的 `generateSecurityWatermark()` 和 `protectWatermark()` 逻辑。
+
+```javascript
+// 在 security.js 中新增
+PicAPI.SecurityWatermark = {
+    updating: false,
+    resizeTimer: null,
+    tamperCount: 0,
+    tamperHandling: false,
+    observer: null,
+    bodyObserver: null,
+    checkInterval: null,
+
+    generate(tokenId),                // 生成全屏对角线重复水印
+    show(),                           // 显示水印容器
+    hide(),                           // 隐藏水印容器
+    protect(),                        // 启动 MutationObserver 和定期完整性检查
+    stopProtection(),                 // 停止保护（清理 observer 和 interval）
+    onTampered(reason),               // 篡改处理：清空页面、显示警告、吊销令牌
+    showTamperWarning(reason, count), // 显示 Material 3 风格的篡改警告界面
+    setupResize(),                    // 窗口 resize 时防抖重新生成水印
+};
+```
+
+#### 水印布局
+- 全屏 fixed 定位，`pointer-events: none`，`z-index: 99999`
+- 水印文本：`{tokenId} · {date}`，对角线 -35° 旋转
+- 间距：350px × 120px 网格，确保覆盖整个屏幕
+- 颜色：`rgba(0,0,0,0.04)` 低透明度，不影响阅读
+
+#### 篡改检测
+- MutationObserver 监听水印容器的 childList 和 attributes 变化
+- MutationObserver 监听 body 的 childList 变化（检测容器被删除）
+- 定期检查（每 3 秒）：水印容器是否存在、子元素数量是否低于预期的 80%
+- 检测到篡改时：吊销令牌、清空页面、显示警告
+
+#### HTML (dashboard_v2.php)
+```html
+<!-- 全局安全水印遮罩 -->
+<div id="security-watermark" style="position:fixed;inset:0;pointer-events:none;z-index:99999;overflow:hidden;user-select:none;display:none;"></div>
+```
+
+### 15. 令牌详情面板 - PicAPI.TokenDetail
+
+在 `security.js` 中新增令牌详情面板模块。
+
+```javascript
+// 在 security.js 中新增
+PicAPI.TokenDetail = {
+    update(),                         // 更新面板内容（令牌信息 + 指纹 + 加密 + 证书）
+    setupHover(),                     // 设置 hover 显示/隐藏事件
+    getHTTPSCertificateInfo(),        // 获取 HTTPS 证书信息（协议、密钥交换等）
+};
+```
+
+#### 面板内容
+- 令牌信息：ID、签发时间、过期时间、剩余有效期
+- 客户端指纹：浏览器、屏幕分辨率、语言
+- 加密详情：算法（AES-256-GCM）、密钥交换方式
+- HTTPS 证书（如可用）：颁发者、有效期、协议版本
+- 防复制保护：`user-select: none`，使用 `data-text` 属性覆盖显示
+
+#### HTML (dashboard_v2.php)
+```html
+<!-- 在 token-info-wrapper 内添加 -->
+<div id="token-detail-panel" style="display:none;position:absolute;top:100%;right:0;margin-top:8px;
+    background:#fff;border-radius:8px;box-shadow:0 4px 20px rgba(0,0,0,0.15);
+    padding:12px;min-width:300px;max-width:95vw;width:380px;z-index:100;font-size:11px;
+    user-select:none;">
+    <!-- 动态填充：SSL证书详情、令牌信息、客户端指纹、加密详情 -->
+</div>
+```
+
+### 16. 访问控制加密存储 - PicAPI.EncryptedStorage
+
+在 `crypto.js` 中实现加密存储模块，移植 V1 的 AES-256-GCM 加密和 XOR fallback。
+
+```javascript
+// 在 crypto.js 中新增
+PicAPI.EncryptedStorage = {
+    VERSION_PREFIX: 'v2_',
+    cryptoKey: null,
+
+    async init(),                     // 生成浏览器指纹派生密钥
+    async generateKey(),              // 从浏览器指纹生成 AES-256-GCM 密钥
+    getBrowserFingerprint(),          // 收集浏览器特征（UA + 语言 + 屏幕 + 时区等）
+
+    async setItem(key, value),        // 加密后存入 sessionStorage
+    async getItem(key),               // 从 sessionStorage 读取并解密
+    removeItem(key),                  // 删除条目
+
+    async aesEncrypt(plaintext),      // AES-256-GCM 加密
+    async aesDecrypt(ciphertext),     // AES-256-GCM 解密
+    xorEncrypt(text, seed),           // XOR 混淆 fallback（非 HTTPS 环境）
+    xorDecrypt(text, seed),           // XOR 解混淆
+};
+```
+
+#### 加密流程
+1. 收集浏览器指纹（UA + 语言 + 屏幕分辨率 + 时区 + 平台）
+2. SHA-256 哈希指纹 → 32 字节密钥
+3. `crypto.subtle.importKey('raw', keyBuffer, 'AES-GCM')` 导入密钥
+4. 加密：生成 12 字节随机 IV → `crypto.subtle.encrypt({name:'AES-GCM', iv})` → Base64 编码 `{iv}:{ciphertext}`
+5. 存储：`sessionStorage.setItem(key, VERSION_PREFIX + encrypted)`
+6. 解密：检查 `v2_` 前缀 → 分离 IV 和密文 → `crypto.subtle.decrypt` → 返回明文
+7. Fallback：`crypto.subtle` 不可用时使用 XOR 混淆（`v2_xor_` 前缀）
+
+### 17. 图片预览样式优化
+
+修改 `components.css` 和 `images.js` 中的预览相关样式和逻辑，对齐 V1 的预览体验。
+
+#### CSS 变更 (components.css)
+```css
+/* 预览容器入场/退场动画 */
+#previewContainer {
+    transform: translate3d(0, 0, 0) scale(0.95);
+    opacity: 0;
+    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s cubic-bezier(0.2, 0, 0, 1);
+    will-change: transform, opacity;
+    pointer-events: none;
+}
+#previewContainer.active {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+}
+
+/* 元数据移至左上角，多行显示 */
+#previewModal .preview-meta {
+    position: fixed;
+    top: 4px;
+    left: 4px;
+    background: rgba(0, 0, 0, 0.7);
+    color: #fff;
+    padding: 6px 10px;
+    border-radius: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    z-index: 2000;
+}
+
+/* 关闭按钮改为圆形设计 */
+#previewModal .preview-close {
+    position: absolute;
+    top: 48px;
+    right: 48px;
+    font-size: 16px;
+    line-height: 16px;
+    color: #fff;
+    background: rgba(0, 0, 0, 0.65);
+    padding: 10px;
+    border-radius: 50%;
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+    z-index: 10000;
+    cursor: pointer;
+}
+#previewModal .preview-close:hover {
+    background: rgba(0, 0, 0, 0.8);
+}
+
+/* 预览图片尺寸和交互 */
+.preview-img {
+    max-width: 95vw;
+    max-height: 85vh;
+    user-select: none;
+    will-change: transform;
+    cursor: grab;
+    pointer-events: auto;
+}
+
+/* 退出动画 */
+@keyframes popOut {
+    from { transform: scale(1); opacity: 1; }
+    to { transform: scale(0.9); opacity: 0; }
+}
+```
+
+#### JS 变更 (images.js)
+- `openImagePreview()`: 元数据使用 `innerHTML` 多行格式（文件名/大小/分辨率/分类各占一行 + 刷新按钮）
+- `closePreview()`: 先播放 popOut 动画，延迟后清空容器
+- `refreshPreviewMeta()`: HEAD 请求获取真实文件大小，与数据库值不同时调用 API 同步
+
 ### CSS 变更
 
 #### layout.css - 统一 view-header
@@ -368,6 +651,10 @@ PicAPI.ViewManager = {
 - 上传标签切换样式
 - 密码强度指示器样式
 - 统计卡片网格（访问统计专用）
+- 预览模态框样式优化（入场/退场动画、元数据左上角、圆形关闭按钮、pointer-events）
+- 分片上传进度条样式（速度/ETA 显示）
+- 安全水印遮罩样式
+- 令牌详情面板样式（防复制保护）
 
 #### responsive.css - 新视图适配
 - 访问统计视图移动端布局
@@ -415,6 +702,52 @@ PicAPI.ViewManager = {
     "hash": "abc123",
     "sharpen": 50
 }
+```
+
+### 分片上传初始化请求
+```json
+{
+    "original_name": "photo.jpg",
+    "total_size": 10485760,
+    "chunk_size": 2097152,
+    "total_chunks": 5,
+    "user_id": "admin",
+    "manual_type": "pc"
+}
+```
+
+### 分片上传初始化响应
+```json
+{
+    "success": true,
+    "upload_id": "upload_abc123",
+    "chunk_size": 2097152,
+    "total_chunks": 5
+}
+```
+
+### 分片上传进度查询响应
+```json
+{
+    "success": true,
+    "upload_id": "upload_abc123",
+    "received_chunks": [0, 1, 3],
+    "total_chunks": 5
+}
+```
+
+### 图片替换请求 (FormData)
+```
+image: <WebP blob>
+hash: "abc123"
+username: "admin"
+type: "pc"
+```
+
+### 加密存储格式
+```
+sessionStorage key → "v2_{base64(iv)}:{base64(ciphertext)}"
+fallback key → "v2_xor_{xor_encoded_text}"
 ```
 
 
@@ -491,6 +824,42 @@ PicAPI.ViewManager = {
 *For any* view name string, the FAB should be visible (have "show" class) if and only if the view is "images". For all other view names, the FAB should not have the "show" class.
 **Validates: Requirements 16.2, 16.4**
 
+### Property 18: Chunk splitting correctness
+*For any* file size greater than the chunk size threshold (2MB), the calculated chunk count should equal `Math.ceil(fileSize / chunkSize)`, and given a set of already-received chunk indices, the remaining chunks to upload should be exactly the set difference of all chunk indices minus received indices.
+**Validates: Requirements 18.1, 18.4**
+
+### Property 19: Upload speed and ETA calculation
+*For any* positive elapsed time (seconds) and positive uploaded byte count, the calculated speed should equal `uploadedBytes / elapsedTime`, and for any positive remaining byte count, the ETA should equal `remainingBytes / speed`. Speed should be formatted as KB/s when < 1MB/s, otherwise MB/s.
+**Validates: Requirements 18.5**
+
+### Property 20: Enhance minimum zoom calculation
+*For any* pair of positive container dimensions (containerWidth, containerHeight) and positive image dimensions (imageWidth, imageHeight), the minimum zoom should equal `Math.max(containerWidth/imageWidth, containerHeight/imageHeight)`, ensuring the image always covers the preview container without black borders.
+**Validates: Requirements 19.3**
+
+### Property 21: Viewfinder position and size calculation
+*For any* positive image dimensions, positive thumbnail display dimensions, positive preview container dimensions, valid zoom level, and valid view offset, the viewfinder width should equal `(containerWidth / zoom) * (thumbDisplayWidth / imageWidth)` and the viewfinder position should be proportionally mapped from the view offset to thumbnail coordinates.
+**Validates: Requirements 19.1**
+
+### Property 22: Sharpen identity property
+*For any* valid ImageData (pixel array), applying the sharpen convolution with amount=0 should produce pixel values identical to the input for all non-edge pixels. The sharpen function should be deterministic for the same input.
+**Validates: Requirements 20.1**
+
+### Property 23: Watermark generation completeness
+*For any* non-empty token ID string and valid viewport dimensions (width > 0, height > 0), the generated watermark should contain at least `Math.ceil(width/350) * Math.ceil(height/120)` watermark elements, and each element's text content should contain the token ID.
+**Validates: Requirements 21.1, 21.2**
+
+### Property 24: Token detail panel rendering completeness
+*For any* token data object containing tokenId, issuedTime, expirationTime, and fingerprint fields, the rendered panel HTML should contain the token ID, formatted issued time, formatted expiration time, and all fingerprint fields. When certificate info is provided, the panel should additionally contain the certificate issuer and protocol version.
+**Validates: Requirements 22.2, 22.3, 22.4, 22.5**
+
+### Property 25: AES-256-GCM encryption round-trip
+*For any* non-empty string value, encrypting with AES-256-GCM then decrypting with the same key should produce the original string. The encrypted output should start with the version prefix "v2_".
+**Validates: Requirements 23.1, 23.2, 23.4**
+
+### Property 26: XOR encryption round-trip
+*For any* non-empty string value and any seed string, `xorDecrypt(xorEncrypt(value, seed), seed)` should produce the original value.
+**Validates: Requirements 23.3**
+
 ## Error Handling
 
 ### 前端错误处理
@@ -502,6 +871,12 @@ PicAPI.ViewManager = {
 - URL 上传失败：显示具体错误信息，保留输入内容供重试
 - 管理员操作失败：显示服务器返回的错误信息
 - 封禁 IP 失败：显示错误提示，保留输入内容
+- 分片上传初始化失败：降级为简单 XHR 上传
+- 分片上传单个分片失败：重试最多 3 次，递增延迟（1s, 2s, 4s）
+- 锐化客户端应用失败：显示 Toast 错误，恢复按钮状态
+- 安全水印篡改检测：吊销令牌、清空页面、显示安全违规警告
+- 加密存储解密失败：返回 null，清除损坏条目
+- 令牌详情面板加载失败：静默处理，面板显示"信息不可用"
 
 ### 降级策略
 - Canvas 锐化预览不可用时：提示用户浏览器不支持，禁用锐化功能
@@ -509,6 +884,8 @@ PicAPI.ViewManager = {
 - HEAD 请求获取文件大小失败时：使用数据库中的大小值
 - 缩略图重新生成失败时：静默处理，保留当前显示状态
 - 缩略图手动重新生成轮询超时时：显示错误信息，恢复按钮状态
+- Web Crypto API 不可用时：加密存储降级为 XOR 混淆
+- HTTPS 证书信息不可用时：令牌详情面板隐藏证书区域
 
 ## Testing Strategy
 
@@ -525,6 +902,15 @@ PicAPI.ViewManager = {
 - 模糊检测拉普拉斯方差计算
 - 方向分类逻辑
 - FAB 可见性逻辑
+- 分片计算逻辑（chunk count、remaining chunks）
+- 上传速度/ETA 计算
+- 最小缩放计算
+- 取景框位置/大小计算
+- 锐化卷积核应用
+- 水印生成（元素数量、文本内容）
+- 令牌详情面板渲染
+- XOR 加密/解密
+- AES-256-GCM 加密/解密（需 Web Crypto API 环境）
 
 ### 属性测试 (Property-Based Testing)
 - 使用 fast-check 库

@@ -19,6 +19,10 @@
 - **Blur_Detector**: 模糊图片检测模块，使用拉普拉斯方差算法检测缩略图模糊度
 - **Thumb_Regenerator**: 缩略图重新生成模块，当缩略图加载失败时自动请求服务器重新生成
 - **Mobile_FAB**: 移动端浮动操作按钮，在图片管理页面提供快捷上传入口
+- **Resumable_Uploader**: 分片上传模块，支持大文件断点续传、多线程并发上传
+- **Security_Watermark**: 安全水印遮罩，在访问控制页面覆盖动态水印防止截图泄露
+- **Token_Detail_Panel**: 令牌详情面板，显示 SSL 证书和加密信息
+- **Encrypted_Storage**: 加密存储模块，使用 AES-256-GCM 加密 sessionStorage 中的敏感数据
 
 ## Requirements
 
@@ -219,3 +223,94 @@
 2. WHILE the thumbnail is being regenerated, THE Dashboard_V2 SHALL display a "生成中..." status on the trigger button
 3. WHEN the regeneration task completes successfully, THE Dashboard_V2 SHALL reload the thumbnail with a cache-busting parameter
 4. IF the regeneration task fails, THEN THE Dashboard_V2 SHALL display the error message and restore the button state
+
+### Requirement 18: 分片上传（断点续传）
+
+**User Story:** As a 管理员, I want 大文件通过分片上传并支持断点续传, so that 上传大文件或 ZIP 包时更可靠，网络中断后可以继续上传。
+
+#### Acceptance Criteria
+
+1. WHEN a file exceeds the chunk size threshold (2MB), THE Resumable_Uploader SHALL split the file into chunks and upload them via the init/chunk/complete API flow
+2. THE Resumable_Uploader SHALL support concurrent chunk uploads with a configurable concurrency limit (default 3)
+3. WHEN a chunk upload fails, THE Resumable_Uploader SHALL retry the chunk up to 3 times with incremental delay
+4. WHEN resuming an interrupted upload, THE Resumable_Uploader SHALL query the server for already-received chunks and skip them
+5. WHILE uploading, THE Resumable_Uploader SHALL display upload speed (KB/s or MB/s) and estimated time remaining (ETA)
+6. WHEN a ZIP file is selected for upload, THE Resumable_Uploader SHALL use the same chunked upload flow instead of showing "开发中"
+7. THE Resumable_Uploader SHALL fall back to simple XHR upload if the chunked upload initialization fails
+
+### Requirement 19: 锐化编辑器取景框和缩放
+
+**User Story:** As a 管理员, I want 在锐化编辑器中自由浏览和缩放图片, so that 我可以精确查看锐化效果在图片不同区域的表现。
+
+#### Acceptance Criteria
+
+1. THE Enhance_Modal SHALL display a viewfinder overlay on the thumbnail canvas indicating the currently visible preview region
+2. THE Enhance_Modal SHALL support mouse drag to pan the preview viewport across the full image
+3. THE Enhance_Modal SHALL support mouse wheel zoom in the preview area with a minimum zoom that covers the preview container without black borders
+4. WHEN the user zooms or pans, THE Enhance_Modal SHALL update the viewfinder position and size on the thumbnail in real-time
+5. THE Enhance_Modal SHALL display the current zoom percentage and image dimensions
+6. THE Enhance_Modal SHALL provide a reset zoom button to return to the default zoom level
+
+### Requirement 20: 锐化客户端应用
+
+**User Story:** As a 管理员, I want 锐化效果在客户端生成并上传替换原图, so that 锐化处理更快且不依赖服务端图像处理能力。
+
+#### Acceptance Criteria
+
+1. WHEN the user clicks apply in the Enhance_Modal, THE Dashboard_V2 SHALL render the full-resolution sharpened image on a canvas
+2. THE Dashboard_V2 SHALL export the canvas content as a WebP blob (quality 0.92)
+3. THE Dashboard_V2 SHALL upload the WebP blob via FormData to the /api/admin/images/replace endpoint with hash, username, and type parameters
+4. WHILE the sharpened image is uploading, THE Enhance_Modal SHALL disable the apply button and show a spinner with "上传中" text
+5. WHEN the upload succeeds, THE Dashboard_V2 SHALL close the Enhance_Modal and reload the image list
+
+### Requirement 21: 安全水印遮罩
+
+**User Story:** As a 管理员, I want 访问控制页面显示安全水印, so that 截图泄露时可以追溯来源。
+
+#### Acceptance Criteria
+
+1. WHEN the access control view is activated and a security token is obtained, THE Security_Watermark SHALL generate a full-screen watermark overlay covering the page
+2. THE Security_Watermark SHALL display watermark text containing the token ID and timestamp in a diagonal repeating pattern
+3. THE Security_Watermark SHALL use pointer-events:none to avoid blocking user interactions
+4. WHEN the access control view is deactivated, THE Security_Watermark SHALL hide the watermark overlay
+5. THE Security_Watermark SHALL monitor for DOM tampering (watermark removal or modification) and trigger a security warning if detected
+6. IF watermark tampering is detected, THEN THE Security_Watermark SHALL clear the page content and display a security violation warning
+
+### Requirement 22: 令牌详情面板
+
+**User Story:** As a 管理员, I want 查看安全令牌和加密连接的详细信息, so that 我可以确认访问控制页面的安全状态。
+
+#### Acceptance Criteria
+
+1. THE Token_Detail_Panel SHALL display as a hover panel near the token status indicator in the access control view
+2. THE Token_Detail_Panel SHALL show token ID, issued time, expiration time, and remaining validity
+3. THE Token_Detail_Panel SHALL show client fingerprint information (browser, screen resolution, language)
+4. THE Token_Detail_Panel SHALL show encryption details (algorithm, key exchange method)
+5. WHERE HTTPS certificate information is available, THE Token_Detail_Panel SHALL display certificate issuer, validity period, and protocol version
+6. THE Token_Detail_Panel SHALL use anti-copy protection (user-select: none, data-text attribute overlay)
+
+### Requirement 23: 访问控制加密存储
+
+**User Story:** As a 管理员, I want 敏感的安全令牌数据在浏览器中加密存储, so that 即使 sessionStorage 被读取也无法获取明文令牌。
+
+#### Acceptance Criteria
+
+1. WHEN storing security tokens in sessionStorage, THE Encrypted_Storage SHALL encrypt the data using AES-256-GCM with a browser-fingerprint-derived key
+2. WHEN reading security tokens from sessionStorage, THE Encrypted_Storage SHALL decrypt the data and validate its integrity
+3. IF the Web Crypto API is unavailable (non-HTTPS), THEN THE Encrypted_Storage SHALL fall back to XOR-based obfuscation
+4. THE Encrypted_Storage SHALL use a version prefix (v2_) to distinguish encryption formats and support migration from older formats
+5. IF decryption fails due to key mismatch or data corruption, THEN THE Encrypted_Storage SHALL return null and clear the corrupted entry
+
+### Requirement 24: 图片预览样式优化
+
+**User Story:** As a 管理员, I want 图片预览模态框的样式更美观实用, so that 预览体验接近 V1 的水准，信息展示清晰且交互流畅。
+
+#### Acceptance Criteria
+
+1. THE preview modal SHALL display image metadata at the top-left corner (position: fixed; top: 4px; left: 4px) in a multi-line format showing filename, file size, resolution, and category each on a separate line
+2. THE preview modal close button SHALL use a circular design (width: 36px; height: 36px; border-radius: 50%) with semi-transparent dark background (rgba(0,0,0,0.65)) positioned at top: 48px; right: 48px
+3. THE preview container SHALL use a scale entrance animation (scale 0.95→1.0 with opacity 0→1 transition using cubic-bezier easing)
+4. THE preview container SHALL set pointer-events: none on the container element, with pointer-events: auto only on the preview image and close button to prevent accidental background clicks
+5. THE preview image SHALL use max-width: 95vw and max-height: 85vh to provide adequate viewing area while preserving screen margins
+6. WHEN the preview modal closes, THE Dashboard_V2 SHALL apply a scale-down exit animation (scale 1→0.9 with opacity fade-out) before removing content
+7. WHEN displaying file size in the preview metadata, THE Dashboard_V2 SHALL perform a HEAD request to obtain the real file size and sync it with the database if the value differs

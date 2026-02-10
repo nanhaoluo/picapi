@@ -423,6 +423,187 @@
 - [x] 26. Final Checkpoint - 全面验证所有新增功能
   - 确保所有功能正常工作，所有测试通过，如有问题请询问用户。
 
+- [-] 27. 图片预览样式优化 - 对齐 V1 预览体验
+  - [x] 27.1 在 `components.css` 中更新预览模态框样式
+    - 预览容器添加入场动画：`transform: scale(0.95); opacity: 0` → `scale(1); opacity: 1`，使用 `cubic-bezier(0.16, 1, 0.3, 1)` 缓动
+    - 元数据移至左上角：`position: fixed; top: 4px; left: 4px; background: rgba(0,0,0,0.7)`
+    - 关闭按钮改为圆形：`width: 36px; height: 36px; border-radius: 50%; background: rgba(0,0,0,0.65); top: 48px; right: 48px`
+    - 预览图片尺寸：`max-width: 95vw; max-height: 85vh`
+    - 容器 `pointer-events: none`，图片和关闭按钮 `pointer-events: auto`
+    - 添加退出动画 `@keyframes popOut`
+    - _Requirements: 24.1, 24.2, 24.3, 24.4, 24.5_
+  - [x] 27.2 在 `images.js` 中更新预览元数据为多行格式
+    - 元数据使用多行 HTML：文件名、大小、分辨率、分类各占一行（`<br>` 分隔）
+    - 添加刷新按钮到元数据末尾
+    - _Requirements: 24.1_
+  - [x] 27.3 在 `images.js` 中更新 `openImagePreview` 添加入场动画
+    - 图片加载完成后给 `previewContainer` 添加 `active` class 触发动画
+    - _Requirements: 24.3_
+  - [x] 27.4 在 `images.js` 中更新 `closePreview` 添加退出动画
+    - 关闭时先播放 popOut 动画（scale 1→0.9 + opacity fade-out）
+    - 动画完成后（约 200ms）再清空容器内容
+    - _Requirements: 24.6_
+  - [x] 27.5 在 `images.js` 中更新 `refreshPreviewMeta` 添加 HEAD 请求获取真实文件大小
+    - HEAD 请求获取 Content-Length
+    - 与数据库值不同时调用 API 同步更新
+    - 失败时使用数据库中的大小值
+    - _Requirements: 24.7_
+
+- [ ] 28. Checkpoint - 确保预览样式优化正常
+  - 确保预览入场/退场动画流畅，元数据显示正确，如有问题请询问用户。
+
+- [ ] 29. 分片上传（断点续传）
+  - [ ] 29.1 在 `upload.js` 中实现 `PicAPI.ResumableUploader` 模块
+    - 常量定义：`CHUNK_SIZE = 2MB`、`CONCURRENCY = 3`、`MAX_RETRIES = 3`
+    - `upload(file, userId, manualType, onProgress)`: 判断文件大小，超过阈值走分片流程
+    - `initUpload()`: POST `/api/admin/upload/init` 获取 upload_id
+    - `uploadChunk()`: POST `/api/admin/upload/chunk` 上传单个分片，带重试（递增延迟 1s/2s/4s）
+    - `completeUpload()`: POST `/api/admin/upload/complete` 完成上传
+    - `queryProgress()`: GET `/api/admin/upload/progress` 查询已上传分片（断点续传）
+    - 并发控制：最多 CONCURRENCY 个分片同时上传
+    - 安全：upload_id 必须验证格式，分片索引必须在有效范围内
+    - _Requirements: 18.1, 18.2, 18.3, 18.4, 18.7_
+  - [ ] 29.2 在 `upload.js` 中实现上传速度和 ETA 计算
+    - `calculateSpeed(startTime, uploadedBytes)`: 返回格式化的速度字符串（KB/s 或 MB/s）
+    - `calculateETA(speed, remainingBytes)`: 返回格式化的剩余时间字符串
+    - 在上传进度回调中更新速度和 ETA 显示
+    - _Requirements: 18.5_
+  - [ ] 29.3 在 `upload.js` 中修改 ZIP 上传逻辑
+    - 移除 ZIP 上传的"开发中"提示
+    - ZIP 文件使用相同的分片上传流程
+    - _Requirements: 18.6_
+  - [ ] 29.4 在 `upload.js` 中集成分片上传到现有上传流程
+    - 修改 `startBatchUpload` 或 `uploadSingleFile`，文件大小 > 2MB 时调用 `ResumableUploader.upload()`
+    - 初始化失败时降级为简单 XHR 上传
+    - _Requirements: 18.1, 18.7_
+
+- [ ]* 29.5 编写属性测试：分片计算正确性
+    - **Property 18: Chunk splitting correctness**
+    - **Validates: Requirements 18.1, 18.4**
+
+- [ ]* 29.6 编写属性测试：上传速度和 ETA 计算
+    - **Property 19: Upload speed and ETA calculation**
+    - **Validates: Requirements 18.5**
+
+- [ ] 30. 锐化编辑器取景框和缩放增强
+  - [ ] 30.1 在 `images.js` 中增强锐化模态框的取景框功能
+    - 添加 `enhanceZoom`、`enhanceViewOffset`、`enhanceDragging` 状态变量
+    - 实现 `setupEnhanceInteractions()`: 预览区域的鼠标拖拽和滚轮缩放事件
+    - 实现 `updateViewfinder()`: 根据缩放和偏移计算取景框在缩略图上的位置和大小
+    - 实现 `updateEnhanceCanvasTransform()`: 应用缩放和偏移到预览 canvas
+    - 实现 `updateZoomDisplay()`: 更新缩放百分比文本
+    - 实现 `resetEnhanceZoom()`: 重置缩放到默认级别
+    - 最小缩放 = max(容器宽/图宽, 容器高/图高)，最大缩放 = 4x
+    - 安全：缩放值和偏移量必须 clamp 到有效范围
+    - _Requirements: 19.1, 19.2, 19.3, 19.4, 19.5, 19.6_
+  - [ ] 30.2 在 `dashboard_v2.php` 中更新锐化模态框 HTML
+    - 添加取景框元素 `#enhanceViewfinder`（半透明叠加在缩略图 canvas 上）
+    - 添加缩放百分比显示和图片尺寸显示
+    - 添加重置缩放按钮
+    - _Requirements: 19.1, 19.5, 19.6_
+
+- [ ]* 30.3 编写属性测试：最小缩放计算
+    - **Property 20: Enhance minimum zoom calculation**
+    - **Validates: Requirements 19.3**
+
+- [ ]* 30.4 编写属性测试：取景框位置和大小计算
+    - **Property 21: Viewfinder position and size calculation**
+    - **Validates: Requirements 19.1**
+
+- [ ] 31. 锐化客户端应用
+  - [ ] 31.1 在 `images.js` 中增强 `applyEnhancement()` 方法
+    - 在全分辨率 canvas 上绘制原图并应用卷积锐化
+    - `canvas.toBlob('image/webp', 0.92)` 导出 WebP blob
+    - 构建 FormData（image blob + hash + username + type）
+    - POST `/api/admin/images/replace` 上传替换
+    - 上传中禁用按钮并显示 spinner + "上传中"
+    - 成功后关闭模态框并刷新图片列表
+    - 安全：hash 必须验证格式，API 调用携带 CSRF token
+    - _Requirements: 20.1, 20.2, 20.3, 20.4, 20.5_
+  - [ ] 31.2 在 `images.js` 中实现 `applySharpen(imageData, amount)` 纯函数
+    - 3x3 卷积核：`[0, -a, 0, -a, 1+4a, -a, 0, -a, 0]`
+    - 逐像素应用，边缘像素直接复制
+    - 输出值 clamp 到 [0, 255]
+    - _Requirements: 20.1_
+
+- [ ]* 31.3 编写属性测试：锐化恒等性
+    - **Property 22: Sharpen identity property**
+    - **Validates: Requirements 20.1**
+
+- [ ] 32. Checkpoint - 确保分片上传和锐化增强功能正常
+  - 确保所有测试通过，如有问题请询问用户。
+
+- [ ] 33. 安全水印遮罩
+  - [ ] 33.1 在 `dashboard_v2.php` 中添加安全水印容器 HTML
+    - 在 body 内添加 `#security-watermark` 元素
+    - `position: fixed; inset: 0; pointer-events: none; z-index: 99999; display: none`
+    - _Requirements: 21.1, 21.3_
+  - [ ] 33.2 在 `security.js` 中实现 `PicAPI.SecurityWatermark` 模块
+    - `generate(tokenId)`: 计算网格（350px × 120px 间距），生成对角线旋转水印元素
+    - `show()` / `hide()`: 显示/隐藏水印容器
+    - `protect()`: 启动 MutationObserver 监听容器和 body 变化 + 定期完整性检查（每 3 秒）
+    - `stopProtection()`: 清理 observer 和 interval
+    - `onTampered(reason)`: 吊销令牌、清空页面、显示警告
+    - `showTamperWarning(reason, count)`: Material 3 风格的安全违规警告界面
+    - `setupResize()`: 窗口 resize 防抖重新生成水印
+    - 安全：水印更新时设置 `updating` 标志避免误触发篡改检测
+    - _Requirements: 21.1, 21.2, 21.3, 21.4, 21.5, 21.6_
+
+- [ ]* 33.3 编写属性测试：水印生成完整性
+    - **Property 23: Watermark generation completeness**
+    - **Validates: Requirements 21.1, 21.2**
+
+- [ ] 34. 令牌详情面板
+  - [ ] 34.1 在 `dashboard_v2.php` 中添加令牌详情面板 HTML
+    - 在 `token-info-wrapper` 内添加 `#token-detail-panel` 元素
+    - 包含 SSL 证书详情、令牌信息、客户端指纹、加密详情区域
+    - 使用 `user-select: none` 和 `data-text` 属性防复制
+    - _Requirements: 22.1, 22.6_
+  - [ ] 34.2 在 `security.js` 中实现 `PicAPI.TokenDetail` 模块
+    - `update()`: 填充令牌 ID、签发/过期时间、剩余有效期、客户端指纹、加密详情
+    - `setupHover()`: mouseenter 显示面板、mouseleave 隐藏面板
+    - `getHTTPSCertificateInfo()`: 获取协议、密钥交换等信息
+    - 有 HTTPS 证书信息时显示证书区域，否则隐藏
+    - 安全：所有动态内容使用 `textContent` 或 `data-text` 属性渲染
+    - _Requirements: 22.2, 22.3, 22.4, 22.5, 22.6_
+
+- [ ]* 34.3 编写属性测试：令牌详情面板渲染完整性
+    - **Property 24: Token detail panel rendering completeness**
+    - **Validates: Requirements 22.2, 22.3, 22.4, 22.5**
+
+- [ ] 35. 访问控制加密存储
+  - [ ] 35.1 在 `crypto.js` 中实现 `PicAPI.EncryptedStorage` 模块
+    - `init()`: 生成浏览器指纹派生密钥
+    - `generateKey()`: SHA-256 哈希浏览器指纹 → 导入为 AES-256-GCM 密钥
+    - `getBrowserFingerprint()`: 收集 UA + 语言 + 屏幕分辨率 + 时区 + 平台
+    - `setItem(key, value)`: AES-256-GCM 加密 → `v2_{iv}:{ciphertext}` 存入 sessionStorage
+    - `getItem(key)`: 读取 → 检查 `v2_` 前缀 → 解密 → 返回明文
+    - `removeItem(key)`: 删除条目
+    - 安全：解密失败时返回 null 并清除损坏条目，密钥不可导出
+    - _Requirements: 23.1, 23.2, 23.4, 23.5_
+  - [ ] 35.2 在 `crypto.js` 中实现 XOR fallback
+    - `xorEncrypt(text, seed)`: XOR 混淆编码
+    - `xorDecrypt(text, seed)`: XOR 解混淆
+    - 当 `crypto.subtle` 不可用时（非 HTTPS）自动使用 XOR fallback
+    - 存储格式：`v2_xor_{encoded}`
+    - _Requirements: 23.3_
+  - [ ] 35.3 在 `security.js` 中集成加密存储到访问控制流程
+    - 令牌获取后使用 `EncryptedStorage.setItem()` 存储
+    - 令牌读取使用 `EncryptedStorage.getItem()`
+    - 令牌吊销/过期时使用 `EncryptedStorage.removeItem()` 清除
+    - _Requirements: 23.1, 23.2_
+
+- [ ]* 35.4 编写属性测试：AES-256-GCM 加密往返
+    - **Property 25: AES-256-GCM encryption round-trip**
+    - **Validates: Requirements 23.1, 23.2, 23.4**
+
+- [ ]* 35.5 编写属性测试：XOR 加密往返
+    - **Property 26: XOR encryption round-trip**
+    - **Validates: Requirements 23.3**
+
+- [ ] 36. Final Checkpoint - 全面验证所有 R18-R24 新增功能
+  - 确保所有功能正常工作，所有测试通过，如有问题请询问用户。
+
 ## Notes
 
 - Tasks marked with `*` are optional and can be skipped for faster MVP

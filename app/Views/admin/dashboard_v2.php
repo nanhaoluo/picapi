@@ -383,7 +383,7 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 	<div class="modal" id="previewModal" onclick="if(event.target===this)PicAPI.Images.closePreview()">
 		<div class="preview-close" onclick="PicAPI.Images.closePreview()">&times;</div>
 		<div class="preview-meta" id="previewMeta"></div>
-		<div id="previewContainer" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;"></div>
+		<div id="previewContainer" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;pointer-events:none;"></div>
 	</div>
 
 	<!-- Context Menu -->

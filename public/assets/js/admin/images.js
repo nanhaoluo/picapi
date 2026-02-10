@@ -624,7 +624,6 @@ window.PicAPI.Images = {
     _loadDirectPreview(container, metaEl, img, url, previewId) {
         const imgEl = new Image();
         imgEl.className = 'preview-img';
-        imgEl.style.cssText = 'max-width:90vw;max-height:90vh;object-fit:contain;cursor:grab;';
 
         imgEl.onload = () => {
             if (this.currentPreviewId !== previewId) return;
@@ -633,11 +632,16 @@ window.PicAPI.Images = {
             this.currentPreviewResolution = imgEl.naturalWidth + 'x' + imgEl.naturalHeight;
             this.setupPreviewInteractions(imgEl);
             this._renderPreviewMeta(metaEl, img);
+            // Trigger entrance animation
+            requestAnimationFrame(() => {
+                container.classList.add('active');
+            });
         };
 
         imgEl.onerror = () => {
             if (this.currentPreviewId !== previewId) return;
             container.innerHTML = '<p style="color:rgba(255,255,255,0.7);">加载图片失败</p>';
+            container.classList.add('active');
         };
 
         imgEl.src = url;
@@ -646,12 +650,12 @@ window.PicAPI.Images = {
     _loadRedirectPreview(container, metaEl, img, url, previewId) {
         if (!url) {
             container.innerHTML = '<p style="color:rgba(255,255,255,0.7);">301 跳转地址为空</p>';
+            container.classList.add('active');
             return;
         }
 
         const imgEl = new Image();
         imgEl.className = 'preview-img';
-        imgEl.style.cssText = 'max-width:90vw;max-height:90vh;object-fit:contain;cursor:grab;';
 
         imgEl.onload = () => {
             if (this.currentPreviewId !== previewId) return;
@@ -660,6 +664,10 @@ window.PicAPI.Images = {
             this.currentPreviewResolution = imgEl.naturalWidth + 'x' + imgEl.naturalHeight;
             this.setupPreviewInteractions(imgEl);
             this._renderPreviewMeta(metaEl, img);
+            // Trigger entrance animation
+            requestAnimationFrame(() => {
+                container.classList.add('active');
+            });
         };
 
         imgEl.onerror = () => {
@@ -687,6 +695,7 @@ window.PicAPI.Images = {
             container.innerHTML = '';
             container.appendChild(fallback);
             this._renderPreviewMeta(metaEl, img);
+            container.classList.add('active');
         };
 
         imgEl.src = url;
@@ -1111,19 +1120,34 @@ window.PicAPI.Images = {
         // Increment ID to cancel any pending loads
         this.currentPreviewId++;
 
-        // Remove active class (triggers CSS fade-out)
-        modal.classList.remove('active');
+        const container = document.getElementById('previewContainer');
 
-        // Clean up after animation completes
+        // Play popOut exit animation on container
+        if (container) {
+            container.classList.remove('active');
+            container.style.animation = 'popOut 0.2s cubic-bezier(0.2, 0, 0, 1) forwards';
+        }
+
+        // Wait for exit animation to complete, then clean up
+        const ANIM_DURATION = 220;
         setTimeout(() => {
-            const container = document.getElementById('previewContainer');
+            // Remove modal active class
+            modal.classList.remove('active');
+
             if (container) {
+                // Clear animation style
+                container.style.animation = '';
+
                 // Revoke any Object URLs
                 const imgs = container.querySelectorAll('img');
                 for (let i = 0; i < imgs.length; i++) {
                     const src = imgs[i].src || '';
                     if (src.startsWith('blob:')) {
                         URL.revokeObjectURL(src);
+                    }
+                    // Clean up event listeners
+                    if (imgs[i]._previewCleanup) {
+                        imgs[i]._previewCleanup();
                     }
                 }
                 container.innerHTML = '';
@@ -1134,7 +1158,7 @@ window.PicAPI.Images = {
             // Reset state
             this.previewState = { scale: 1, pX: 0, pY: 0, isDragging: false, startX: 0, startY: 0 };
             this.currentPreviewResolution = '';
-        }, 350);
+        }, ANIM_DURATION);
     },
 
     setupPreviewInteractions(el) {
@@ -1201,19 +1225,34 @@ window.PicAPI.Images = {
         const type = img.type || '-';
         const resolution = this.currentPreviewResolution || '-';
 
-        // Build meta using textContent for XSS safety
+        // Build multi-line meta display
         metaEl.innerHTML = '';
 
-        const infoSpan = document.createElement('span');
-        infoSpan.textContent = `${filename} | ${category}/${type} | ${resolution}`;
-        metaEl.appendChild(infoSpan);
+        // Line 1: filename
+        const line1 = document.createElement('span');
+        line1.textContent = filename;
+        metaEl.appendChild(line1);
 
-        // File size via HEAD request
+        // Line 2: file size (populated async)
+        metaEl.appendChild(document.createElement('br'));
         const sizeSpan = document.createElement('span');
-        sizeSpan.style.marginLeft = '8px';
-        sizeSpan.textContent = '';
+        sizeSpan.className = 'preview-meta-size';
+        sizeSpan.textContent = '大小: 获取中...';
         metaEl.appendChild(sizeSpan);
 
+        // Line 3: resolution
+        metaEl.appendChild(document.createElement('br'));
+        const resSpan = document.createElement('span');
+        resSpan.textContent = '分辨率: ' + resolution;
+        metaEl.appendChild(resSpan);
+
+        // Line 4: category/type
+        metaEl.appendChild(document.createElement('br'));
+        const catSpan = document.createElement('span');
+        catSpan.textContent = '分类: ' + category + '/' + type;
+        metaEl.appendChild(catSpan);
+
+        // Fetch real file size via HEAD request
         const isRedirect = (img.mime_type === 'application/x-url-redirect') || img.is_redirect;
         if (!isRedirect) {
             const url = `/uploads/${img.username}/${img.type}/${img.hash}.webp`;
@@ -1221,16 +1260,23 @@ window.PicAPI.Images = {
                 .then(res => {
                     const len = res.headers.get('content-length');
                     if (len) {
-                        sizeSpan.textContent = '| ' + PicAPI.Utils.formatBytes(parseInt(len, 10));
+                        sizeSpan.textContent = '大小: ' + PicAPI.Utils.formatBytes(parseInt(len, 10));
+                    } else {
+                        sizeSpan.textContent = '大小: -';
                     }
                 })
-                .catch(() => { /* ignore */ });
+                .catch(() => {
+                    sizeSpan.textContent = '大小: -';
+                });
+        } else {
+            sizeSpan.textContent = '大小: 301 跳转';
         }
 
-        // Refresh button
+        // Refresh button on new line
+        metaEl.appendChild(document.createElement('br'));
         const refreshBtn = document.createElement('span');
-        refreshBtn.style.cssText = 'margin-left:12px;cursor:pointer;opacity:0.7;';
-        refreshBtn.textContent = '🔄';
+        refreshBtn.style.cssText = 'cursor:pointer;opacity:0.7;font-size:11px;';
+        refreshBtn.textContent = '🔄 刷新';
         refreshBtn.title = '刷新元数据';
         refreshBtn.onclick = (e) => this.refreshPreviewMeta(e, img);
         metaEl.appendChild(refreshBtn);
@@ -1238,7 +1284,45 @@ window.PicAPI.Images = {
 
     async refreshPreviewMeta(event, img) {
         if (event) event.stopPropagation();
+        if (!img || !img.hash) return;
+
         const metaEl = document.getElementById('previewMeta');
+        if (!metaEl) return;
+
+        const isRedirect = (img.mime_type === 'application/x-url-redirect') || img.is_redirect;
+
+        // Perform HEAD request to get real file size and sync if needed
+        if (!isRedirect) {
+            const url = `/uploads/${img.username}/${img.type}/${img.hash}.webp`;
+            try {
+                const headRes = await fetch(url, { method: 'HEAD' });
+                const contentLength = headRes.headers.get('content-length');
+                if (contentLength) {
+                    const realSize = parseInt(contentLength, 10);
+                    const dbSize = img.file_size ? parseInt(img.file_size, 10) : 0;
+
+                    // Sync with database if sizes differ
+                    if (dbSize > 0 && realSize !== dbSize) {
+                        fetch('/api/admin/images/sync-size', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                            },
+                            body: JSON.stringify({ hash: img.hash, size: realSize })
+                        }).catch(() => { /* ignore sync errors */ });
+                    }
+
+                    // Update img object with real size for display
+                    img.file_size = realSize;
+                }
+            } catch (e) {
+                // Use database size as fallback
+                console.warn('HEAD request failed:', e);
+            }
+        }
+
+        // Re-render meta with updated data
         this._renderPreviewMeta(metaEl, img);
         PicAPI.UI.showToast('元数据已刷新', 'success');
     },
