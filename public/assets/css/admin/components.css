@@ -7,7 +7,8 @@
 /* ========================================
    Glass Card
    ======================================== */
-.card {
+.card,
+.glass-card {
 	background: var(--glass-bg);
 	backdrop-filter: var(--glass-blur);
 	-webkit-backdrop-filter: var(--glass-blur);
@@ -21,7 +22,8 @@
 	will-change: transform;
 }
 
-.card:hover {
+.card:hover,
+.glass-card:hover {
 	transform: translate3d(0, -2px, 0);
 	box-shadow: var(--shadow-2);
 }
@@ -37,7 +39,13 @@
 .stat-label {
 	font-size: 13px;
 	color: var(--md-on-surface-variant);
-	margin-top: 4px;
+	margin-top: 0;
+}
+
+/* Stat cards should not hover-lift by default */
+.stat-card:hover {
+	transform: none;
+	box-shadow: var(--shadow-1);
 }
 
 /* ========================================
@@ -465,13 +473,14 @@ select {
 }
 
 .api-info {
-	padding: 20px;
+	padding: 16px;
 }
 
 .api-title {
-	font-size: 18px;
-	font-weight: bold;
-	margin-bottom: 10px;
+	font-size: 15px;
+	font-weight: 600;
+	margin-bottom: 8px;
+	line-height: 1.3;
 }
 
 .api-code {
@@ -485,16 +494,17 @@ select {
 
 .api-actions {
 	display: flex;
-	gap: 8px;
+	gap: 6px;
 	align-items: center;
 	margin-top: 10px;
 	flex-wrap: wrap;
 }
 
 .api-actions .btn {
-	padding: 6px 10px;
-	font-size: 12px;
-	height: 28px;
+	padding: 4px 8px;
+	font-size: 11px;
+	height: 26px;
+	border-radius: var(--radius-sm);
 }
 
 /* ========================================
@@ -830,6 +840,15 @@ select {
 	margin-top: 2px;
 }
 
+.queue-summary {
+	font-size: 13px;
+	color: var(--md-on-surface-variant);
+	margin-bottom: 12px;
+	padding: 8px 12px;
+	background: var(--md-surface-variant);
+	border-radius: var(--radius-sm);
+}
+
 /* ========================================
    Upload Floating Indicator
    ======================================== */
@@ -975,4 +994,248 @@ select {
 
 .access-stats-grid .card {
 	margin-bottom: 0;
+}
+
+.access-stats-cards-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+	gap: 16px;
+	margin-bottom: 16px;
+}
+
+.access-stats-cards-grid .section-card {
+	margin-bottom: 0;
+}
+
+/* ========================================
+   Stat Card Enhanced
+   ======================================== */
+.stat-card-header {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-bottom: 8px;
+}
+
+.stat-icon {
+	width: 36px;
+	height: 36px;
+	border-radius: var(--radius-sm);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+}
+
+.stat-icon svg {
+	width: 18px;
+	height: 18px;
+}
+
+.stat-icon-primary {
+	background: rgba(0, 137, 123, 0.12);
+	color: var(--md-primary);
+}
+
+.stat-icon-secondary {
+	background: rgba(255, 138, 101, 0.12);
+	color: var(--md-secondary);
+}
+
+.stat-icon-tertiary {
+	background: rgba(255, 179, 0, 0.12);
+	color: var(--md-tertiary);
+}
+
+.stat-icon-danger {
+	background: rgba(198, 40, 40, 0.12);
+	color: var(--md-error);
+}
+
+[data-theme="dark"] .stat-icon-primary {
+	background: rgba(77, 182, 172, 0.15);
+}
+
+[data-theme="dark"] .stat-icon-secondary {
+	background: rgba(255, 171, 145, 0.15);
+}
+
+[data-theme="dark"] .stat-icon-tertiary {
+	background: rgba(255, 213, 79, 0.15);
+}
+
+[data-theme="dark"] .stat-icon-danger {
+	background: rgba(239, 83, 80, 0.15);
+}
+
+.stat-card-clickable {
+	cursor: pointer;
+	transition: transform 0.2s var(--anim-easing),
+		box-shadow 0.2s var(--anim-easing),
+		background 0.15s var(--anim-easing);
+}
+
+.stat-card-clickable:hover {
+	background: var(--state-hover);
+}
+
+.stat-card-clickable:active {
+	transform: scale(0.98);
+}
+
+/* ========================================
+   Section Card (titled glass-card)
+   ======================================== */
+.section-card {
+	margin-bottom: 24px;
+}
+
+.section-card-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 16px;
+}
+
+.section-card-title {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--md-on-surface);
+}
+
+.section-card-title svg {
+	color: var(--md-primary);
+	flex-shrink: 0;
+}
+
+.section-card-title h3 {
+	font-size: 16px;
+	font-weight: 600;
+	margin: 0;
+}
+
+/* ========================================
+   API Filter Bar
+   ======================================== */
+.api-filter-bar {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	margin-bottom: 16px;
+	flex-wrap: wrap;
+}
+
+.api-filter-bar .md-input {
+	flex: 1;
+	min-width: 150px;
+}
+
+/* ========================================
+   Modal Form Layout
+   ======================================== */
+.modal-form {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin-top: 16px;
+}
+
+.modal-form .md-input {
+	width: 100%;
+}
+
+.modal-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 10px;
+	margin-top: 8px;
+}
+
+/* ========================================
+   Firewall Status Grid
+   ======================================== */
+.firewall-status-grid {
+	display: flex;
+	gap: 32px;
+	flex-wrap: wrap;
+}
+
+.firewall-status-item {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.firewall-status-label {
+	font-size: 13px;
+	color: var(--md-on-surface-variant);
+}
+
+.firewall-status-value {
+	font-size: 20px;
+	font-weight: 600;
+}
+
+/* ========================================
+   Ban IP Inline Form
+   ======================================== */
+.ban-ip-inline {
+	display: flex;
+	gap: 8px;
+	margin-bottom: 16px;
+}
+
+.ban-ip-inline .md-input {
+	flex: 1;
+}
+
+/* ========================================
+   Rate Limit Inline Form
+   ======================================== */
+.rate-limit-inline {
+	display: flex;
+	gap: 16px;
+	align-items: flex-end;
+	flex-wrap: wrap;
+}
+
+/* ========================================
+   Modal Header Row
+   ======================================== */
+.modal-header-row {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	margin-bottom: 4px;
+}
+
+/* ========================================
+   Upload Modal Enhancements
+   ======================================== */
+.upload-tab-content {
+	margin-top: 16px;
+}
+
+.upload-hint {
+	font-size: 12px;
+	color: var(--md-on-surface-variant);
+	margin-top: 8px;
+}
+
+.upload-options {
+	display: flex;
+	gap: 16px;
+	margin-top: 20px;
+}
+
+.upload-option-item {
+	flex: 1;
+}
+
+.upload-option-label {
+	font-size: 13px;
+	color: var(--md-on-surface-variant);
+	display: block;
+	margin-bottom: 4px;
 }

@@ -326,24 +326,42 @@ PicAPI.AccessStats = {
 			'<button class="btn btn-sm" onclick="PicAPI.AccessStats.loadStats()">刷新</button>' +
 			'<button class="btn btn-sm btn-danger" onclick="PicAPI.AccessStats.cleanupLogs()">清理日志</button>' +
 			'</div></div>' +
+			'<div style="padding:0 24px 24px;">' +
 			'<div class="stats-grid" id="access-stats-summary"></div>' +
-			'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-bottom:16px;">' +
-			'<div class="glass-card"><h4 style="margin-bottom:8px;">端点分布</h4><div id="access-endpoints"></div></div>' +
-			'<div class="glass-card"><h4 style="margin-bottom:8px;">每日趋势</h4><div id="access-trend"></div></div>' +
-			'<div class="glass-card"><h4 style="margin-bottom:8px;">浏览器统计</h4><div id="access-browsers"></div></div>' +
-			'<div class="glass-card"><h4 style="margin-bottom:8px;">设备类型</h4><div id="access-devices"></div></div>' +
-			'<div class="glass-card"><h4 style="margin-bottom:8px;">来源统计</h4><div id="access-referers"></div></div>' +
+			'<div class="access-stats-cards-grid">' +
+			'<div class="glass-card section-card"><div class="section-card-header"><div class="section-card-title">' +
+			'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>' +
+			'<h3>端点分布</h3></div></div><div id="access-endpoints"></div></div>' +
+			'<div class="glass-card section-card"><div class="section-card-header"><div class="section-card-title">' +
+			'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>' +
+			'<h3>每日趋势</h3></div></div><div id="access-trend"></div></div>' +
+			'<div class="glass-card section-card"><div class="section-card-header"><div class="section-card-title">' +
+			'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>' +
+			'<h3>浏览器统计</h3></div></div><div id="access-browsers"></div></div>' +
+			'<div class="glass-card section-card"><div class="section-card-header"><div class="section-card-title">' +
+			'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>' +
+			'<h3>设备类型</h3></div></div><div id="access-devices"></div></div>' +
+			'<div class="glass-card section-card"><div class="section-card-header"><div class="section-card-title">' +
+			'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>' +
+			'<h3>来源统计</h3></div></div><div id="access-referers"></div></div>' +
 			'</div>' +
-			'<div class="glass-card" style="margin-bottom:16px;"><h4 style="margin-bottom:8px;">热门 IP</h4>' +
+			'<div class="glass-card section-card"><div class="section-card-header"><div class="section-card-title">' +
+			'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>' +
+			'<h3>热门 IP</h3></div></div>' +
 			'<div class="table-container"><table><thead><tr><th>IP</th><th>请求数</th><th class="mobile-hide">客户端</th></tr></thead>' +
 			'<tbody id="access-top-ips"></tbody></table></div></div>' +
-			'<div class="glass-card" style="margin-bottom:16px;"><h4 style="margin-bottom:8px;">访问日志</h4>' +
+			'<div class="glass-card section-card"><div class="section-card-header"><div class="section-card-title">' +
+			'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>' +
+			'<h3>访问日志</h3></div></div>' +
 			'<div class="table-container"><table><thead><tr><th>时间</th><th>分类</th><th class="mobile-hide">端点</th>' +
 			'<th class="mobile-hide">类型</th><th>IP</th><th class="mobile-hide">客户端</th><th class="mobile-hide">来源</th></tr></thead>' +
 			'<tbody id="access-logs-tbody"></tbody></table></div>' +
 			'<div id="access-logs-pagination" class="pagination" style="margin-top:12px;"></div></div>' +
-			'<div class="glass-card" id="access-health-section"><h4 style="margin-bottom:8px;">健康检查</h4>' +
-			'<div id="access-health-content"><button class="btn btn-sm" onclick="PicAPI.AccessStats.loadHealthCheck()">运行检查</button></div></div>';
+			'<div class="glass-card section-card" id="access-health-section"><div class="section-card-header"><div class="section-card-title">' +
+			'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>' +
+			'<h3>健康检查</h3></div></div>' +
+			'<div id="access-health-content"><button class="btn btn-sm" onclick="PicAPI.AccessStats.loadHealthCheck()">运行检查</button></div></div>' +
+			'</div>';
 	},
 
 	async loadStats() {

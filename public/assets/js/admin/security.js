@@ -31,6 +31,9 @@ PicAPI.Security = {
 
 			// Load firewall configuration
 			await this._loadFirewallConfig(container);
+
+			// Load admin users list
+			this.loadAdmins();
 		} catch (error) {
 			console.error('Access control init failed:', error);
 			container.innerHTML = '<div class="glass-card" style="text-align:center;padding:40px;"><p style="color:var(--md-error);">加载访问控制失败</p><button class="btn btn-primary" id="access-control-retry-btn" style="margin-top:16px;">重试</button></div>';
@@ -74,30 +77,41 @@ PicAPI.Security = {
 		const config = data?.config || {};
 
 		container.innerHTML = `
-			<div class="glass-card" style="margin-bottom:16px;">
-				<h3 style="margin-bottom:16px;">防火墙状态</h3>
-				<div style="display:flex;gap:24px;flex-wrap:wrap;">
-					<div>
-						<div style="font-size:13px;color:var(--on-surface-variant);">状态</div>
-						<div style="font-size:18px;font-weight:600;color:var(--md-success);">运行中</div>
+			<div class="glass-card section-card">
+				<div class="section-card-header">
+					<div class="section-card-title">
+						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+						<h3>防火墙状态</h3>
 					</div>
-					<div>
-						<div style="font-size:13px;color:var(--on-surface-variant);">封禁 IP 数</div>
-						<div style="font-size:18px;font-weight:600;">${rules.length}</div>
+				</div>
+				<div class="firewall-status-grid">
+					<div class="firewall-status-item">
+						<div class="firewall-status-label">状态</div>
+						<div class="firewall-status-value" style="color:var(--md-success);">运行中</div>
 					</div>
-					<div>
-						<div style="font-size:13px;color:var(--on-surface-variant);">速率限制</div>
-						<div style="font-size:18px;font-weight:600;">${config.rate_limit || 60} req/min</div>
+					<div class="firewall-status-item">
+						<div class="firewall-status-label">封禁 IP 数</div>
+						<div class="firewall-status-value">${rules.length}</div>
+					</div>
+					<div class="firewall-status-item">
+						<div class="firewall-status-label">速率限制</div>
+						<div class="firewall-status-value">${config.rate_limit || 60} req/min</div>
 					</div>
 				</div>
 			</div>
 
-			<div class="glass-card" style="margin-bottom:16px;">
-				<h3 style="margin-bottom:16px;">封禁 IP 管理</h3>
-				<div style="display:flex;gap:8px;margin-bottom:16px;">
-					<input type="text" id="ban-ip-input" class="md-input" placeholder="输入 IP 地址" style="flex:1;">
+			<div class="glass-card section-card">
+				<div class="section-card-header">
+					<div class="section-card-title">
+						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+						<h3>封禁 IP 管理</h3>
+					</div>
+				</div>
+				<div class="ban-ip-inline">
+					<input type="text" id="ban-ip-input" class="md-input" placeholder="输入 IP 地址">
 					<button class="btn btn-primary" id="ban-ip-btn">封禁</button>
 				</div>
+
 				<div class="table-container">
 					<table>
 						<thead><tr><th>IP 地址</th><th>封禁时间</th><th>操作</th></tr></thead>
@@ -114,9 +128,14 @@ PicAPI.Security = {
 				</div>
 			</div>
 
-			<div class="glass-card">
-				<h3 style="margin-bottom:16px;">速率限制配置</h3>
-				<div style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap;">
+			<div class="glass-card section-card">
+				<div class="section-card-header">
+					<div class="section-card-title">
+						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+						<h3>速率限制配置</h3>
+					</div>
+				</div>
+				<div class="rate-limit-inline">
 					<div>
 						<label style="font-size:13px;color:var(--on-surface-variant);">每分钟请求数</label>
 						<input type="number" id="rate-limit-input" class="md-input" value="${config.rate_limit || 60}" min="1" max="1000" style="width:120px;margin-top:4px;">
@@ -124,6 +143,23 @@ PicAPI.Security = {
 					<button class="btn btn-primary" id="save-rate-limit-btn">保存</button>
 				</div>
 			</div>
+		`;
+				<div class="table-container">
+					<table>
+						<thead><tr><th>IP 地址</th><th>封禁时间</th><th>操作</th></tr></thead>
+						<tbody id="banned-ips-tbody">
+							${rules.length === 0 ? '<tr><td colspan="3" style="text-align:center;color:var(--on-surface-variant);">暂无封禁记录</td></tr>' : rules.map(r => `
+								<tr>
+									<td>${PicAPI.Utils.escapeHtml(r.ip || '')}</td>
+									<td>${r.banned_at || r.created_at || '-'}</td>
+									<td><button class="btn btn-sm btn-danger" data-unban-ip="${PicAPI.Utils.escapeHtml(r.ip || '')}">解封</button></td>
+								</tr>
+							`).join('')}
+						</tbody>
+					</table>
+				</div>
+			</div>
+
 		`;
 
 		// Bind events via addEventListener (CSP-safe, no inline handlers)
@@ -368,11 +404,12 @@ PicAPI.Security = {
 		const bar = document.getElementById(barId);
 		if (!input || !bar) return;
 
+		const fill = bar.querySelector('.pwd-strength-fill') || bar;
 		const result = this.checkPasswordStrength(input.value);
 		const colors = { weak: '#d32f2f', fair: '#f57c00', good: '#388e3c', strong: '#1b5e20' };
 		const widths = { weak: '20%', fair: '50%', good: '75%', strong: '100%' };
-		bar.style.background = colors[result.level] || '#d32f2f';
-		bar.style.width = widths[result.level] || '20%';
+		fill.style.background = colors[result.level] || '#d32f2f';
+		fill.style.width = widths[result.level] || '20%';
 	},
 
 	/**
