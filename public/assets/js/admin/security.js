@@ -144,23 +144,6 @@ PicAPI.Security = {
 				</div>
 			</div>
 		`;
-				<div class="table-container">
-					<table>
-						<thead><tr><th>IP 地址</th><th>封禁时间</th><th>操作</th></tr></thead>
-						<tbody id="banned-ips-tbody">
-							${rules.length === 0 ? '<tr><td colspan="3" style="text-align:center;color:var(--on-surface-variant);">暂无封禁记录</td></tr>' : rules.map(r => `
-								<tr>
-									<td>${PicAPI.Utils.escapeHtml(r.ip || '')}</td>
-									<td>${r.banned_at || r.created_at || '-'}</td>
-									<td><button class="btn btn-sm btn-danger" data-unban-ip="${PicAPI.Utils.escapeHtml(r.ip || '')}">解封</button></td>
-								</tr>
-							`).join('')}
-						</tbody>
-					</table>
-				</div>
-			</div>
-
-		`;
 
 		// Bind events via addEventListener (CSP-safe, no inline handlers)
 		const banBtn = document.getElementById('ban-ip-btn');
