@@ -608,7 +608,13 @@ PicAPI.Security = {
 	 */
 	async revokeToken(tokenId) {
 		try {
-			if (tokenId && PicAPI.API) {
+			if (!tokenId) {
+				this.currentTokenId = null;
+				PicAPI.State.securityTokenId = null;
+				PicAPI.State.securityToken = '';
+				return;
+			}
+			if (PicAPI.API) {
 				await PicAPI.API.revokeSecurityToken(tokenId);
 			}
 			this.currentTokenId = null;

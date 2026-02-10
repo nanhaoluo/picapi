@@ -651,7 +651,7 @@ PicAPI.AccessStats = {
 		el.innerHTML = '<div class="spinner" style="margin:8px 0;"></div>';
 
 		try {
-			const res = await fetch('/api/admin/health-check');
+			const res = await fetch('/api/admin/health');
 			if (!res.ok) throw new Error('HTTP ' + res.status);
 			const data = await res.json();
 

@@ -225,9 +225,9 @@ PicAPI.UI = {
         if (!PicAPI.Animations || !PicAPI.Animations.inkRipple) return;
 
         document.addEventListener('click', (e) => {
-            const btn = e.target.closest('.btn, .btn-primary, .btn-danger');
-            if (btn) {
-                PicAPI.Animations.inkRipple(e);
+            const btn = e.target.closest('.btn');
+            if (btn && btn instanceof HTMLElement) {
+                PicAPI.Animations.inkRipple(e, btn);
             }
         });
     }

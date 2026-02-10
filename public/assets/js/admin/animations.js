@@ -280,12 +280,13 @@
 		/**
 		 * Trigger Material ink ripple animation from click point
 		 * @param {MouseEvent} event
+		 * @param {HTMLElement} [targetEl] - explicit target element (for delegated events)
 		 */
-		inkRipple(event) {
+		inkRipple(event, targetEl) {
 			if (this._isPowerSave()) return;
 
-			const target = event.currentTarget || event.target;
-			if (!target) return;
+			const target = targetEl || event.currentTarget || event.target;
+			if (!target || !(target instanceof HTMLElement)) return;
 
 			// Ensure position context
 			const pos = getComputedStyle(target).position;
