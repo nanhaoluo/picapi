@@ -1,0 +1,335 @@
+# Implementation Plan: V2 Feature Migration
+
+## Overview
+
+将 V1 所有缺失功能逐步迁移到 V2，每个任务聚焦单一功能点，确保增量可验证。遵循 V2 现有的 PicAPI 命名空间和模块化 CSS/JS 架构。
+
+## 安全与代码风格要求（所有任务通用）
+
+- **安全性**：所有用户输入必须验证和转义（XSS 防护），API 调用必须包含 CSRF token，敏感操作需二次确认
+- **代码风格**：JS 使用 Tab 缩进、单引号、const 优先、严格相等 `===`、语句末尾分号；PHP 使用 Tab 缩进、单引号、短数组语法
+- **防御性编程**：所有可能为空的变量必须检查，所有错误必须捕获并记录，资源必须正确释放
+- **命名空间**：所有新增 JS 代码必须挂载到 `PicAPI` 命名空间下
+- **CSS 模块化**：新增样式按职责分配到对应 CSS 文件（layout/components/responsive/animations/theme）
+
+## Tasks
+
+- [x] 1. 图片预览模态框 - 替换 window.open 为模态框预览
+  - [x] 1.1 在 `images.js` 中实现 `openImagePreview(img)` 方法，替换当前的 `window.open()` 逻辑
+    - 打开 previewModal，显示加载动画
+    - 加载图片到 previewContainer
+    - 处理 301 跳转图片的降级显示
+    - 更新 `openImagePreviewByHash` 调用 `openImagePreview`
+    - 安全：图片 URL 必须验证协议（仅 http/https），使用 `textContent` 而非 `innerHTML` 显示文件名
+    - _Requirements: 11.1, 11.4, 11.6_
+  - [x] 1.2 在 `images.js` 中实现预览元数据显示
+    - 在 previewMeta 区域显示文件名、大小、分辨率、分类信息
+    - 使用 HEAD 请求获取真实文件大小
+    - 添加刷新元数据按钮 (`refreshPreviewMeta`)
+    - 安全：元数据值使用 `textContent` 渲染，防止 XSS
+    - _Requirements: 11.2, 11.5_
+  - [x] 1.3 在 `images.js` 中实现预览缩放和拖拽交互
+    - `setupPreviewInteractions(el)`: 鼠标滚轮缩放 (0.5x-10x)
+    - `applyPreviewTransform(el)`: 应用 translate + scale
+    - 全局 mousemove/mouseup 事件处理拖拽
+    - 安全：缩放值必须 clamp 到有效范围，防止极端值导致渲染异常
+    - _Requirements: 11.3_
+  - [x] 1.4 在 `images.js` 中实现 `closePreview()` 方法
+    - 增加 currentPreviewId 防止并发加载冲突
+    - 移除 active 类触发退出动画
+    - 延迟清空容器内容（等待动画完成）
+    - 安全：关闭时必须清除所有事件监听器和 Object URL，防止内存泄漏
+    - _Requirements: 11.7, 11.8_
+
+- [ ]* 1.5 编写属性测试：预览缩放范围限制
+    - **Property 12: Preview zoom clamping**
+    - **Validates: Requirements 11.3**
+
+- [ ]* 1.6 编写属性测试：预览关闭清理
+    - **Property 14: Preview close cleanup**
+    - **Validates: Requirements 11.7**
+
+- [ ]* 1.7 编写属性测试：预览元数据渲染完整性
+    - **Property 13: Preview metadata rendering completeness**
+    - **Validates: Requirements 11.2**
+
+- [x] 2. Checkpoint - 确保图片预览功能正常
+  - 确保所有测试通过，如有问题请询问用户。
+
+- [x] 3. 右键菜单完善
+  - [x] 3.1 在 `dashboard_v2.php` 中更新右键菜单 HTML，添加"图片锐化"和"更改分类"选项
+    - 在 download 和 delete 之间添加 enhance 和 changeType 菜单项
+    - 添加分隔线
+    - _Requirements: 5.1_
+  - [x] 3.2 在 `images.js` 的 `contextMenuAction` 中添加 enhance 和 changeType 处理
+    - enhance: 调用 `openEnhanceModal(hash)`（暂时显示 Toast 提示）
+    - changeType: 弹出分类选择 prompt 并调用 API
+    - 安全：分类值必须验证为合法选项，API 调用必须携带 CSRF token
+    - _Requirements: 5.2, 5.3_
+
+- [x] 4. 上传功能完善 - URL/301 上传和后台上传
+  - [x] 4.1 在 `dashboard_v2.php` 的上传模态框中添加标签切换 UI
+    - 添加文件上传/URL上传/301跳转三个标签按钮
+    - 添加 URL 输入区域 (`upload-url-area`)
+    - 添加 301 输入区域 (`upload-301-area`)
+    - 添加最小化按钮
+    - _Requirements: 6.1, 6.2, 6.3, 6.4_
+  - [x] 4.2 在 `dashboard_v2.php` 中添加后台上传浮动指示器 HTML
+    - 固定定位在左下角
+    - 显示旋转图标和上传进度文本
+    - 点击恢复上传模态框
+    - _Requirements: 6.5, 6.6_
+  - [x] 4.3 在 `upload.js` 中实现标签切换逻辑 (`setUploadTab`)
+    - 切换 file/url/301 三个区域的显示/隐藏
+    - 更新标签按钮的 active 状态
+    - _Requirements: 6.1_
+  - [x] 4.4 在 `upload.js` 中实现 URL 上传和 301 跳转上传
+    - `uploadByUrl()`: 读取 URL 输入，发送到服务器
+    - `uploadBy301()`: 读取 301 URL 输入，发送到服务器
+    - 更新 `startBatchUpload` 根据当前标签调用对应方法
+    - 安全：URL 必须验证格式和协议（仅 http/https），防止 SSRF；输入值必须 trim 和转义
+    - _Requirements: 6.2, 6.3_
+  - [x] 4.5 在 `upload.js` 中实现最小化/恢复上传功能
+    - `minimizeUpload()`: 关闭模态框，显示浮动指示器
+    - `restoreUpload()`: 隐藏浮动指示器，打开模态框
+    - `updateMiniIndicator(text)`: 更新浮动指示器文本
+    - 安全：进度文本使用 `textContent` 更新
+    - _Requirements: 6.4, 6.5, 6.6_
+
+- [ ]* 4.6 编写属性测试：上传标签切换互斥性
+    - **Property 6: Upload tab switching exclusivity**
+    - **Validates: Requirements 6.1**
+
+- [ ]* 4.7 编写属性测试：上传最小化/恢复往返
+    - **Property 7: Upload minimize/restore round-trip**
+    - **Validates: Requirements 6.5, 6.6**
+
+- [x] 5. Checkpoint - 确保右键菜单和上传功能正常
+  - 确保所有测试通过，如有问题请询问用户。
+
+- [x] 6. API 总览搜索筛选
+  - [x] 6.1 在 `dashboard_v2.php` 的仪表盘视图中添加搜索框和筛选控件
+    - 在 API 预览卡片网格上方添加搜索输入框 (`api-search`)
+    - 添加类型筛选下拉框 (`api-type-filter`: 全部/PC/Mobile)
+    - 添加刷新预览按钮
+    - _Requirements: 7.1, 7.2, 7.3_
+  - [x] 6.2 在 `stats.js` 中实现 API 总览渲染和筛选逻辑
+    - `renderApiOverview(forceRefresh)`: 根据搜索词和类型筛选渲染 API 卡片
+    - `applyApiFilter()`: 读取搜索框和筛选值，重新渲染
+    - `refreshApiOverview()`: 强制刷新所有预览图片
+    - 从用户列表数据生成 API 卡片（复制 V1 的 renderApiOverview 逻辑）
+    - 安全：搜索词必须转义后再用于 DOM 操作，筛选值必须验证为合法选项
+    - _Requirements: 7.1, 7.2, 7.3, 7.4_
+
+- [ ]* 6.3 编写属性测试：API 搜索过滤正确性
+    - **Property 8: API overview search filter correctness**
+    - **Validates: Requirements 7.1**
+
+- [ ]* 6.4 编写属性测试：API 类型过滤正确性
+    - **Property 9: API overview type filter correctness**
+    - **Validates: Requirements 7.2**
+
+- [x] 7. 分类统计表格
+  - [x] 7.1 在 `dashboard_v2.php` 的仪表盘视图中添加分类统计表格容器
+    - 在统计卡片网格和 API 预览之间添加 glass-card 容器
+    - 包含标题"分类统计"和表格（分类名称、图片数量、占用空间）
+    - _Requirements: 8.1, 8.2_
+  - [x] 7.2 在 `stats.js` 的 `render(data)` 方法中添加分类统计渲染逻辑
+    - 从 `data.user_stats` 数组读取数据
+    - 渲染每行：分类名称、图片数量、格式化的存储大小
+    - 安全：分类名称使用 `textContent` 渲染，数值必须验证为数字类型
+    - _Requirements: 8.3_
+
+- [ ]* 7.3 编写属性测试：分类统计表格渲染
+    - **Property 10: Category statistics table rendering**
+    - **Validates: Requirements 8.2, 8.3**
+
+- [x] 8. 任务队列详情模态框
+  - [x] 8.1 在 `dashboard_v2.php` 中添加任务队列模态框 HTML (`queueModal`)
+    - 包含标题、刷新按钮、摘要行、可滚动任务列表、关闭按钮
+    - _Requirements: 2.1, 2.5_
+  - [x] 8.2 在 `dashboard_v2.php` 中为任务队列统计卡片添加点击事件
+    - `stat-queue` 元素添加 `onclick` 打开队列模态框
+    - _Requirements: 2.1_
+  - [x] 8.3 在 `stats.js` 中实现 PicAPI.Queue 模块
+    - `openDetails()`: 打开模态框并加载数据
+    - `refresh()`: 调用 `/api/admin/queue/tasks` 获取任务列表
+    - `renderList(items)`: 渲染任务列表（类型、状态、载荷、时间、尝试次数、错误信息）
+    - 状态/类型/载荷/时间格式化辅助函数
+    - 安全：任务载荷和错误信息使用 `textContent` 渲染，API 响应必须验证结构
+    - _Requirements: 2.2, 2.3, 2.4, 2.5_
+
+- [ ]* 8.4 编写属性测试：队列摘要计数
+    - **Property 2: Queue summary counts match task list**
+    - **Validates: Requirements 2.2**
+
+- [ ]* 8.5 编写属性测试：队列任务渲染完整性
+    - **Property 3: Queue task rendering completeness**
+    - **Validates: Requirements 2.3**
+
+- [x] 9. Checkpoint - 确保 API 总览、分类统计、任务队列功能正常
+  - 确保所有测试通过，如有问题请询问用户。
+
+- [x] 10. 访问统计视图
+  - [x] 10.1 在 `dashboard_v2.php` 中添加访问统计导航项和视图容器
+    - Nav Rail 中添加"访问统计"导航项（带图表 SVG 图标）
+    - 添加空的 `stats-view` 视图容器
+    - _Requirements: 1.1_
+  - [x] 10.2 在 `core.js` 的 ViewManager 中注册 stats 视图
+    - `switchView` 支持 'stats' 视图名
+    - `loadViewData` 中添加 stats 视图的初始化调用
+    - 离开 stats 视图时调用 destroy
+    - _Requirements: 1.2, 1.8_
+  - [x] 10.3 在 `stats.js` 中实现 `PicAPI.AccessStats.generateHTML()` 方法
+    - 生成完整的统计页面 HTML（view-header + 筛选栏 + 摘要卡片 + 分布卡片 + 表格）
+    - 包含时间段筛选、分类筛选（管理员可见）、刷新按钮
+    - 管理员可见的清理按钮和健康检查区域
+    - 安全：所有动态内容使用 `textContent`，筛选值必须验证
+    - _Requirements: 1.3, 1.4, 1.5, 1.6, 1.7, 1.9, 1.10_
+  - [x] 10.4 在 `stats.js` 中实现 `PicAPI.AccessStats.init()` 和 `destroy()` 方法
+    - init: 注入 HTML 到 stats-view 容器，调用 loadStats
+    - destroy: 清空容器 HTML，重置 initialized 标志
+    - 安全：destroy 必须清除所有定时器和事件监听器，防止内存泄漏
+    - _Requirements: 1.2, 1.8_
+  - [x] 10.5 在 `stats.js` 中实现访问统计数据加载和渲染
+    - `loadStats()`: 调用 `/api/admin/access-stats` 获取数据
+    - `renderStats(data)`: 渲染摘要数字
+    - `renderEndpoints(endpoints)`: 渲染端点分布
+    - `renderTrend(trend)`: 渲染每日趋势
+    - `renderTopIPs(ips)`: 渲染热门 IP 表格
+    - `renderBrowserStats(browsers)`: 渲染浏览器统计
+    - `renderDeviceStats(devices)`: 渲染设备统计
+    - `renderRefererStats(referers)`: 渲染来源统计
+    - 安全：所有 API 响应数据必须验证结构，IP 地址和 User-Agent 使用 `textContent` 渲染
+    - _Requirements: 1.3, 1.4, 1.5_
+  - [x] 10.6 在 `stats.js` 中实现访问日志分页加载
+    - `loadAccessLogs(page)`: 调用 API 获取分页日志
+    - 渲染日志表格（时间、分类、端点、类型、IP、客户端、来源）
+    - 渲染分页控件
+    - 安全：页码参数必须验证为正整数，日志内容使用 `textContent` 渲染
+    - _Requirements: 1.6_
+  - [x] 10.7 在 `stats.js` 中实现日志清理和健康检查（管理员功能）
+    - `cleanupLogs()`: 调用清理 API
+    - `loadHealthCheck()`: 加载并渲染健康检查数据
+    - 安全：清理操作必须二次确认，API 调用携带 CSRF token
+    - _Requirements: 1.9, 1.10_
+
+- [ ]* 10.8 编写属性测试：统计视图初始化/销毁往返
+    - **Property 1: Stats view init/destroy round-trip**
+    - **Validates: Requirements 1.2, 1.8**
+
+- [x] 11. Checkpoint - 确保访问统计视图功能正常
+  - 确保所有测试通过，如有问题请询问用户。
+
+- [x] 12. 无效文件管理模态框
+  - [x] 12.1 在 `dashboard_v2.php` 中添加无效文件模态框 HTML (`invalidsModal`)
+    - 包含标题、全选复选框、文件列表容器、关闭/归档下载/删除按钮
+    - _Requirements: 3.1, 3.2, 3.3, 3.4_
+  - [x] 12.2 在 `images.js` 中实现无效文件管理功能
+    - `openInvalidsModal(items)`: 渲染无效文件列表到模态框并打开
+    - `selectAllInvalids(chk)`: 全选/取消全选
+    - `deleteSelectedInvalids()`: 删除选中的无效文件
+    - `archiveSelectedInvalids()`: 归档下载选中的无效文件
+    - 安全：文件名使用 `textContent` 渲染，删除操作必须二次确认，API 调用携带 CSRF token
+    - _Requirements: 3.1, 3.2, 3.3, 3.4_
+
+- [ ]* 12.3 编写属性测试：无效文件列表渲染
+    - **Property 4: Invalid files list rendering**
+    - **Validates: Requirements 3.2**
+
+- [x] 13. 图片锐化功能
+  - [x] 13.1 在 `dashboard_v2.php` 中添加图片锐化模态框 HTML (`enhanceModal`)
+    - 左侧：缩略图 canvas + 取景框 + 锐化强度滑块 (0-100) + 重置/取消/应用按钮
+    - 右侧：1:1 像素预览 canvas + 处理中遮罩
+    - _Requirements: 4.1, 4.2, 4.3, 4.5_
+  - [x] 13.2 在 `images.js` 中实现锐化模态框打开和图片加载
+    - `openEnhanceModal(hash)`: 加载原图到缩略图 canvas，初始化取景框
+    - 设置预览 canvas 的拖拽和缩放交互
+    - 安全：图片 hash 必须验证格式（仅允许十六进制字符），canvas 操作需 try-catch 防止跨域错误
+    - _Requirements: 4.1, 4.2_
+  - [x] 13.3 在 `images.js` 中实现锐化预览和应用
+    - `updateEnhancePreview()`: 读取滑块值，在预览 canvas 上应用卷积锐化
+    - `resetEnhanceSettings()`: 重置滑块为 0，恢复原始预览
+    - `applyEnhancement()`: 发送锐化参数到服务器 API
+    - 安全：滑块值必须 clamp 到 0-100 范围，API 调用携带 CSRF token，应用前二次确认
+    - _Requirements: 4.3, 4.4, 4.5, 4.6_
+
+- [ ]* 13.4 编写属性测试：锐化滑块值范围限制
+    - **Property 5: Sharpen slider value clamping**
+    - **Validates: Requirements 4.3**
+
+- [x] 14. Checkpoint - 确保无效文件管理和图片锐化功能正常
+  - 确保所有测试通过，如有问题请询问用户。
+
+- [x] 15. 管理员管理功能
+  - [x] 15.1 在 `dashboard_v2.php` 中添加管理员管理相关模态框 HTML
+    - `adminUserModal`: 新增管理员（用户名、密码、确认密码、密码强度指示器）
+    - `resetAdminPwdModal`: 重置管理员密码（新密码、确认密码、密码强度指示器）
+    - `deleteAdminModal`: 删除管理员确认（显示管理员名称、输入当前密码确认）
+    - _Requirements: 9.2, 9.3, 9.4, 9.5_
+  - [x] 15.2 在 `security.js` 中实现管理员列表加载和渲染
+    - `loadAdmins()`: 调用 `/api/admin/users?role=admin` 获取管理员列表
+    - 渲染管理员表格（ID、用户名、创建时间、状态、操作按钮）
+    - 当前登录用户显示"当前登录"标签
+    - 安全：用户名使用 `textContent` 渲染，操作按钮根据权限动态显示
+    - _Requirements: 9.1_
+  - [x] 15.3 在 `security.js` 中实现创建管理员功能
+    - `createAdminUser()`: 验证输入、密码强度检查、双层加密、调用 API
+    - `checkPasswordStrength(pwd)`: 密码强度检测（长度、数字、大小写、特殊字符）
+    - 安全：密码必须客户端加密后传输，用户名必须验证长度和字符范围，API 调用携带 CSRF token
+    - _Requirements: 9.2, 9.3_
+  - [x] 15.4 在 `security.js` 中实现删除管理员和重置密码功能
+    - `confirmDeleteAdmin()`: 验证密码、双层加密、调用删除 API
+    - `submitResetAdminPassword()`: 验证密码匹配和强度、双层加密、调用重置 API
+    - 安全：删除操作必须输入当前密码确认，密码重置必须验证两次输入一致，所有密码传输前加密
+    - _Requirements: 9.4, 9.5_
+
+- [ ]* 15.5 编写属性测试：密码强度验证一致性
+    - **Property 11: Password strength validation consistency**
+    - **Validates: Requirements 9.3, 9.5**
+
+- [x] 16. 手动封禁 IP 模态框
+  - [x] 16.1 在 `dashboard_v2.php` 中添加封禁 IP 模态框 HTML (`banIPModal`)
+    - IP 地址输入框、封禁时长输入框（默认 3600）、封禁原因输入框
+    - 取消和确认封禁按钮
+    - _Requirements: 10.1, 10.3_
+  - [x] 16.2 在 `security.js` 中实现封禁 IP 功能
+    - `showBanIPModal()`: 打开模态框
+    - `confirmBanIP()`: 读取输入、验证、调用封禁 API
+    - 安全：IP 地址必须验证格式（IPv4/IPv6），封禁时长必须为正整数且有上限，原因文本必须转义，API 调用携带 CSRF token
+    - _Requirements: 10.2_
+
+- [x] 17. V2 排版优化
+  - [x] 17.1 在 `layout.css` 中添加统一的 view-header 样式
+    - `.view-header`: flex 布局，对齐 hamburger + 标题 + 操作按钮
+    - `.view-header h2`: 统一字号和字重
+    - `.view-header-actions`: 操作按钮容器
+    - _Requirements: 12.1_
+  - [x] 17.2 在 `components.css` 中添加新增组件的样式
+    - 锐化模态框布局（左右分栏）
+    - 队列任务项样式
+    - 后台上传浮动指示器样式
+    - 上传标签切换按钮样式
+    - 密码强度指示器样式
+    - 预览模态框增强样式（加载动画、降级显示）
+    - _Requirements: 12.2, 12.3_
+  - [x] 17.3 在 `responsive.css` 中添加新视图和模态框的响应式规则
+    - 访问统计视图移动端：统计卡片单列、表格隐藏次要列
+    - 锐化模态框移动端：左右分栏改为上下堆叠
+    - 队列模态框移动端：适配小屏幕
+    - _Requirements: 12.4_
+
+- [x] 18. Final Checkpoint - 全面验证
+  - 确保所有功能正常工作，所有测试通过，如有问题请询问用户。
+
+## Notes
+
+- Tasks marked with `*` are optional and can be skipped for faster MVP
+- Each task references specific requirements for traceability
+- Checkpoints ensure incremental validation
+- Property tests validate universal correctness properties
+- Unit tests validate specific examples and edge cases
+- 所有新增 JS 代码遵循 PicAPI 命名空间模式
+- 所有新增 CSS 遵循现有模块化结构
+- V1 页面 (dashboard_v1.php) 不做任何修改
+- 每个任务完成后必须 git commit

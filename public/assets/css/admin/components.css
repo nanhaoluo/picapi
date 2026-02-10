@@ -678,3 +678,301 @@ select {
 	height: 20px;
 	fill: currentColor;
 }
+
+
+/* ========================================
+   Enhance Modal (Sharpen)
+   ======================================== */
+.enhance-layout {
+	display: flex;
+	gap: 16px;
+	min-height: 300px;
+}
+
+.enhance-left {
+	flex: 0 0 240px;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.enhance-right {
+	flex: 1;
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--md-surface-variant);
+	border-radius: var(--radius);
+	overflow: hidden;
+	min-height: 240px;
+}
+
+.enhance-thumb-wrap {
+	position: relative;
+	border-radius: var(--radius-sm);
+	overflow: hidden;
+	background: var(--md-surface-variant);
+}
+
+.enhance-thumb-wrap canvas {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+
+.enhance-right canvas {
+	display: block;
+	max-width: 100%;
+	max-height: 100%;
+}
+
+.enhance-overlay {
+	position: absolute;
+	inset: 0;
+	background: rgba(0, 0, 0, 0.5);
+	display: none;
+	align-items: center;
+	justify-content: center;
+	color: white;
+	font-size: 14px;
+	border-radius: var(--radius);
+}
+
+.enhance-overlay.active {
+	display: flex;
+}
+
+.enhance-slider-group {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.enhance-slider-group label {
+	font-size: 13px;
+	color: var(--md-on-surface-variant);
+}
+
+.enhance-slider-group input[type="range"] {
+	width: 100%;
+	accent-color: var(--md-primary);
+}
+
+.enhance-actions {
+	display: flex;
+	gap: 8px;
+	margin-top: auto;
+}
+
+/* ========================================
+   Queue Task Items
+   ======================================== */
+.queue-item {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 12px;
+	background: var(--md-surface-variant);
+	border-radius: var(--radius-sm);
+	margin-bottom: 8px;
+}
+
+.queue-item-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+
+.queue-item-type {
+	font-weight: 600;
+	font-size: 14px;
+}
+
+.queue-item-status {
+	font-size: 12px;
+	padding: 2px 8px;
+	border-radius: var(--radius-xs);
+	font-weight: 500;
+}
+
+.queue-item-status.queued {
+	background: var(--md-secondary-container, #fff3e0);
+	color: var(--md-on-secondary-container, #e65100);
+}
+
+.queue-item-status.processing {
+	background: rgba(0, 150, 136, 0.12);
+	color: var(--md-primary);
+}
+
+.queue-item-status.done {
+	background: rgba(76, 175, 80, 0.12);
+	color: var(--md-success);
+}
+
+.queue-item-status.failed {
+	background: rgba(244, 67, 54, 0.12);
+	color: var(--md-error);
+}
+
+.queue-item-meta {
+	font-size: 12px;
+	color: var(--md-on-surface-variant);
+	display: flex;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+.queue-item-error {
+	font-size: 12px;
+	color: var(--md-error);
+	margin-top: 2px;
+}
+
+/* ========================================
+   Upload Floating Indicator
+   ======================================== */
+#upload-mini-indicator {
+	position: fixed;
+	bottom: 24px;
+	left: 24px;
+	background: var(--md-primary);
+	color: var(--md-on-primary);
+	padding: 10px 16px;
+	border-radius: var(--radius);
+	box-shadow: var(--shadow-2);
+	cursor: pointer;
+	z-index: 500;
+	display: none;
+	align-items: center;
+	gap: 8px;
+	font-size: 13px;
+	font-weight: 500;
+	transition: transform 0.2s var(--anim-easing),
+		box-shadow 0.2s var(--anim-easing);
+}
+
+#upload-mini-indicator:hover {
+	transform: translate3d(0, -2px, 0);
+	box-shadow: var(--shadow-3);
+}
+
+#upload-mini-indicator .spinner {
+	width: 16px;
+	height: 16px;
+	border-width: 2px;
+	border-color: rgba(255, 255, 255, 0.3);
+	border-top-color: white;
+}
+
+/* ========================================
+   Upload Tab Switcher
+   ======================================== */
+.upload-tabs {
+	display: flex;
+	gap: 4px;
+	margin-bottom: 16px;
+	background: var(--md-surface-variant);
+	border-radius: var(--radius);
+	padding: 4px;
+}
+
+.upload-tab-btn {
+	flex: 1;
+	padding: 8px 12px;
+	border: none;
+	border-radius: var(--radius-sm);
+	background: transparent;
+	color: var(--md-on-surface-variant);
+	font-size: 13px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background 0.2s var(--anim-easing),
+		color 0.2s var(--anim-easing);
+}
+
+.upload-tab-btn:hover {
+	background: var(--state-hover);
+}
+
+.upload-tab-btn.active {
+	background: var(--md-primary);
+	color: var(--md-on-primary);
+}
+
+/* ========================================
+   Password Strength Indicator
+   ======================================== */
+.pwd-strength-bar {
+	height: 4px;
+	border-radius: 2px;
+	background: var(--md-outline-variant);
+	margin-top: 6px;
+	overflow: hidden;
+}
+
+.pwd-strength-fill {
+	height: 100%;
+	width: 0;
+	border-radius: 2px;
+	transition: width 0.3s var(--anim-easing),
+		background 0.3s var(--anim-easing);
+}
+
+/* ========================================
+   Preview Modal Enhancements
+   ======================================== */
+#previewModal .preview-loading {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	transform: translate(-50%, -50%);
+	color: rgba(255, 255, 255, 0.7);
+	font-size: 14px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+}
+
+#previewModal .preview-loading .spinner {
+	width: 32px;
+	height: 32px;
+	border-color: rgba(255, 255, 255, 0.2);
+	border-top-color: white;
+}
+
+#previewModal .preview-fallback {
+	color: rgba(255, 255, 255, 0.8);
+	text-align: center;
+	padding: 24px;
+}
+
+#previewModal .preview-fallback a {
+	color: var(--md-primary);
+	text-decoration: underline;
+}
+
+.preview-img {
+	cursor: grab;
+	transition: transform 0.1s ease-out;
+}
+
+.preview-img:active {
+	cursor: grabbing;
+}
+
+/* ========================================
+   Access Stats Cards Grid
+   ======================================== */
+.access-stats-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: 12px;
+	margin-bottom: 20px;
+}
+
+.access-stats-grid .card {
+	margin-bottom: 0;
+}

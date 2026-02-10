@@ -233,6 +233,10 @@ PicAPI.ViewManager = {
         if (PicAPI.Stats && PicAPI.Stats.stopAutoRefresh) {
             PicAPI.Stats.stopAutoRefresh();
         }
+        // Destroy access stats when leaving
+        if (PicAPI.AccessStats && PicAPI.AccessStats.initialized && view !== 'stats') {
+            PicAPI.AccessStats.destroy();
+        }
         switch(view) {
             case 'dashboard':
                 if (PicAPI.Stats?.startAutoRefresh) {
@@ -249,6 +253,9 @@ PicAPI.ViewManager = {
                 break;
             case 'access-control':
                 if (PicAPI.Security) PicAPI.Security.initAccessControl();
+                break;
+            case 'stats':
+                if (PicAPI.AccessStats) PicAPI.AccessStats.init();
                 break;
         }
     },
@@ -319,7 +326,7 @@ PicAPI.init = function(config = {}) {
     }
     
     // 切换到保存的视图
-    if (['dashboard', 'users', 'images', 'access-control'].includes(savedView)) {
+    if (['dashboard', 'users', 'images', 'access-control', 'stats'].includes(savedView)) {
         this.ViewManager.switchView(savedView);
     }
     

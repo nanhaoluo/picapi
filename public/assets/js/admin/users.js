@@ -85,14 +85,67 @@ PicAPI.UserManager = {
     },
     
     /**
-     * 渲染API概览
+     * 渲染API概览（带搜索/筛选）
      */
-    renderApiOverview(users) {
+    renderApiOverview(users, forceRefresh) {
         const grid = document.getElementById('api-grid');
         if (!grid) return;
         const items = this.buildApiItems(users);
         this.apiItems = items;
-        grid.innerHTML = items.map(item => this.renderApiCard(item)).join('');
+        this._renderFilteredApiGrid(forceRefresh);
+    },
+
+    /**
+     * Apply search and type filter to API overview
+     */
+    applyApiFilter() {
+        this._renderFilteredApiGrid(false);
+    },
+
+    /**
+     * Force refresh all API preview images
+     */
+    refreshApiOverview() {
+        this._renderFilteredApiGrid(true);
+    },
+
+    /**
+     * Internal: render filtered API grid
+     */
+    _renderFilteredApiGrid(forceRefresh) {
+        const grid = document.getElementById('api-grid');
+        if (!grid) return;
+
+        const searchEl = document.getElementById('api-search');
+        const typeEl = document.getElementById('api-type-filter');
+        const keyword = (searchEl?.value || '').trim().toLowerCase();
+        const typeFilter = (typeEl?.value || 'all').toLowerCase();
+
+        let filtered = this.apiItems || [];
+
+        if (keyword) {
+            filtered = filtered.filter(item =>
+                (item.username || '').toLowerCase().indexOf(keyword) !== -1
+            );
+        }
+
+        if (typeFilter !== 'all') {
+            filtered = filtered.filter(item => item.type === typeFilter);
+        }
+
+        if (filtered.length === 0) {
+            grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:40px;color:var(--on-surface-variant);">无匹配结果</div>';
+            return;
+        }
+
+        const stamp = forceRefresh ? Date.now() : null;
+        grid.innerHTML = filtered.map(item => {
+            if (stamp) {
+                item.previewUrl = `/imgadmin/preview/${item.encodedUsername}/${item.type}?t=${stamp}`;
+            }
+            return this.renderApiCard(item);
+        }).join('');
+
         this.initApiPreviewLazyLoad();
     },
 

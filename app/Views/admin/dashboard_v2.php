@@ -96,6 +96,17 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 				<span class="nav-label">图片管理</span>
 			</div>
 
+			<div class="nav-item" onclick="PicAPI.ViewManager.switchView('stats')">
+				<div class="nav-icon">
+					<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+						<line x1="18" y1="20" x2="18" y2="10"></line>
+						<line x1="12" y1="20" x2="12" y2="4"></line>
+						<line x1="6" y1="20" x2="6" y2="14"></line>
+					</svg>
+				</div>
+				<span class="nav-label">访问统计</span>
+			</div>
+
 			<div class="nav-item" onclick="PicAPI.ViewManager.switchView('access-control')">
 				<div class="nav-icon">
 					<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -164,11 +175,35 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 				</div>
 				<div class="glass-card stat-card">
 					<div class="stat-label">任务队列</div>
-					<div class="stat-value" id="stat-queue" data-target="0">-</div>
+					<div class="stat-value" id="stat-queue" data-target="0" style="cursor:pointer;" onclick="PicAPI.Queue.openDetails()">-</div>
+				</div>
+			</div>
+
+			<!-- Category Statistics Table -->
+			<div class="glass-card" id="category-stats-card" style="margin-bottom:24px;">
+				<h3 style="margin-bottom:12px;font-size:16px;font-weight:600;">分类统计</h3>
+				<div class="table-container">
+					<table>
+						<thead>
+							<tr><th>分类名称</th><th>图片数量</th><th>占用空间</th></tr>
+						</thead>
+						<tbody id="category-stats-tbody">
+							<tr><td colspan="3" style="text-align:center;padding:20px;color:var(--on-surface-variant);">加载中...</td></tr>
+						</tbody>
+					</table>
 				</div>
 			</div>
 
 			<!-- API Preview Cards -->
+			<div style="display:flex;gap:8px;align-items:center;margin-bottom:16px;flex-wrap:wrap;">
+				<input type="text" id="api-search" class="md-input" placeholder="搜索分类..." style="flex:1;min-width:150px;" oninput="PicAPI.UserManager.applyApiFilter()">
+				<select id="api-type-filter" class="md-select" onchange="PicAPI.UserManager.applyApiFilter()">
+					<option value="all">全部类型</option>
+					<option value="pc">PC</option>
+					<option value="mobile">Mobile</option>
+				</select>
+				<button class="btn btn-sm" onclick="PicAPI.UserManager.refreshApiOverview()">刷新预览</button>
+			</div>
 			<div class="api-grid" id="api-grid">
 				<div style="grid-column: 1/-1; text-align: center; padding: 40px;">
 					<div class="skeleton" style="width:200px;height:20px;margin:0 auto;border-radius:var(--radius-sm);"></div>
@@ -248,6 +283,9 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 			</div>
 		</div>
 
+		<!-- Access Stats View (dynamically generated) -->
+		<div id="stats-view" class="view-section" style="overflow-y:auto;padding:24px;"></div>
+
 		<!-- Access Control View -->
 		<div id="access-control-view" class="view-section">
 			<div class="view-header">
@@ -275,6 +313,9 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 	<div class="context-menu" id="imageContextMenu">
 		<div class="context-menu-item" onclick="PicAPI.Images.contextMenuAction('view')">查看</div>
 		<div class="context-menu-item" onclick="PicAPI.Images.contextMenuAction('download')">下载</div>
+		<div class="context-menu-divider"></div>
+		<div class="context-menu-item" onclick="PicAPI.Images.contextMenuAction('enhance')">图片锐化</div>
+		<div class="context-menu-item" onclick="PicAPI.Images.contextMenuAction('changeType')">更改分类</div>
 		<div class="context-menu-divider"></div>
 		<div class="context-menu-item" onclick="PicAPI.Images.contextMenuAction('delete')" style="color:var(--danger-color);">删除</div>
 	</div>
@@ -316,7 +357,15 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 	<!-- Upload Modal -->
 	<div class="modal" id="uploadModal" onclick="if(event.target===this)PicAPI.UI.closeModal('uploadModal')">
 		<div class="modal-content" style="max-width:560px;">
-			<h3>上传图片</h3>
+			<div style="display:flex;justify-content:space-between;align-items:center;">
+				<h3>上传图片</h3>
+				<button class="btn btn-sm" onclick="PicAPI.Upload.minimizeUpload()" title="最小化">—</button>
+			</div>
+			<div class="upload-tabs" style="display:flex;gap:4px;margin-top:16px;">
+				<button class="btn btn-sm upload-tab active" data-tab="file" onclick="PicAPI.Upload.setUploadTab('file')">文件上传</button>
+				<button class="btn btn-sm upload-tab" data-tab="url" onclick="PicAPI.Upload.setUploadTab('url')">URL 上传</button>
+				<button class="btn btn-sm upload-tab" data-tab="301" onclick="PicAPI.Upload.setUploadTab('301')">301 跳转</button>
+			</div>
 			<div id="upload-file-area" style="margin-top:20px;">
 				<div class="upload-area" id="drop-zone" onclick="document.getElementById('file-input').click()">
 					<p>点击或拖拽文件到此处</p>
@@ -324,6 +373,13 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 					<input type="file" id="file-input" hidden accept="image/*,.zip" multiple>
 				</div>
 				<div id="upload-file-list"></div>
+			</div>
+			<div id="upload-url-area" style="margin-top:20px;display:none;">
+				<textarea id="upload-url-input" class="md-input" placeholder="输入图片 URL，每行一个" rows="5" style="width:100%;resize:vertical;"></textarea>
+			</div>
+			<div id="upload-301-area" style="margin-top:20px;display:none;">
+				<p style="font-size:12px;color:var(--on-surface-variant);margin-bottom:8px;">301 跳转模式：不下载图片，仅保存跳转地址。访问时自动 302 跳转到目标 URL。</p>
+				<textarea id="upload-301-input" class="md-input" placeholder="输入跳转目标 URL，每行一个" rows="5" style="width:100%;resize:vertical;"></textarea>
 			</div>
 			<div style="margin-top:20px;display:flex;gap:16px;">
 				<div style="flex:1;">
@@ -350,6 +406,144 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 				<button class="btn" onclick="PicAPI.UI.closeModal('uploadModal')">取消</button>
 				<button class="btn btn-primary" onclick="PicAPI.Upload.startBatchUpload()">开始上传</button>
 			</div>
+		</div>
+	</div>
+
+	<!-- Background Upload Floating Indicator -->
+	<div id="upload-mini-indicator" style="display:none;position:fixed;bottom:24px;left:24px;background:var(--md-surface);border-radius:var(--radius);padding:12px 20px;box-shadow:var(--shadow-3);cursor:pointer;z-index:500;display:none;" onclick="PicAPI.Upload.restoreUpload()">
+		<div style="display:flex;align-items:center;gap:8px;">
+			<div class="spinner" style="width:16px;height:16px;border-width:2px;"></div>
+			<span id="upload-mini-text" style="font-size:13px;">上传中...</span>
+		</div>
+	</div>
+
+	<!-- Ban IP Modal -->
+	<div class="modal" id="banIPModal" onclick="if(event.target===this)PicAPI.UI.closeModal('banIPModal')">
+		<div class="modal-content" style="max-width:420px;">
+			<h3>手动封禁 IP</h3>
+			<div style="margin-top:16px;">
+				<input type="text" id="ban-modal-ip" class="md-input" placeholder="IP 地址 (IPv4/IPv6)" style="width:100%;margin-bottom:10px;">
+				<input type="number" id="ban-modal-duration" class="md-input" placeholder="封禁时长（秒）" value="3600" min="1" max="2592000" style="width:100%;margin-bottom:10px;">
+				<input type="text" id="ban-modal-reason" class="md-input" placeholder="封禁原因（可选）" style="width:100%;margin-bottom:10px;">
+				<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+					<button class="btn" onclick="PicAPI.UI.closeModal('banIPModal')">取消</button>
+					<button class="btn btn-danger" onclick="PicAPI.Security.confirmBanIP()">确认封禁</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<!-- Admin User Create Modal -->
+	<div class="modal" id="adminUserModal" onclick="if(event.target===this)PicAPI.UI.closeModal('adminUserModal')">
+		<div class="modal-content" style="max-width:420px;">
+			<h3>新增管理员</h3>
+			<div style="margin-top:16px;">
+				<input type="text" id="admin-new-username" class="md-input" placeholder="用户名" style="width:100%;margin-bottom:10px;">
+				<input type="password" id="admin-new-password" class="md-input" placeholder="密码" style="width:100%;margin-bottom:4px;" oninput="PicAPI.Security.onPasswordInput('admin-new-password','admin-pwd-strength')">
+				<div id="admin-pwd-strength" style="height:4px;border-radius:2px;margin-bottom:10px;transition:all 0.3s;"></div>
+				<input type="password" id="admin-new-password-confirm" class="md-input" placeholder="确认密码" style="width:100%;margin-bottom:10px;">
+				<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+					<button class="btn" onclick="PicAPI.UI.closeModal('adminUserModal')">取消</button>
+					<button class="btn btn-primary" onclick="PicAPI.Security.createAdminUser()">创建</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<!-- Admin Password Reset Modal -->
+	<div class="modal" id="resetAdminPwdModal" onclick="if(event.target===this)PicAPI.UI.closeModal('resetAdminPwdModal')">
+		<div class="modal-content" style="max-width:420px;">
+			<h3>重置管理员密码</h3>
+			<input type="hidden" id="reset-admin-id">
+			<div style="margin-top:16px;">
+				<input type="password" id="reset-admin-password" class="md-input" placeholder="新密码" style="width:100%;margin-bottom:4px;" oninput="PicAPI.Security.onPasswordInput('reset-admin-password','reset-pwd-strength')">
+				<div id="reset-pwd-strength" style="height:4px;border-radius:2px;margin-bottom:10px;transition:all 0.3s;"></div>
+				<input type="password" id="reset-admin-password-confirm" class="md-input" placeholder="确认新密码" style="width:100%;margin-bottom:10px;">
+				<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+					<button class="btn" onclick="PicAPI.UI.closeModal('resetAdminPwdModal')">取消</button>
+					<button class="btn btn-primary" onclick="PicAPI.Security.submitResetAdminPassword()">确认重置</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<!-- Admin Delete Confirm Modal -->
+	<div class="modal" id="deleteAdminModal" onclick="if(event.target===this)PicAPI.UI.closeModal('deleteAdminModal')">
+		<div class="modal-content" style="max-width:400px;">
+			<h3 style="color:var(--md-error);">删除管理员</h3>
+			<input type="hidden" id="delete-admin-id">
+			<p style="margin:12px 0;" id="delete-admin-name-display"></p>
+			<input type="password" id="delete-admin-current-pwd" class="md-input" placeholder="输入当前账号密码确认" style="width:100%;margin-bottom:10px;">
+			<div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+				<button class="btn" onclick="PicAPI.UI.closeModal('deleteAdminModal')">取消</button>
+				<button class="btn btn-danger" onclick="PicAPI.Security.confirmDeleteAdmin()">确认删除</button>
+			</div>
+		</div>
+	</div>
+
+	<!-- Image Enhance (Sharpen) Modal -->
+	<div class="modal" id="enhanceModal" onclick="if(event.target===this)PicAPI.UI.closeModal('enhanceModal')">
+		<div class="modal-content" style="max-width:900px;max-height:90vh;display:flex;flex-direction:column;">
+			<h3 style="margin-bottom:16px;">图片锐化</h3>
+			<div class="enhance-layout" style="display:flex;gap:16px;flex:1;min-height:0;">
+				<div class="enhance-left" style="flex:1;display:flex;flex-direction:column;gap:12px;">
+					<div style="position:relative;background:var(--md-surface-variant);border-radius:var(--radius);overflow:hidden;flex:1;min-height:200px;">
+						<canvas id="enhance-thumb-canvas" style="width:100%;height:100%;object-fit:contain;"></canvas>
+						<div id="enhance-viewfinder" style="position:absolute;border:2px solid var(--md-primary);pointer-events:none;display:none;"></div>
+					</div>
+					<div>
+						<label style="font-size:13px;color:var(--on-surface-variant);">锐化强度: <span id="enhance-value-display">0</span></label>
+						<input type="range" id="enhance-slider" min="0" max="100" value="0" style="width:100%;margin-top:4px;" oninput="PicAPI.Images.updateEnhancePreview()">
+					</div>
+					<div style="display:flex;gap:8px;justify-content:flex-end;">
+						<button class="btn" onclick="PicAPI.Images.resetEnhanceSettings()">重置</button>
+						<button class="btn" onclick="PicAPI.UI.closeModal('enhanceModal')">取消</button>
+						<button class="btn btn-primary" onclick="PicAPI.Images.applyEnhancement()">应用</button>
+					</div>
+				</div>
+				<div class="enhance-right" style="flex:1;position:relative;background:var(--md-surface-variant);border-radius:var(--radius);overflow:hidden;min-height:200px;">
+					<canvas id="enhance-preview-canvas" style="width:100%;height:100%;"></canvas>
+					<div id="enhance-processing" style="display:none;position:absolute;inset:0;background:rgba(0,0,0,0.5);display:none;align-items:center;justify-content:center;">
+						<div class="spinner" style="width:32px;height:32px;border-width:3px;"></div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<!-- Invalid Files Modal -->
+	<div class="modal" id="invalidsModal" onclick="if(event.target===this)PicAPI.UI.closeModal('invalidsModal')">
+		<div class="modal-content" style="max-width:560px;max-height:80vh;display:flex;flex-direction:column;">
+			<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+				<h3>无效文件管理</h3>
+				<button class="btn btn-sm" onclick="PicAPI.UI.closeModal('invalidsModal')">关闭</button>
+			</div>
+			<div style="margin-bottom:12px;">
+				<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;">
+					<input type="checkbox" id="invalids-select-all" onchange="PicAPI.Images.selectAllInvalids(this)">
+					<span>全选</span>
+				</label>
+			</div>
+			<div id="invalids-list" style="flex:1;overflow-y:auto;margin-bottom:16px;"></div>
+			<div style="display:flex;justify-content:flex-end;gap:8px;">
+				<button class="btn" onclick="PicAPI.Images.archiveSelectedInvalids()">归档下载</button>
+				<button class="btn btn-danger" onclick="PicAPI.Images.deleteSelectedInvalids()">删除选中</button>
+			</div>
+		</div>
+	</div>
+
+	<!-- Queue Details Modal -->
+	<div class="modal" id="queueModal" onclick="if(event.target===this)PicAPI.UI.closeModal('queueModal')">
+		<div class="modal-content" style="max-width:640px;max-height:80vh;display:flex;flex-direction:column;">
+			<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+				<h3>任务队列详情</h3>
+				<div style="display:flex;gap:8px;">
+					<button class="btn btn-sm" onclick="PicAPI.Queue.refresh()">刷新</button>
+					<button class="btn btn-sm" onclick="PicAPI.UI.closeModal('queueModal')">关闭</button>
+				</div>
+			</div>
+			<div id="queue-summary" style="font-size:13px;color:var(--on-surface-variant);margin-bottom:12px;"></div>
+			<div id="queue-list" style="flex:1;overflow-y:auto;"></div>
 		</div>
 	</div>
 

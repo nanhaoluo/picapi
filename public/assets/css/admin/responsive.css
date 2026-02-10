@@ -175,3 +175,71 @@
 		width: 100%;
 	}
 }
+
+/* ========================================
+   Access Stats View - Mobile
+   ======================================== */
+@media (max-width: 768px) {
+	.access-stats-grid {
+		grid-template-columns: repeat(2, 1fr);
+		gap: 8px;
+	}
+
+	#stats-view .view-header {
+		padding: 12px 16px;
+		flex-wrap: wrap;
+	}
+
+	#stats-view .view-header-actions {
+		width: 100%;
+		justify-content: flex-start;
+	}
+
+	#stats-view .table-container .mobile-hide {
+		display: none !important;
+	}
+}
+
+@media (max-width: 480px) {
+	.access-stats-grid {
+		grid-template-columns: 1fr;
+	}
+}
+
+/* ========================================
+   Enhance Modal - Mobile
+   ======================================== */
+@media (max-width: 768px) {
+	.enhance-layout {
+		flex-direction: column;
+	}
+
+	.enhance-left {
+		flex: none;
+		width: 100%;
+	}
+
+	.enhance-right {
+		min-height: 200px;
+	}
+
+	#enhanceModal .modal-content {
+		max-width: 95%;
+	}
+}
+
+/* ========================================
+   Queue Modal - Mobile
+   ======================================== */
+@media (max-width: 768px) {
+	#queueModal .modal-content {
+		max-width: 95%;
+		max-height: 85vh;
+		overflow-y: auto;
+	}
+
+	.queue-item-meta {
+		flex-direction: column;
+		gap: 4px;
+	}
+}

@@ -17,6 +17,11 @@ window.PicAPI.Images = {
     isTrashMode: false,
     lastApiCall: 0,
     contextMenuData: { hash: '', username: '', type: '', isRedirect: false },
+    currentPreviewId: 0,
+    currentPreviewResolution: '',
+    previewState: { scale: 1, pX: 0, pY: 0, isDragging: false, startX: 0, startY: 0 },
+    PREVIEW_MIN_ZOOM: 0.5,
+    PREVIEW_MAX_ZOOM: 10,
 
     async loadImages(page) {
         try {
@@ -348,17 +353,125 @@ window.PicAPI.Images = {
     },
 
     onThumbLoad(img, hash) {
-        // 缩略图加载成功
+        // Thumbnail loaded successfully
     },
 
     openImagePreviewByHash(hash) {
         const img = this.currentImages.find(i => i.hash === hash);
         if (!img) return;
-        
+        this.openImagePreview(img);
+    },
+
+    openImagePreview(img) {
+        if (!img || !img.hash) {
+            console.error('openImagePreview: invalid img object');
+            return;
+        }
+
+        const modal = document.getElementById('previewModal');
+        const container = document.getElementById('previewContainer');
+        const metaEl = document.getElementById('previewMeta');
+        if (!modal || !container) return;
+
+        // Increment preview ID to prevent stale loads
+        const previewId = ++this.currentPreviewId;
+
+        // Reset state
+        this.previewState = { scale: 1, pX: 0, pY: 0, isDragging: false, startX: 0, startY: 0 };
+        this.currentPreviewResolution = '';
+
+        // Show modal with loading spinner
+        container.innerHTML = '<div class="spinner" style="width:40px;height:40px;border-width:3px;"></div>';
+        if (metaEl) metaEl.textContent = '';
+        modal.classList.add('active');
+
         const isRedirect = (img.mime_type === 'application/x-url-redirect') || img.is_redirect;
-        const url = isRedirect ? img.redirect_url : `/uploads/${img.username}/${img.type}/${img.hash}.webp`;
-        
-        window.open(url, '_blank');
+        const url = isRedirect
+            ? (img.redirect_url || '')
+            : `/uploads/${img.username}/${img.type}/${img.hash}.webp`;
+
+        // Validate URL protocol
+        if (url && !/^(https?:\/\/|\/)/i.test(url)) {
+            container.innerHTML = '<p style="color:#fff;">无效的图片地址</p>';
+            return;
+        }
+
+        if (isRedirect) {
+            this._loadRedirectPreview(container, metaEl, img, url, previewId);
+        } else {
+            this._loadDirectPreview(container, metaEl, img, url, previewId);
+        }
+    },
+
+    _loadDirectPreview(container, metaEl, img, url, previewId) {
+        const imgEl = new Image();
+        imgEl.className = 'preview-img';
+        imgEl.style.cssText = 'max-width:90vw;max-height:90vh;object-fit:contain;cursor:grab;';
+
+        imgEl.onload = () => {
+            if (this.currentPreviewId !== previewId) return;
+            container.innerHTML = '';
+            container.appendChild(imgEl);
+            this.currentPreviewResolution = imgEl.naturalWidth + 'x' + imgEl.naturalHeight;
+            this.setupPreviewInteractions(imgEl);
+            this._renderPreviewMeta(metaEl, img);
+        };
+
+        imgEl.onerror = () => {
+            if (this.currentPreviewId !== previewId) return;
+            container.innerHTML = '<p style="color:rgba(255,255,255,0.7);">加载图片失败</p>';
+        };
+
+        imgEl.src = url;
+    },
+
+    _loadRedirectPreview(container, metaEl, img, url, previewId) {
+        if (!url) {
+            container.innerHTML = '<p style="color:rgba(255,255,255,0.7);">301 跳转地址为空</p>';
+            return;
+        }
+
+        const imgEl = new Image();
+        imgEl.className = 'preview-img';
+        imgEl.style.cssText = 'max-width:90vw;max-height:90vh;object-fit:contain;cursor:grab;';
+
+        imgEl.onload = () => {
+            if (this.currentPreviewId !== previewId) return;
+            container.innerHTML = '';
+            container.appendChild(imgEl);
+            this.currentPreviewResolution = imgEl.naturalWidth + 'x' + imgEl.naturalHeight;
+            this.setupPreviewInteractions(imgEl);
+            this._renderPreviewMeta(metaEl, img);
+        };
+
+        imgEl.onerror = () => {
+            if (this.currentPreviewId !== previewId) return;
+            // Fallback: show URL text + open in new window button
+            const fallback = document.createElement('div');
+            fallback.style.cssText = 'text-align:center;color:rgba(255,255,255,0.8);';
+
+            const p = document.createElement('p');
+            p.textContent = '无法加载 301 跳转图片';
+            fallback.appendChild(p);
+
+            const urlP = document.createElement('p');
+            urlP.style.cssText = 'font-size:12px;margin-top:8px;word-break:break-all;';
+            urlP.textContent = url;
+            fallback.appendChild(urlP);
+
+            const btn = document.createElement('button');
+            btn.className = 'btn btn-primary';
+            btn.style.marginTop = '16px';
+            btn.textContent = '在新窗口打开';
+            btn.onclick = () => window.open(url, '_blank');
+            fallback.appendChild(btn);
+
+            container.innerHTML = '';
+            container.appendChild(fallback);
+            this._renderPreviewMeta(metaEl, img);
+        };
+
+        imgEl.src = url;
     },
 
     downloadImageByHash(hash) {
@@ -373,16 +486,35 @@ window.PicAPI.Images = {
     },
 
     async changeImageType(hash, currentType) {
-        const newType = prompt('请输入新的分类名称:', currentType);
+        const newType = prompt('请选择新类型 (pc / mobile):', currentType);
         if (!newType || newType === currentType) return;
-        
-        const res = await fetch('/api/admin/images/change-type', {
-            method: 'POST',
-            body: JSON.stringify({ hash, type: newType })
-        });
-        if ((await res.json()).success) {
-            PicAPI.UI.showToast('分类已更改');
-            this.loadImages(1);
+
+        // Validate type
+        const validTypes = ['pc', 'mobile'];
+        if (validTypes.indexOf(newType.toLowerCase()) === -1) {
+            PicAPI.UI.showToast('无效的类型，请输入 pc 或 mobile', 'error');
+            return;
+        }
+
+        try {
+            const res = await fetch('/api/admin/images/change-type', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
+                body: JSON.stringify({ hash, type: newType.toLowerCase() })
+            });
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('分类已更改');
+                this.loadImages(1);
+            } else {
+                PicAPI.UI.showToast(data.error || '更改失败', 'error');
+            }
+        } catch (e) {
+            console.error('changeImageType failed:', e);
+            PicAPI.UI.showToast('网络错误', 'error');
         }
     },
 
@@ -454,16 +586,444 @@ window.PicAPI.Images = {
     },
 
     openInvalidsModal(invalids) {
-        console.log('Invalid images:', invalids);
+        if (!Array.isArray(invalids) || invalids.length === 0) {
+            PicAPI.UI.showToast('没有无效文件', 'info');
+            return;
+        }
+
+        const listEl = document.getElementById('invalids-list');
+        if (!listEl) return;
+
+        listEl.innerHTML = '';
+        invalids.forEach(function(item, idx) {
+            const path = typeof item === 'string' ? item : (item.path || item.file || '');
+            const div = document.createElement('div');
+            div.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px;border-bottom:1px solid var(--md-outline-variant);';
+
+            const chk = document.createElement('input');
+            chk.type = 'checkbox';
+            chk.className = 'invalid-file-chk';
+            chk.value = path;
+            div.appendChild(chk);
+
+            const nameSpan = document.createElement('span');
+            nameSpan.style.cssText = 'font-size:13px;word-break:break-all;flex:1;';
+            nameSpan.textContent = path;
+            div.appendChild(nameSpan);
+
+            listEl.appendChild(div);
+        });
+
+        // Reset select-all
+        const selectAll = document.getElementById('invalids-select-all');
+        if (selectAll) selectAll.checked = false;
+
+        PicAPI.UI.showModal('invalidsModal');
+    },
+
+    selectAllInvalids(chk) {
+        const checked = chk ? chk.checked : false;
+        const boxes = document.querySelectorAll('.invalid-file-chk');
+        for (let i = 0; i < boxes.length; i++) {
+            boxes[i].checked = checked;
+        }
+    },
+
+    async deleteSelectedInvalids() {
+        const boxes = document.querySelectorAll('.invalid-file-chk:checked');
+        if (boxes.length === 0) {
+            PicAPI.UI.showToast('请先选择文件', 'error');
+            return;
+        }
+        if (!confirm('确定要删除选中的 ' + boxes.length + ' 个无效文件吗？')) return;
+
+        const paths = [];
+        for (let i = 0; i < boxes.length; i++) {
+            paths.push(boxes[i].value);
+        }
+
+        try {
+            const res = await fetch('/api/admin/images/invalids/delete', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
+                body: JSON.stringify({ paths: paths })
+            });
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('删除成功', 'success');
+                PicAPI.UI.closeModal('invalidsModal');
+            } else {
+                PicAPI.UI.showToast(data.error || '删除失败', 'error');
+            }
+        } catch (e) {
+            console.error('deleteSelectedInvalids failed:', e);
+            PicAPI.UI.showToast('网络错误', 'error');
+        }
+    },
+
+    async archiveSelectedInvalids() {
+        const boxes = document.querySelectorAll('.invalid-file-chk:checked');
+        if (boxes.length === 0) {
+            PicAPI.UI.showToast('请先选择文件', 'error');
+            return;
+        }
+
+        const paths = [];
+        for (let i = 0; i < boxes.length; i++) {
+            paths.push(boxes[i].value);
+        }
+
+        try {
+            const res = await fetch('/api/admin/images/invalids/archive', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
+                body: JSON.stringify({ paths: paths })
+            });
+
+            if (res.ok) {
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'invalids_archive.zip';
+                a.click();
+                URL.revokeObjectURL(url);
+                PicAPI.UI.showToast('归档下载完成', 'success');
+                PicAPI.UI.closeModal('invalidsModal');
+            } else {
+                const data = await res.json().catch(function() { return {}; });
+                PicAPI.UI.showToast(data.error || '归档失败', 'error');
+            }
+        } catch (e) {
+            console.error('archiveSelectedInvalids failed:', e);
+            PicAPI.UI.showToast('网络错误', 'error');
+        }
     },
 
     openEnhanceModal(hash) {
-        PicAPI.UI.showToast('图片增强功能开发中', 'info');
+        if (!hash || !/^[a-f0-9]+$/i.test(hash)) {
+            PicAPI.UI.showToast('无效的图片 hash', 'error');
+            return;
+        }
+
+        const img = this.currentImages.find(function(i) { return i.hash === hash; });
+        if (!img) {
+            PicAPI.UI.showToast('未找到图片', 'error');
+            return;
+        }
+
+        this._enhanceHash = hash;
+        this._enhanceImg = img;
+
+        // Reset slider
+        const slider = document.getElementById('enhance-slider');
+        if (slider) slider.value = 0;
+        const display = document.getElementById('enhance-value-display');
+        if (display) display.textContent = '0';
+
+        PicAPI.UI.showModal('enhanceModal');
+
+        // Load image to thumbnail canvas
+        const url = '/uploads/' + img.username + '/' + img.type + '/' + img.hash + '.webp';
+        const thumbCanvas = document.getElementById('enhance-thumb-canvas');
+        const previewCanvas = document.getElementById('enhance-preview-canvas');
+
+        if (!thumbCanvas || !previewCanvas) return;
+
+        const imgEl = new Image();
+        imgEl.crossOrigin = 'anonymous';
+
+        imgEl.onload = () => {
+            try {
+                // Draw thumbnail
+                const tCtx = thumbCanvas.getContext('2d');
+                thumbCanvas.width = imgEl.naturalWidth;
+                thumbCanvas.height = imgEl.naturalHeight;
+                tCtx.drawImage(imgEl, 0, 0);
+
+                // Draw preview (1:1 center crop)
+                const pCtx = previewCanvas.getContext('2d');
+                const pw = Math.min(imgEl.naturalWidth, 400);
+                const ph = Math.min(imgEl.naturalHeight, 400);
+                previewCanvas.width = pw;
+                previewCanvas.height = ph;
+                const sx = Math.max(0, (imgEl.naturalWidth - pw) / 2);
+                const sy = Math.max(0, (imgEl.naturalHeight - ph) / 2);
+                pCtx.drawImage(imgEl, sx, sy, pw, ph, 0, 0, pw, ph);
+
+                this._enhanceOriginalData = pCtx.getImageData(0, 0, pw, ph);
+            } catch (e) {
+                console.error('Canvas draw failed:', e);
+                PicAPI.UI.showToast('无法加载图片到画布', 'error');
+            }
+        };
+
+        imgEl.onerror = () => {
+            PicAPI.UI.showToast('加载图片失败', 'error');
+        };
+
+        imgEl.src = url;
+    },
+
+    updateEnhancePreview() {
+        const slider = document.getElementById('enhance-slider');
+        if (!slider) return;
+
+        let value = parseInt(slider.value, 10);
+        if (isNaN(value)) value = 0;
+        value = Math.max(0, Math.min(100, value));
+        slider.value = value;
+
+        const display = document.getElementById('enhance-value-display');
+        if (display) display.textContent = String(value);
+
+        const previewCanvas = document.getElementById('enhance-preview-canvas');
+        if (!previewCanvas || !this._enhanceOriginalData) return;
+
+        try {
+            const ctx = previewCanvas.getContext('2d');
+            const original = this._enhanceOriginalData;
+            const w = original.width;
+            const h = original.height;
+
+            if (value === 0) {
+                ctx.putImageData(original, 0, 0);
+                return;
+            }
+
+            // Apply unsharp mask convolution
+            const strength = value / 100;
+            const src = original.data;
+            const output = ctx.createImageData(w, h);
+            const dst = output.data;
+
+            for (let y = 1; y < h - 1; y++) {
+                for (let x = 1; x < w - 1; x++) {
+                    const idx = (y * w + x) * 4;
+                    for (let c = 0; c < 3; c++) {
+                        const center = src[idx + c];
+                        const neighbors = (
+                            src[((y - 1) * w + x) * 4 + c] +
+                            src[((y + 1) * w + x) * 4 + c] +
+                            src[(y * w + x - 1) * 4 + c] +
+                            src[(y * w + x + 1) * 4 + c]
+                        ) / 4;
+                        const sharpened = center + (center - neighbors) * strength * 2;
+                        dst[idx + c] = Math.max(0, Math.min(255, Math.round(sharpened)));
+                    }
+                    dst[idx + 3] = src[idx + 3]; // alpha
+                }
+            }
+
+            // Copy border pixels
+            for (let x = 0; x < w; x++) {
+                for (let c = 0; c < 4; c++) {
+                    dst[x * 4 + c] = src[x * 4 + c];
+                    dst[((h - 1) * w + x) * 4 + c] = src[((h - 1) * w + x) * 4 + c];
+                }
+            }
+            for (let y = 0; y < h; y++) {
+                for (let c = 0; c < 4; c++) {
+                    dst[(y * w) * 4 + c] = src[(y * w) * 4 + c];
+                    dst[(y * w + w - 1) * 4 + c] = src[(y * w + w - 1) * 4 + c];
+                }
+            }
+
+            ctx.putImageData(output, 0, 0);
+        } catch (e) {
+            console.error('Sharpen preview failed:', e);
+        }
+    },
+
+    resetEnhanceSettings() {
+        const slider = document.getElementById('enhance-slider');
+        if (slider) slider.value = 0;
+        const display = document.getElementById('enhance-value-display');
+        if (display) display.textContent = '0';
+        this.updateEnhancePreview();
+    },
+
+    async applyEnhancement() {
+        const slider = document.getElementById('enhance-slider');
+        let value = slider ? parseInt(slider.value, 10) : 0;
+        value = Math.max(0, Math.min(100, value));
+
+        if (value === 0) {
+            PicAPI.UI.showToast('锐化强度为 0，无需处理', 'info');
+            return;
+        }
+
+        if (!confirm('确定要应用锐化效果吗？此操作将修改原图。')) return;
+
+        const hash = this._enhanceHash;
+        if (!hash) return;
+
+        try {
+            const res = await fetch('/api/admin/images/enhance', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
+                body: JSON.stringify({ hash: hash, sharpen: value })
+            });
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('锐化已应用', 'success');
+                PicAPI.UI.closeModal('enhanceModal');
+                this.loadImages(1);
+            } else {
+                PicAPI.UI.showToast(data.error || '锐化失败', 'error');
+            }
+        } catch (e) {
+            console.error('applyEnhancement failed:', e);
+            PicAPI.UI.showToast('网络错误', 'error');
+        }
     },
 
     closePreview() {
         const modal = document.getElementById('previewModal');
-        if (modal) modal.classList.remove('active');
+        if (!modal) return;
+
+        // Increment ID to cancel any pending loads
+        this.currentPreviewId++;
+
+        // Remove active class (triggers CSS fade-out)
+        modal.classList.remove('active');
+
+        // Clean up after animation completes
+        setTimeout(() => {
+            const container = document.getElementById('previewContainer');
+            if (container) {
+                // Revoke any Object URLs
+                const imgs = container.querySelectorAll('img');
+                for (let i = 0; i < imgs.length; i++) {
+                    const src = imgs[i].src || '';
+                    if (src.startsWith('blob:')) {
+                        URL.revokeObjectURL(src);
+                    }
+                }
+                container.innerHTML = '';
+            }
+            const metaEl = document.getElementById('previewMeta');
+            if (metaEl) metaEl.innerHTML = '';
+
+            // Reset state
+            this.previewState = { scale: 1, pX: 0, pY: 0, isDragging: false, startX: 0, startY: 0 };
+            this.currentPreviewResolution = '';
+        }, 350);
+    },
+
+    setupPreviewInteractions(el) {
+        if (!el) return;
+
+        // Mouse wheel zoom
+        const onWheel = (e) => {
+            e.preventDefault();
+            const delta = e.deltaY > 0 ? -0.15 : 0.15;
+            let newScale = this.previewState.scale + delta;
+            newScale = Math.max(this.PREVIEW_MIN_ZOOM, Math.min(this.PREVIEW_MAX_ZOOM, newScale));
+            this.previewState.scale = newScale;
+            this.applyPreviewTransform(el);
+        };
+
+        el.addEventListener('wheel', onWheel, { passive: false });
+
+        // Drag to pan
+        const onMouseDown = (e) => {
+            if (e.button !== 0) return;
+            this.previewState.isDragging = true;
+            this.previewState.startX = e.clientX - this.previewState.pX;
+            this.previewState.startY = e.clientY - this.previewState.pY;
+            el.style.cursor = 'grabbing';
+            e.preventDefault();
+        };
+
+        const onMouseMove = (e) => {
+            if (!this.previewState.isDragging) return;
+            this.previewState.pX = e.clientX - this.previewState.startX;
+            this.previewState.pY = e.clientY - this.previewState.startY;
+            this.applyPreviewTransform(el);
+        };
+
+        const onMouseUp = () => {
+            this.previewState.isDragging = false;
+            el.style.cursor = 'grab';
+        };
+
+        el.addEventListener('mousedown', onMouseDown);
+        document.addEventListener('mousemove', onMouseMove);
+        document.addEventListener('mouseup', onMouseUp);
+
+        // Store cleanup references
+        el._previewCleanup = () => {
+            el.removeEventListener('wheel', onWheel);
+            el.removeEventListener('mousedown', onMouseDown);
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
+        };
+    },
+
+    applyPreviewTransform(el) {
+        if (!el) return;
+        const { scale, pX, pY } = this.previewState;
+        el.style.transform = `translate(${pX}px, ${pY}px) scale(${scale})`;
+    },
+
+    _renderPreviewMeta(metaEl, img) {
+        if (!metaEl || !img) return;
+
+        const filename = (img.hash || 'unknown') + '.webp';
+        const category = img.username || '-';
+        const type = img.type || '-';
+        const resolution = this.currentPreviewResolution || '-';
+
+        // Build meta using textContent for XSS safety
+        metaEl.innerHTML = '';
+
+        const infoSpan = document.createElement('span');
+        infoSpan.textContent = `${filename} | ${category}/${type} | ${resolution}`;
+        metaEl.appendChild(infoSpan);
+
+        // File size via HEAD request
+        const sizeSpan = document.createElement('span');
+        sizeSpan.style.marginLeft = '8px';
+        sizeSpan.textContent = '';
+        metaEl.appendChild(sizeSpan);
+
+        const isRedirect = (img.mime_type === 'application/x-url-redirect') || img.is_redirect;
+        if (!isRedirect) {
+            const url = `/uploads/${img.username}/${img.type}/${img.hash}.webp`;
+            fetch(url, { method: 'HEAD' })
+                .then(res => {
+                    const len = res.headers.get('content-length');
+                    if (len) {
+                        sizeSpan.textContent = '| ' + PicAPI.Utils.formatBytes(parseInt(len, 10));
+                    }
+                })
+                .catch(() => { /* ignore */ });
+        }
+
+        // Refresh button
+        const refreshBtn = document.createElement('span');
+        refreshBtn.style.cssText = 'margin-left:12px;cursor:pointer;opacity:0.7;';
+        refreshBtn.textContent = '🔄';
+        refreshBtn.title = '刷新元数据';
+        refreshBtn.onclick = (e) => this.refreshPreviewMeta(e, img);
+        metaEl.appendChild(refreshBtn);
+    },
+
+    async refreshPreviewMeta(event, img) {
+        if (event) event.stopPropagation();
+        const metaEl = document.getElementById('previewMeta');
+        this._renderPreviewMeta(metaEl, img);
+        PicAPI.UI.showToast('元数据已刷新', 'success');
     },
 
     async clearTrash() {

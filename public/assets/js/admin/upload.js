@@ -9,7 +9,203 @@ PicAPI.Upload = {
     queue: [],
     isUploading: false,
     uploadIndicator: null,
+    currentTab: 'file',
+    isMinimized: false,
     
+    /**
+     * Switch upload tab (file/url/301)
+     */
+    setUploadTab(tab) {
+        const validTabs = ['file', 'url', '301'];
+        if (validTabs.indexOf(tab) === -1) return;
+
+        this.currentTab = tab;
+
+        // Toggle area visibility
+        const fileArea = document.getElementById('upload-file-area');
+        const urlArea = document.getElementById('upload-url-area');
+        const area301 = document.getElementById('upload-301-area');
+
+        if (fileArea) fileArea.style.display = tab === 'file' ? '' : 'none';
+        if (urlArea) urlArea.style.display = tab === 'url' ? '' : 'none';
+        if (area301) area301.style.display = tab === '301' ? '' : 'none';
+
+        // Update tab button active state
+        const tabs = document.querySelectorAll('.upload-tab');
+        for (let i = 0; i < tabs.length; i++) {
+            const btn = tabs[i];
+            const btnTab = btn.getAttribute('data-tab');
+            btn.classList.toggle('active', btnTab === tab);
+            btn.classList.toggle('btn-primary', btnTab === tab);
+        }
+    },
+
+    /**
+     * Upload by URL
+     */
+    async uploadByUrl() {
+        const input = document.getElementById('upload-url-input');
+        if (!input) return;
+
+        const raw = input.value.trim();
+        if (!raw) {
+            PicAPI.UI.showToast('请输入图片 URL', 'error');
+            return;
+        }
+
+        const urls = raw.split('\n').map(u => u.trim()).filter(u => u.length > 0);
+        if (urls.length === 0) {
+            PicAPI.UI.showToast('请输入有效的 URL', 'error');
+            return;
+        }
+
+        // Validate URLs
+        for (let i = 0; i < urls.length; i++) {
+            if (!/^https?:\/\//i.test(urls[i])) {
+                PicAPI.UI.showToast('URL 必须以 http:// 或 https:// 开头: ' + urls[i], 'error');
+                return;
+            }
+        }
+
+        this.isUploading = true;
+        const totalContainer = document.getElementById('total-progress-container');
+        if (totalContainer) totalContainer.style.display = 'block';
+
+        let completed = 0;
+        const total = urls.length;
+
+        for (const url of urls) {
+            try {
+                const res = await fetch('/api/admin/images/upload', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                    },
+                    body: JSON.stringify({
+                        upload_method: 'url',
+                        url: url,
+                        manual_type: document.getElementById('upload-type')?.value || '',
+                        user_id: document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId
+                    })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    completed++;
+                } else {
+                    PicAPI.UI.showToast('上传失败: ' + (data.error || url), 'error');
+                }
+            } catch (e) {
+                console.error('URL upload failed:', url, e);
+                PicAPI.UI.showToast('网络错误: ' + url, 'error');
+            }
+
+            const pct = Math.floor((completed / total) * 100);
+            PicAPI.UI.updateProgress('total-progress-bar', pct);
+            this.updateMiniIndicator(`上传中 ${completed}/${total}`);
+        }
+
+        this.isUploading = false;
+        setTimeout(() => { if (totalContainer) totalContainer.style.display = 'none'; }, 1000);
+        if (PicAPI.Images) PicAPI.Images.loadImages(1);
+        if (PicAPI.Stats) PicAPI.Stats.load();
+        PicAPI.UI.showToast(`URL 上传完成: ${completed}/${total}`, 'success');
+        input.value = '';
+    },
+
+    /**
+     * Upload by 301 redirect
+     */
+    async uploadBy301() {
+        const input = document.getElementById('upload-301-input');
+        if (!input) return;
+
+        const raw = input.value.trim();
+        if (!raw) {
+            PicAPI.UI.showToast('请输入跳转目标 URL', 'error');
+            return;
+        }
+
+        const urls = raw.split('\n').map(u => u.trim()).filter(u => u.length > 0);
+        if (urls.length === 0) {
+            PicAPI.UI.showToast('请输入有效的 URL', 'error');
+            return;
+        }
+
+        for (let i = 0; i < urls.length; i++) {
+            if (!/^https?:\/\//i.test(urls[i])) {
+                PicAPI.UI.showToast('URL 必须以 http:// 或 https:// 开头: ' + urls[i], 'error');
+                return;
+            }
+        }
+
+        this.isUploading = true;
+        let completed = 0;
+        const total = urls.length;
+
+        for (const url of urls) {
+            try {
+                const res = await fetch('/api/admin/images/upload', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                    },
+                    body: JSON.stringify({
+                        upload_method: '301',
+                        url: url,
+                        manual_type: document.getElementById('upload-type')?.value || '',
+                        user_id: document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId
+                    })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    completed++;
+                } else {
+                    PicAPI.UI.showToast('上传失败: ' + (data.error || url), 'error');
+                }
+            } catch (e) {
+                console.error('301 upload failed:', url, e);
+            }
+
+            this.updateMiniIndicator(`上传中 ${completed}/${total}`);
+        }
+
+        this.isUploading = false;
+        if (PicAPI.Images) PicAPI.Images.loadImages(1);
+        if (PicAPI.Stats) PicAPI.Stats.load();
+        PicAPI.UI.showToast(`301 跳转上传完成: ${completed}/${total}`, 'success');
+        input.value = '';
+    },
+
+    /**
+     * Minimize upload modal to floating indicator
+     */
+    minimizeUpload() {
+        this.isMinimized = true;
+        PicAPI.UI.closeModal('uploadModal');
+        const indicator = document.getElementById('upload-mini-indicator');
+        if (indicator) indicator.style.display = 'block';
+    },
+
+    /**
+     * Restore upload modal from floating indicator
+     */
+    restoreUpload() {
+        this.isMinimized = false;
+        const indicator = document.getElementById('upload-mini-indicator');
+        if (indicator) indicator.style.display = 'none';
+        PicAPI.UI.showModal('uploadModal');
+    },
+
+    /**
+     * Update floating indicator text
+     */
+    updateMiniIndicator(text) {
+        const el = document.getElementById('upload-mini-text');
+        if (el) el.textContent = text || '上传中...';
+    },
+
     /**
      * 初始化上传功能
      */
@@ -150,6 +346,14 @@ PicAPI.Upload = {
         if (this.isUploading) {
             PicAPI.UI.showToast('正在上传中...', 'warning');
             return;
+        }
+
+        // Route based on current tab
+        if (this.currentTab === 'url') {
+            return this.uploadByUrl();
+        }
+        if (this.currentTab === '301') {
+            return this.uploadBy301();
         }
         
         const pendingItems = this.queue.filter(item => item.status === 'pending');
