@@ -10,7 +10,7 @@
 	const AES_KEY_BITS = 256;
 	const AES_IV_BYTES = 12;
 	const HMAC_ALGO = 'SHA-256';
-	const RSA_HASH = 'SHA-256';
+	const RSA_HASH = 'SHA-1';
 	const HANDSHAKE_URL = '/api/admin/crypto/handshake';
 	const SESSION_URL = '/api/admin/crypto/session';
 	const MAX_INIT_RETRIES = 3;

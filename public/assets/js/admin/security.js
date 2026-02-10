@@ -26,6 +26,7 @@ PicAPI.Security = {
 			if (tokenRes && tokenRes.token_id) {
 				this.currentTokenId = tokenRes.token_id;
 				PicAPI.State.securityTokenId = tokenRes.token_id;
+				PicAPI.State.securityToken = tokenRes.token || '';
 			}
 
 			// Load firewall configuration
@@ -213,6 +214,7 @@ PicAPI.Security = {
 			}
 			this.currentTokenId = null;
 			PicAPI.State.securityTokenId = null;
+			PicAPI.State.securityToken = '';
 		} catch (error) {
 			console.error('Token revocation failed:', error);
 		}

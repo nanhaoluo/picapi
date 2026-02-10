@@ -18,6 +18,7 @@ PicAPI.State = {
     csrfToken: '',
     currentUserId: 0,
     securityTokenId: null,
+    securityToken: '',
     
     // 初始化状态
     init(config = {}) {

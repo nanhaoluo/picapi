@@ -49,6 +49,12 @@ PicAPI.API = {
             }
         };
 
+        // Attach security token if available
+        const secToken = PicAPI.State?.securityToken;
+        if (secToken) {
+            mergedOptions.headers['X-Security-Token'] = secToken;
+        }
+
         // Add session fingerprint header
         if (PicAPI.Crypto && PicAPI.Crypto._initialized) {
             try {
