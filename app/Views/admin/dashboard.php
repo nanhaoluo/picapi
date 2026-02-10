@@ -3,11 +3,12 @@
  * PicAPI 管理后台 - 版本路由
  * 
  * 路由规则：
- * - /imgadmin → V1版本 (dashboard_v1.php) [当前默认]
+ * - /imgadmin?v1 → V1版本 (dashboard_v1.php)
+ * - /imgadmin → V2版本 (dashboard_v2.php) [默认]
  */
 
-if (isset($_GET['v2'])) {
-    http_response_code(404);
-    exit;
+if (isset($_GET['v1'])) {
+	require __DIR__ . '/dashboard_v1.php';
+} else {
+	require __DIR__ . '/dashboard_v2.php';
 }
-require __DIR__ . '/dashboard_v1.php';

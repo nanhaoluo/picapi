@@ -16,6 +16,12 @@ PicAPI.UserManager = {
     async loadUsers(page = 1) {
         this.currentPage = page;
         
+        // Show skeleton loading
+        const tbody = document.querySelector('#users-table tbody');
+        if (tbody) {
+            tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:40px;"><div class="skeleton" style="width:200px;height:16px;margin:0 auto;border-radius:var(--radius-sm);"></div></td></tr>';
+        }
+
         try {
             const searchEl = document.getElementById('user-search');
             const search = searchEl?.value || '';

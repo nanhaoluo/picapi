@@ -74,7 +74,7 @@ window.PicAPI.Images = {
                     : `oncontextmenu="PicAPI.Images.showContextMenu(event, '${img.hash}', '${img.username}', '${img.type}', ${isRedirect})"`;
                 
                 grid.innerHTML += `
-                    <div class="image-item" style="position:relative;" data-hash="${img.hash}" data-username="${img.username}" data-type="${img.type}" data-is-redirect="${isRedirect}" ${contextMenu}>
+                    <div class="image-item scroll-fade-item" style="position:relative;" data-hash="${img.hash}" data-username="${img.username}" data-type="${img.type}" data-is-redirect="${isRedirect}" ${contextMenu}>
                         ${lowBadge}
                         ${selectCheckbox}
                         ${content}
@@ -84,6 +84,18 @@ window.PicAPI.Images = {
             
             this.renderPagination('images-pagination', data.page, data.pages);
             this.enableSwipe();
+
+            // Apply V2 animations
+            if (PicAPI.Animations) {
+                // Scroll fade-in for image items
+                PicAPI.Animations.observeScrollFadeIn(grid);
+
+                // 3D tilt effect on image items
+                const items = grid.querySelectorAll('.image-item');
+                for (let i = 0; i < items.length; i++) {
+                    PicAPI.Animations.applyTiltEffect(items[i]);
+                }
+            }
         } catch (e) {
             console.error('加载图片失败:', e);
             PicAPI.UI.showToast('加载图片失败', 'error', e.message);
@@ -268,20 +280,28 @@ window.PicAPI.Images = {
 
     toggleTrashMode() {
         this.isTrashMode = !this.isTrashMode;
-        const btn = document.getElementById('trash-mode-btn');
+        const btn = document.getElementById('trash-btn');
         if (btn) {
             btn.textContent = this.isTrashMode ? '退出回收站' : '回收站';
-            btn.style.background = this.isTrashMode ? '#e74c3c' : '';
+            btn.classList.toggle('btn-active', this.isTrashMode);
+        }
+        const deleteAllBtn = document.getElementById('delete-all-trash-btn');
+        if (deleteAllBtn) {
+            deleteAllBtn.style.display = this.isTrashMode ? '' : 'none';
         }
         this.loadImages(1);
     },
 
     toggleSelectMode() {
         this.isSelectMode = !this.isSelectMode;
-        const btn = document.getElementById('select-mode-btn');
+        const btn = document.getElementById('select-btn');
         if (btn) {
-            btn.textContent = this.isSelectMode ? '取消选择' : '批量选择';
-            btn.style.background = this.isSelectMode ? '#3498db' : '';
+            btn.textContent = this.isSelectMode ? '取消选择' : '多选';
+            btn.classList.toggle('btn-active', this.isSelectMode);
+        }
+        const deleteSelBtn = document.getElementById('delete-selected-btn');
+        if (deleteSelBtn) {
+            deleteSelBtn.style.display = this.isSelectMode ? '' : 'none';
         }
         if (!this.isSelectMode) {
             this.selectedImages.clear();

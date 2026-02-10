@@ -4,6 +4,8 @@ namespace App\Core;
 
 use App\Config\Security;
 use App\Services\FirewallCleanupService;
+use App\Services\SecurityLogger;
+use App\Services\CryptoService;
 
 /**
  * 安全中间件
@@ -271,5 +273,242 @@ class SecurityMiddleware
         } catch (\Throwable $e) {
             Logger::error('防火墙自动清理失败: ' . $e->getMessage());
         }
+    }
+
+    // ==================== V2 Security Enhancements ====================
+
+    /** Maximum allowed request body size (2MB) */
+    const MAX_REQUEST_BODY_SIZE = 2 * 1024 * 1024;
+
+    /** HMAC timestamp tolerance in seconds */
+    const TIMESTAMP_TOLERANCE = 300;
+
+    /** CSP nonce for current request */
+    private static ?string $cspNonce = null;
+
+    /**
+     * Validate HMAC request signature
+     * Requirements: 12.1
+     * @return bool
+     */
+    public static function validateHmacSignature(): bool
+    {
+        $signature = $_SERVER['HTTP_X_REQUEST_SIGNATURE'] ?? '';
+        $timestamp = $_SERVER['HTTP_X_REQUEST_TIMESTAMP'] ?? '';
+
+        if (empty($signature) || empty($timestamp)) {
+            SecurityLogger::log('hmac_missing', [
+                'endpoint' => $_SERVER['REQUEST_URI'] ?? '',
+                'method' => $_SERVER['REQUEST_METHOD'] ?? '',
+            ]);
+            return false;
+        }
+
+        // Get HMAC key from session
+        $hmacKey = $_SESSION['hmac_key'] ?? '';
+        if (empty($hmacKey)) {
+            SecurityLogger::log('hmac_no_key', [
+                'endpoint' => $_SERVER['REQUEST_URI'] ?? '',
+            ]);
+            return false;
+        }
+
+        // Reconstruct the signed message: URL + timestamp + body
+        $url = $_SERVER['REQUEST_URI'] ?? '';
+        $body = @file_get_contents('php://input');
+        if ($body === false) {
+            $body = '';
+        }
+
+        $message = $url . $timestamp . $body;
+        $expected = hash_hmac('sha256', $message, $hmacKey);
+
+        if (!hash_equals($expected, $signature)) {
+            SecurityLogger::log('hmac_mismatch', [
+                'endpoint' => $url,
+                'method' => $_SERVER['REQUEST_METHOD'] ?? '',
+            ]);
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Validate request timestamp (within ±300s)
+     * Requirements: 11.2
+     * @return bool
+     */
+    public static function validateTimestamp(): bool
+    {
+        $timestamp = $_SERVER['HTTP_X_REQUEST_TIMESTAMP'] ?? '';
+
+        if (empty($timestamp)) {
+            return false;
+        }
+
+        $requestTime = (int)$timestamp;
+        $serverTime = time();
+        $diff = abs($serverTime - $requestTime);
+
+        if ($diff > self::TIMESTAMP_TOLERANCE) {
+            SecurityLogger::log('timestamp_expired', [
+                'request_time' => $requestTime,
+                'server_time' => $serverTime,
+                'diff' => $diff,
+            ]);
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Validate session fingerprint
+     * Requirements: 11.10, 11.11
+     * @return bool
+     */
+    public static function validateSessionFingerprint(): bool
+    {
+        $fingerprint = $_SERVER['HTTP_X_SESSION_FINGERPRINT'] ?? '';
+
+        if (empty($fingerprint)) {
+            return true; // Skip if not provided (backward compat)
+        }
+
+        $storedFingerprint = $_SESSION['client_fingerprint'] ?? '';
+
+        if (empty($storedFingerprint)) {
+            // First request - store the fingerprint
+            $_SESSION['client_fingerprint'] = $fingerprint;
+            return true;
+        }
+
+        if (!hash_equals($storedFingerprint, $fingerprint)) {
+            SecurityLogger::log('fingerprint_mismatch', [
+                'endpoint' => $_SERVER['REQUEST_URI'] ?? '',
+            ]);
+            // Invalidate session
+            session_destroy();
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Validate request body size
+     * Requirements: 12.7
+     * @param int|null $maxSize Custom max size, defaults to MAX_REQUEST_BODY_SIZE
+     * @return bool
+     */
+    public static function validateRequestBodySize(?int $maxSize = null): bool
+    {
+        $limit = $maxSize ?? self::MAX_REQUEST_BODY_SIZE;
+        $contentLength = $_SERVER['CONTENT_LENGTH'] ?? 0;
+
+        if ((int)$contentLength > $limit) {
+            SecurityLogger::log('request_too_large', [
+                'content_length' => (int)$contentLength,
+                'limit' => $limit,
+                'endpoint' => $_SERVER['REQUEST_URI'] ?? '',
+            ]);
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Generate CSP nonce for inline scripts
+     * Requirements: 11.8
+     * @return string
+     */
+    public static function generateCspNonce(): string
+    {
+        if (self::$cspNonce === null) {
+            self::$cspNonce = base64_encode(random_bytes(16));
+        }
+        return self::$cspNonce;
+    }
+
+    /**
+     * Apply security headers with CSP nonce
+     * Overrides the base applySecurityHeaders with nonce support
+     */
+    public static function applySecurityHeadersV2(): void
+    {
+        $nonce = self::generateCspNonce();
+
+        $headers = Security::getSecurityHeaders();
+
+        // Replace CSP with nonce-based version
+        $cspParts = [
+            "default-src 'self'",
+            "script-src 'self' 'nonce-{$nonce}'",
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data: blob:",
+            "font-src 'self' data:",
+            "connect-src 'self'",
+            "frame-ancestors 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+        ];
+        $headers['Content-Security-Policy'] = implode('; ', $cspParts);
+
+        foreach ($headers as $header => $value) {
+            header("$header: $value");
+        }
+
+        self::checkFirewallCleanup();
+    }
+
+    /**
+     * Validate double-submit CSRF token
+     * Compares X-CSRF-Token header with session token
+     * Requirements: 12.5
+     * @return bool
+     */
+    public static function validateDoubleSubmitCsrf(): bool
+    {
+        if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+            return true;
+        }
+
+        $headerToken = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+        $sessionToken = $_SESSION['csrf_token'] ?? '';
+
+        if (empty($headerToken) || empty($sessionToken)) {
+            SecurityLogger::log('csrf_missing', [
+                'endpoint' => $_SERVER['REQUEST_URI'] ?? '',
+            ]);
+            return false;
+        }
+
+        if (!hash_equals($sessionToken, $headerToken)) {
+            SecurityLogger::log('csrf_mismatch', [
+                'endpoint' => $_SERVER['REQUEST_URI'] ?? '',
+            ]);
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Send generic security error response
+     * Requirements: 12.8
+     * @param int $statusCode HTTP status code
+     * @param string $publicMessage Safe message for client
+     */
+    public static function sendSecurityError(int $statusCode = 403, string $publicMessage = 'Access denied'): void
+    {
+        http_response_code($statusCode);
+        header('Content-Type: application/json');
+        echo json_encode([
+            'success' => false,
+            'error' => $publicMessage,
+        ]);
+        exit;
     }
 }

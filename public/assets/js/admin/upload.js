@@ -257,6 +257,7 @@ PicAPI.Upload = {
         const doUpload = () => new Promise((resolve, reject) => {
             const xhr = new XMLHttpRequest();
             xhr.open('POST', '/api/admin/images/upload');
+            xhr.setRequestHeader('X-CSRF-Token', PicAPI.State?.csrfToken || '');
             
             let lastUpdate = 0;
             xhr.upload.onprogress = (e) => {

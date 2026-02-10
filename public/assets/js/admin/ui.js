@@ -11,7 +11,19 @@ PicAPI.UI = {
         const modal = document.getElementById(id);
         if (modal) {
             modal.classList.add('active');
-            // 触发自定义事件
+
+            // Spring-physics scale-up entrance
+            const content = modal.querySelector('.modal-content');
+            if (content && !document.body.classList.contains('power-save')) {
+                content.style.transform = 'scale(0.85)';
+                content.style.opacity = '0';
+                content.style.transition = 'transform 0.4s var(--anim-bounce, cubic-bezier(0.34, 1.56, 0.64, 1)), opacity 0.25s var(--anim-easing)';
+                // Force reflow
+                void content.offsetHeight;
+                content.style.transform = 'scale(1)';
+                content.style.opacity = '1';
+            }
+
             modal.dispatchEvent(new CustomEvent('modal:show'));
         }
     },
@@ -19,24 +31,38 @@ PicAPI.UI = {
     closeModal(id) {
         const modal = document.getElementById(id);
         if (modal) {
-            modal.classList.remove('active');
+            // Scale-down exit animation
+            const content = modal.querySelector('.modal-content');
+            if (content && !document.body.classList.contains('power-save')) {
+                content.style.transition = 'transform 0.2s var(--anim-easing-accel, ease-in), opacity 0.2s var(--anim-easing-accel)';
+                content.style.transform = 'scale(0.9)';
+                content.style.opacity = '0';
+                setTimeout(() => {
+                    modal.classList.remove('active');
+                    // Reset for next open
+                    content.style.transform = '';
+                    content.style.opacity = '';
+                    content.style.transition = '';
+                }, 200);
+            } else {
+                modal.classList.remove('active');
+            }
             
-            // 关闭上传模态框时隐藏进度条
             if (id === 'uploadModal') {
                 const totalContainer = document.getElementById('total-progress-container');
                 if (totalContainer) totalContainer.style.display = 'none';
             }
             
-            // 触发自定义事件
             modal.dispatchEvent(new CustomEvent('modal:close'));
         }
     },
     
     // ==================== Toast通知 ====================
     showToast(msg, type = 'success', detail = null) {
+        const container = document.getElementById('toastContainer');
         const toast = document.createElement('div');
         toast.className = 'toast';
-        toast.style.borderLeft = `4px solid ${type === 'success' ? 'var(--success-color)' : 'var(--danger-color)'}`;
+        toast.style.borderLeft = `4px solid ${type === 'success' ? 'var(--success-color)' : type === 'warning' ? 'var(--md-warning)' : 'var(--danger-color)'}`;
         
         const main = document.createElement('div');
         main.textContent = msg;
@@ -49,15 +75,21 @@ PicAPI.UI = {
             toast.appendChild(detailDiv);
         }
         
-        document.body.appendChild(toast);
+        const target = container || document.body;
+        target.appendChild(toast);
         
-        // 动画显示
+        // Spring bounce entrance
         setTimeout(() => toast.classList.add('show'), 10);
         
-        // 自动关闭
+        // Auto-dismiss with fade-slide-down
         setTimeout(() => {
             toast.classList.remove('show');
-            setTimeout(() => document.body.removeChild(toast), 300);
+            toast.classList.add('hide');
+            setTimeout(() => {
+                if (toast.parentNode) {
+                    toast.parentNode.removeChild(toast);
+                }
+            }, 300);
         }, 3000);
     },
     
@@ -178,12 +210,26 @@ PicAPI.UI = {
             const retryBtn = retry ? `<button class="btn btn-primary" onclick="${retry}">重试</button>` : '';
             container.innerHTML = `
                 <div class="error-state">
-                    <div class="error-icon">⚠️</div>
+                    <div class="error-icon">!</div>
                     <div class="error-message">${PicAPI.Utils.escapeHtml(message)}</div>
                     ${retryBtn}
                 </div>
             `;
         }
+    },
+
+    /**
+     * Initialize ink ripple effect on all buttons
+     */
+    initRippleButtons() {
+        if (!PicAPI.Animations || !PicAPI.Animations.inkRipple) return;
+
+        document.addEventListener('click', (e) => {
+            const btn = e.target.closest('.btn, .btn-primary, .btn-danger');
+            if (btn) {
+                PicAPI.Animations.inkRipple(e);
+            }
+        });
     }
 };
 

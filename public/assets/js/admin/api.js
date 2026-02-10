@@ -6,8 +6,32 @@
 'use strict';
 
 PicAPI.API = {
+    // Sensitive endpoints that require encryption
+    _sensitivePatterns: [
+        '/api/admin/security/',
+        '/api/admin/users/',
+        '/api/admin/firewall/',
+    ],
+
+    // Check if URL is a sensitive endpoint
+    _isSensitive(url) {
+        for (let i = 0; i < this._sensitivePatterns.length; i++) {
+            if (url.indexOf(this._sensitivePatterns[i]) !== -1) {
+                return true;
+            }
+        }
+        return false;
+    },
+
     // 基础请求方法
     async request(url, options = {}) {
+        // Anti-automation check
+        if (PicAPI.SecurityHardening && PicAPI.SecurityHardening.recordApiCall) {
+            if (!PicAPI.SecurityHardening.recordApiCall()) {
+                throw new Error('Rate limit exceeded');
+            }
+        }
+
         const defaultOptions = {
             headers: {
                 'Content-Type': 'application/json',
@@ -24,6 +48,46 @@ PicAPI.API = {
                 ...options.headers
             }
         };
+
+        // Add session fingerprint header
+        if (PicAPI.Crypto && PicAPI.Crypto._initialized) {
+            try {
+                const fingerprint = await PicAPI.Crypto.getFingerprint();
+                if (fingerprint) {
+                    mergedOptions.headers['X-Session-Fingerprint'] = fingerprint;
+                }
+            } catch (e) {
+                console.warn('Failed to compute fingerprint:', e);
+            }
+        }
+
+        // Encrypt sensitive request bodies
+        let bodyStr = mergedOptions.body || '';
+        if (bodyStr && this._isSensitive(url) && PicAPI.Crypto && PicAPI.Crypto._initialized) {
+            try {
+                const encrypted = await PicAPI.Crypto.encrypt(bodyStr);
+                if (encrypted) {
+                    bodyStr = JSON.stringify(encrypted);
+                    mergedOptions.body = bodyStr;
+                }
+            } catch (e) {
+                console.warn('Request encryption failed, sending plaintext:', e);
+            }
+        }
+
+        // Add HMAC signature
+        if (PicAPI.Crypto && PicAPI.Crypto._initialized && PicAPI.Crypto.hmacKey) {
+            try {
+                const timestamp = String(Math.floor(Date.now() / 1000));
+                const signature = await PicAPI.Crypto.sign(url, timestamp, bodyStr);
+                if (signature) {
+                    mergedOptions.headers['X-Request-Signature'] = signature;
+                    mergedOptions.headers['X-Request-Timestamp'] = timestamp;
+                }
+            } catch (e) {
+                console.warn('HMAC signing failed:', e);
+            }
+        }
         
         // 速率限制检查
         const now = Date.now();
@@ -41,7 +105,21 @@ PicAPI.API = {
                 throw new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
             }
             
-            return await response.json();
+            let data = await response.json();
+
+            // Decrypt encrypted responses
+            if (data && data.encrypted === true && PicAPI.Crypto && PicAPI.Crypto._initialized) {
+                try {
+                    const decrypted = await PicAPI.Crypto.decrypt(data);
+                    if (decrypted) {
+                        data = JSON.parse(decrypted);
+                    }
+                } catch (e) {
+                    console.warn('Response decryption failed:', e);
+                }
+            }
+
+            return data;
         } catch (error) {
             console.error('API请求失败:', url, error);
             throw error;

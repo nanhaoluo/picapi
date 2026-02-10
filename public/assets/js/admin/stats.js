@@ -50,9 +50,24 @@ PicAPI.Stats = {
     },
     
     render(data) {
+        // Apply stagger fade-in to stats grid
+        const statsGrid = document.getElementById('stats-grid');
+        if (statsGrid && PicAPI.Animations) {
+            PicAPI.Animations.staggerFadeIn(statsGrid);
+        }
+
+        // Count-up animation helper
+        const animateValue = (el, value) => {
+            if (!el) return;
+            if (PicAPI.Animations && typeof value === 'number') {
+                PicAPI.Animations.countUp(el, value);
+            } else {
+                el.textContent = String(value || 0);
+            }
+        };
+
         // 总图片数
-        const statCount = document.getElementById('stat-count');
-        if (statCount) statCount.textContent = data.count || '0';
+        animateValue(document.getElementById('stat-count'), parseInt(data.count) || 0);
         
         // 占用空间
         const statSize = document.getElementById('stat-size');
@@ -62,12 +77,16 @@ PicAPI.Stats = {
         }
         
         // 回收站
-        const statTrash = document.getElementById('stat-trash');
-        if (statTrash) statTrash.textContent = data.trash_count || '0';
+        animateValue(document.getElementById('stat-trash'), parseInt(data.trash_count) || 0);
         
         // 缓存数量
-        const statTempCount = document.getElementById('stat-temp-count');
-        if (statTempCount) statTempCount.textContent = data.temp_count ?? '-';
+        const tempCount = data.temp_count;
+        if (typeof tempCount === 'number') {
+            animateValue(document.getElementById('stat-temp-count'), tempCount);
+        } else {
+            const el = document.getElementById('stat-temp-count');
+            if (el) el.textContent = tempCount ?? '-';
+        }
         
         // 缓存空间
         const statTempSize = document.getElementById('stat-temp-size');
@@ -80,8 +99,23 @@ PicAPI.Stats = {
         const statQueue = document.getElementById('stat-queue');
         if (statQueue && data.queue) {
             const pending = (data.queue.queued || 0) + (data.queue.processing || 0);
-            statQueue.textContent = pending > 0 ? `${pending} 待处理` : '空闲';
+            if (pending > 0) {
+                animateValue(statQueue, pending);
+            } else {
+                statQueue.textContent = '空闲';
+            }
             statQueue.style.color = pending > 0 ? 'var(--md-primary)' : '';
+        }
+
+        // Remove skeleton placeholders from API grid
+        const apiGrid = document.getElementById('api-grid');
+        if (apiGrid) {
+            const skeletons = apiGrid.querySelectorAll('.skeleton');
+            for (let i = 0; i < skeletons.length; i++) {
+                if (PicAPI.Animations) {
+                    PicAPI.Animations.removeShimmer(skeletons[i]);
+                }
+            }
         }
     }
 };

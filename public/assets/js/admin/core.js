@@ -286,6 +286,16 @@ PicAPI.init = function(config = {}) {
     // 初始化状态
     this.State.init(config);
     
+    // 初始化主题引擎
+    if (this.Theme) {
+        this.Theme.init();
+    }
+
+    // 初始化墨水涟漪按钮效果
+    if (this.UI && this.UI.initRippleButtons) {
+        this.UI.initRippleButtons();
+    }
+    
     // 恢复保存的设置
     const urlParams = new URLSearchParams(window.location.search);
     const settings = this.Settings.load();
