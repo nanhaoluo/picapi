@@ -3254,6 +3254,7 @@
                         </table>
                     </div>
                 </div>
+                ${isAdminRole ? '<div id="health-check-section"></div>' : ''}
             </div>`;
         }
 
@@ -3269,6 +3270,7 @@
                 statsViewInitialized = true;
             }
             loadAccessStats();
+            if (isAdminRole) loadHealthCheck();
         }
 
         // 销毁访问统计视图（清空HTML）
@@ -3530,6 +3532,155 @@
                 console.error('清理日志失败:', e);
                 showToast('清理失败', 'error');
             }
+        }
+
+        // --- 系统健康检查 ---
+        const HEALTH_STATUS_COLORS = {
+            'healthy': '#386A20',
+            'warning': '#E65100',
+            'critical': '#B3261E'
+        };
+        const HEALTH_STATUS_LABELS = {
+            'healthy': '正常',
+            'warning': '警告',
+            'critical': '异常'
+        };
+        const HEALTH_STATUS_ICONS = {
+            'healthy': '✓',
+            'warning': '⚠',
+            'critical': '✕'
+        };
+
+        function healthStatusBadge(status) {
+            const color = HEALTH_STATUS_COLORS[status] ?? '#888';
+            const label = HEALTH_STATUS_LABELS[status] ?? status;
+            const icon = HEALTH_STATUS_ICONS[status] ?? '?';
+            return '<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:12px;font-size:12px;font-weight:600;color:#fff;background:' + color + ';">' + icon + ' ' + escapeHtml(label) + '</span>';
+        }
+
+        async function loadHealthCheck() {
+            const section = document.getElementById('health-check-section');
+            if (!section) return;
+
+            section.innerHTML = '<div class="card" style="margin-top:16px;"><div style="display:flex;align-items:center;gap:8px;"><div class="spinner"></div><span style="color:#888;font-size:13px;">正在检查系统状态...</span></div></div>';
+
+            try {
+                const res = await fetch('/api/admin/health', { cache: 'no-store' });
+                if (!res.ok) {
+                    throw new Error('HTTP ' + res.status);
+                }
+                const data = await res.json();
+                renderHealthCheck(section, data);
+            } catch (e) {
+                console.error('健康检查失败:', e);
+                section.innerHTML = '<div class="card" style="margin-top:16px;color:var(--md-error);">健康检查加载失败: ' + escapeHtml(e?.message ?? '未知错误') + '</div>';
+            }
+        }
+
+        function renderHealthCheck(section, data) {
+            if (!section || !data) return;
+            const status = data?.status ?? 'unknown';
+            const checks = data?.checks ?? {};
+            const timestamp = data?.timestamp ?? '-';
+
+            let html = '<div class="card" style="margin-top:16px;">';
+            html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:8px;">';
+            html += '<div style="display:flex;align-items:center;gap:10px;"><h3 style="font-size:15px;">系统健康检查</h3>' + healthStatusBadge(status) + '</div>';
+            html += '<div style="display:flex;align-items:center;gap:8px;"><span style="font-size:12px;color:#888;">' + escapeHtml(timestamp) + '</span>';
+            html += '<button class="btn btn-sm" onclick="loadHealthCheck()">刷新</button></div>';
+            html += '</div>';
+
+            html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;">';
+            html += renderHealthCard('数据库', checks?.database);
+            html += renderHealthCard('磁盘存储', checks?.storage);
+            html += renderHealthCard('目录权限', checks?.directories);
+            html += renderHealthCard('PHP 扩展', checks?.extensions);
+            html += renderHealthCard('任务队列', checks?.queue);
+            html += renderHealthCard('PHP 配置', checks?.php);
+            html += '</div></div>';
+
+            section.innerHTML = html;
+        }
+
+        function renderHealthCard(title, check) {
+            if (!check) return '';
+            const status = check?.status ?? 'unknown';
+            const message = check?.message ?? '';
+            const color = HEALTH_STATUS_COLORS[status] ?? '#888';
+
+            let html = '<div style="background:rgba(255,255,255,0.6);border-radius:12px;padding:14px 16px;border-left:4px solid ' + color + ';">';
+            html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
+            html += '<span style="font-weight:600;font-size:13px;">' + escapeHtml(title) + '</span>';
+            html += healthStatusBadge(status);
+            html += '</div>';
+            html += '<div style="font-size:12px;color:#666;margin-bottom:6px;">' + escapeHtml(message) + '</div>';
+            html += renderHealthDetails(title, check);
+            html += '</div>';
+            return html;
+        }
+
+        function renderHealthDetails(title, check) {
+            if (!check) return '';
+            let html = '<div style="font-size:11px;color:#888;line-height:1.8;">';
+
+            if (title === '数据库') {
+                html += renderDetailRow('响应时间', (check?.response_ms ?? '-') + ' ms');
+                html += renderDetailRow('版本', check?.version ?? '-');
+            } else if (title === '磁盘存储') {
+                html += renderDetailRow('总容量', check?.disk_total ?? '-');
+                html += renderDetailRow('已使用', check?.disk_used ?? '-');
+                html += renderDetailRow('剩余', check?.disk_free ?? '-');
+                html += renderDetailRow('使用率', (check?.disk_used_percent ?? '-') + '%');
+                html += renderDetailRow('图片占用', check?.uploads_size ?? '-');
+            } else if (title === '目录权限') {
+                const dirs = check?.directories ?? {};
+                Object.keys(dirs).forEach(function(name) {
+                    const d = dirs[name] ?? {};
+                    const ok = d?.exists && d?.writable;
+                    const icon = ok ? '✓' : '✕';
+                    const c = ok ? '#386A20' : '#B3261E';
+                    html += '<div><span style="color:' + c + ';font-weight:600;">' + icon + '</span> ' + escapeHtml(name) + '</div>';
+                });
+            } else if (title === 'PHP 扩展') {
+                const missing = check?.required_missing ?? [];
+                const optional = check?.optional ?? {};
+                if (missing.length > 0) {
+                    html += '<div style="color:#B3261E;">缺失: ' + escapeHtml(missing.join(', ')) + '</div>';
+                }
+                const optKeys = Object.keys(optional);
+                if (optKeys.length > 0) {
+                    html += '<div>可选: ' + optKeys.map(function(k) {
+                        const loaded = optional[k];
+                        const icon = loaded ? '✓' : '✕';
+                        const c = loaded ? '#386A20' : '#888';
+                        return '<span style="color:' + c + ';">' + icon + ' ' + escapeHtml(k) + '</span>';
+                    }).join('  ') + '</div>';
+                }
+            } else if (title === '任务队列') {
+                html += renderDetailRow('等待中', check?.queued ?? 0);
+                html += renderDetailRow('处理中', check?.processing ?? 0);
+                html += renderDetailRow('已完成', check?.done ?? 0);
+                html += renderDetailRow('失败', check?.failed ?? 0);
+            } else if (title === 'PHP 配置') {
+                html += renderDetailRow('PHP 版本', check?.php_version ?? '-');
+                html += renderDetailRow('内存限制', check?.memory_limit ?? '-');
+                html += renderDetailRow('上传限制', check?.upload_max_filesize ?? '-');
+                html += renderDetailRow('POST 限制', check?.post_max_size ?? '-');
+                html += renderDetailRow('执行时间', (check?.max_execution_time ?? '-') + 's');
+                const issues = check?.issues ?? [];
+                if (issues.length > 0) {
+                    issues.forEach(function(issue) {
+                        html += '<div style="color:#E65100;">⚠ ' + escapeHtml(issue) + '</div>';
+                    });
+                }
+            }
+
+            html += '</div>';
+            return html;
+        }
+
+        function renderDetailRow(label, value) {
+            return '<div style="display:flex;justify-content:space-between;"><span>' + escapeHtml(label) + '</span><span style="font-weight:500;color:#555;">' + escapeHtml(String(value)) + '</span></div>';
         }
 
         // initAccessControl 由 SSL 握手版本统一处理（见后续代码）
