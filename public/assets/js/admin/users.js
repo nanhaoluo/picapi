@@ -134,7 +134,7 @@ PicAPI.UserManager = {
         }
 
         if (filtered.length === 0) {
-            grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:40px;color:var(--on-surface-variant);">无匹配结果</div>';
+            grid.innerHTML = '<div class="empty-state"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><p>无匹配结果</p></div>';
             return;
         }
 

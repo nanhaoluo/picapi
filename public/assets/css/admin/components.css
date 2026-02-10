@@ -527,11 +527,27 @@ select {
 }
 
 .context-menu-item {
+	display: flex;
+	align-items: center;
+	gap: 10px;
 	padding: 8px 16px;
 	cursor: pointer;
 	font-size: 13px;
 	color: var(--menu-color);
 	transition: background 0.12s var(--anim-easing);
+}
+
+.context-menu-item svg {
+	flex-shrink: 0;
+	opacity: 0.7;
+}
+
+.context-menu-item:hover svg {
+	opacity: 1;
+}
+
+.context-menu-item-danger {
+	color: var(--danger-color);
 }
 
 .context-menu-item:hover {
@@ -1238,4 +1254,57 @@ select {
 	color: var(--md-on-surface-variant);
 	display: block;
 	margin-bottom: 4px;
+}
+
+/* ========================================
+   Search Box with Icon
+   ======================================== */
+.search-box {
+	position: relative;
+	margin-bottom: 16px;
+}
+
+.search-box-icon {
+	position: absolute;
+	left: 14px;
+	top: 50%;
+	transform: translateY(-50%);
+	color: var(--md-on-surface-variant);
+	pointer-events: none;
+}
+
+.search-box-input {
+	padding-left: 40px !important;
+	width: 100%;
+}
+
+/* ========================================
+   Empty State Placeholder
+   ======================================== */
+.empty-state {
+	grid-column: 1 / -1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	padding: 48px 24px;
+	color: var(--md-on-surface-variant);
+}
+
+.empty-state svg {
+	opacity: 0.4;
+}
+
+.empty-state p {
+	font-size: 14px;
+	margin: 0;
+}
+
+/* ========================================
+   Button with Inline Icon
+   ======================================== */
+.btn svg {
+	vertical-align: -3px;
+	margin-right: 4px;
 }

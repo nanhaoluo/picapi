@@ -61,7 +61,12 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 
 	<!-- Nav Rail Sidebar -->
 	<div class="sidebar" id="sidebar">
-		<div class="logo">PicAPI</div>
+		<div class="logo">
+			<svg class="logo-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+				<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
+			</svg>
+			<span>PicAPI</span>
+		</div>
 
 		<nav class="nav-rail">
 			<div class="nav-item active" onclick="PicAPI.ViewManager.switchView('dashboard')">
@@ -265,8 +270,9 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 			</div>
 
 			<div class="glass-card">
-				<div style="margin-bottom: 16px;">
-					<input type="text" id="user-search" class="md-input" placeholder="搜索分类..." onkeyup="PicAPI.UserManager.loadUsers(1)">
+				<div class="search-box">
+					<svg class="search-box-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+					<input type="text" id="user-search" class="md-input search-box-input" placeholder="搜索分类..." onkeyup="PicAPI.UserManager.loadUsers(1)">
 				</div>
 				<div class="table-container">
 					<table id="users-table">
@@ -292,32 +298,44 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 				</button>
 				<h2>图片管理</h2>
 				<div class="header-actions">
-					<button class="btn btn-primary" onclick="PicAPI.UI.showModal('uploadModal')">上传</button>
-					<button class="btn" onclick="PicAPI.Images.toggleViewMode()" id="view-mode-btn">网格</button>
-					<select id="image-user-filter" class="md-select" onchange="PicAPI.Images.loadImages(1)">
-						<option value="">选择分类</option>
-					</select>
-					<select id="image-type-filter" class="md-select" onchange="PicAPI.Images.loadImages(1)">
-						<option value="all">所有类型</option>
-						<option value="pc">PC 端</option>
-						<option value="mobile">移动端</option>
-					</select>
-					<select id="image-page-size" class="md-select" onchange="PicAPI.Images.loadImages(1)">
-						<option value="20">每页 20</option>
-						<option value="50">每页 50</option>
-						<option value="100">每页 100</option>
-					</select>
-					<button class="btn" onclick="PicAPI.Images.toggleTrashMode()" id="trash-btn">回收站</button>
-					<button class="btn" onclick="PicAPI.Images.toggleSelectMode()" id="select-btn">多选</button>
-					<button class="btn btn-danger" onclick="PicAPI.Images.clearTrash()" id="delete-all-trash-btn" style="display:none;">清空回收站</button>
-					<button class="btn btn-danger" onclick="PicAPI.Images.batchDeleteSelected()" id="delete-selected-btn" style="display:none;">删除选中</button>
-					<button class="btn" onclick="PicAPI.Images.refreshImages()" id="refresh-btn">刷新</button>
+					<button class="btn btn-primary" onclick="PicAPI.UI.showModal('uploadModal')">
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+						上传
+					</button>
+					<div class="header-actions-group">
+						<select id="image-user-filter" class="md-select" onchange="PicAPI.Images.loadImages(1)">
+							<option value="">选择分类</option>
+						</select>
+						<select id="image-type-filter" class="md-select" onchange="PicAPI.Images.loadImages(1)">
+							<option value="all">所有类型</option>
+							<option value="pc">PC 端</option>
+							<option value="mobile">移动端</option>
+						</select>
+						<select id="image-page-size" class="md-select" onchange="PicAPI.Images.loadImages(1)">
+							<option value="20">每页 20</option>
+							<option value="50">每页 50</option>
+							<option value="100">每页 100</option>
+						</select>
+					</div>
+					<div class="header-actions-group">
+						<button class="btn" onclick="PicAPI.Images.toggleViewMode()" id="view-mode-btn" title="切换视图">网格</button>
+						<button class="btn" onclick="PicAPI.Images.toggleTrashMode()" id="trash-btn" title="回收站">回收站</button>
+						<button class="btn" onclick="PicAPI.Images.toggleSelectMode()" id="select-btn" title="多选">多选</button>
+						<button class="btn" onclick="PicAPI.Images.refreshImages()" id="refresh-btn" title="刷新">刷新</button>
+					</div>
+					<div class="header-actions-group">
+						<button class="btn btn-danger" onclick="PicAPI.Images.clearTrash()" id="delete-all-trash-btn" style="display:none;">清空回收站</button>
+						<button class="btn btn-danger" onclick="PicAPI.Images.batchDeleteSelected()" id="delete-selected-btn" style="display:none;">删除选中</button>
+					</div>
 				</div>
 			</div>
 			<div class="images-scroll-container">
 				<div class="image-grid" id="images-grid">
-					<div style="grid-column: 1/-1; text-align: center; padding: 40px;">
-						<p style="color: var(--on-surface-variant);">请选择分类</p>
+					<div class="empty-state">
+						<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+							<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
+						</svg>
+						<p>请选择分类</p>
 					</div>
 				</div>
 				<div class="pagination" id="images-pagination"></div>
@@ -325,10 +343,10 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 		</div>
 
 		<!-- Access Stats View (dynamically generated) -->
-		<div id="stats-view" class="view-section" style="overflow-y:auto;padding:24px;"></div>
+		<div id="stats-view" class="view-section view-scroll"></div>
 
 		<!-- Access Control View -->
-		<div id="access-control-view" class="view-section" style="overflow-y:auto;padding:0;">
+		<div id="access-control-view" class="view-section view-scroll-no-pad">
 			<div class="view-header">
 				<button class="btn menu-toggle" onclick="PicAPI.ViewManager.toggleSidebar()">
 					<span class="hamburger"><span></span><span></span><span></span></span>
@@ -370,13 +388,28 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 
 	<!-- Context Menu -->
 	<div class="context-menu" id="imageContextMenu">
-		<div class="context-menu-item" onclick="PicAPI.Images.contextMenuAction('view')">查看</div>
-		<div class="context-menu-item" onclick="PicAPI.Images.contextMenuAction('download')">下载</div>
+		<div class="context-menu-item" onclick="PicAPI.Images.contextMenuAction('view')">
+			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+			<span>查看</span>
+		</div>
+		<div class="context-menu-item" onclick="PicAPI.Images.contextMenuAction('download')">
+			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+			<span>下载</span>
+		</div>
 		<div class="context-menu-divider"></div>
-		<div class="context-menu-item" onclick="PicAPI.Images.contextMenuAction('enhance')">图片锐化</div>
-		<div class="context-menu-item" onclick="PicAPI.Images.contextMenuAction('changeType')">更改分类</div>
+		<div class="context-menu-item" onclick="PicAPI.Images.contextMenuAction('enhance')">
+			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+			<span>图片锐化</span>
+		</div>
+		<div class="context-menu-item" onclick="PicAPI.Images.contextMenuAction('changeType')">
+			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+			<span>更改分类</span>
+		</div>
 		<div class="context-menu-divider"></div>
-		<div class="context-menu-item" onclick="PicAPI.Images.contextMenuAction('delete')" style="color:var(--danger-color);">删除</div>
+		<div class="context-menu-item context-menu-item-danger" onclick="PicAPI.Images.contextMenuAction('delete')">
+			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+			<span>删除</span>
+		</div>
 	</div>
 
 	<!-- Create Category Modal -->
@@ -682,9 +715,11 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 			<p style="margin:10px 0;">这是您的首次登录，系统要求您必须修改密码才能继续使用。</p>
 			<form action="/imgadmin/password" method="POST">
 				<input type="hidden" name="csrf_token" value="<?= $csrf_token ?>">
-				<input type="password" name="new_password" class="md-input" placeholder="新密码" required style="width:100%;margin-top:10px;">
-				<div style="display:flex;justify-content:flex-end;margin-top:20px;">
-					<button type="submit" class="btn btn-primary">确认修改</button>
+				<div class="modal-form">
+					<input type="password" name="new_password" class="md-input" placeholder="新密码" required>
+					<div class="modal-actions">
+						<button type="submit" class="btn btn-primary">确认修改</button>
+					</div>
 				</div>
 			</form>
 		</div>

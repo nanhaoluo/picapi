@@ -38,7 +38,7 @@ window.PicAPI.Images = {
             if (!grid || !pagination) return;
 
             if (!username && !this.isTrashMode) {
-                grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: #888;">请选择分类</div>';
+                grid.innerHTML = '<div class="empty-state"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><p>请选择分类</p></div>';
                 pagination.innerHTML = '';
                 return;
             }
@@ -56,7 +56,11 @@ window.PicAPI.Images = {
             grid.innerHTML = '';
             
             if (!data.images || data.images.length === 0) {
-                grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: #888;">暂无图片</div>';
+                const emptyMsg = this.isTrashMode ? '回收站为空' : '暂无图片';
+                const emptyIcon = this.isTrashMode
+                    ? '<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
+                    : '<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
+                grid.innerHTML = '<div class="empty-state">' + emptyIcon + '<p>' + emptyMsg + '</p></div>';
                 pagination.innerHTML = '';
                 return;
             }
@@ -214,9 +218,11 @@ window.PicAPI.Images = {
         const originalHTML = menu.innerHTML;
         menu.innerHTML = `
             <div class="context-menu-item" onclick="PicAPI.Images.restoreImage('${hash}'); PicAPI.Images.closeContextMenu();">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
                 <span>恢复</span>
             </div>
-            <div class="context-menu-item" onclick="PicAPI.Images.destroyImage('${hash}'); PicAPI.Images.closeContextMenu();" style="color: #d32f2f;">
+            <div class="context-menu-item context-menu-item-danger" onclick="PicAPI.Images.destroyImage('${hash}'); PicAPI.Images.closeContextMenu();">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                 <span>彻底删除</span>
             </div>
         `;
