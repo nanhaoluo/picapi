@@ -237,6 +237,8 @@ PicAPI.ViewManager = {
         if (PicAPI.AccessStats && PicAPI.AccessStats.initialized && view !== 'stats') {
             PicAPI.AccessStats.destroy();
         }
+        // Update FAB visibility
+        this.updateFabState(view);
         switch(view) {
             case 'dashboard':
                 if (PicAPI.Stats?.startAutoRefresh) {
@@ -286,6 +288,24 @@ PicAPI.ViewManager = {
         document.querySelectorAll('.menu-toggle').forEach(btn => {
             btn.style.display = shouldShowMenu ? '' : 'none';
         });
+    },
+
+    // Update FAB visibility based on current view
+    updateFabState(view) {
+        const fab = document.getElementById('mainFab');
+        if (!fab) return;
+        if (view === 'images') {
+            fab.classList.add('show');
+        } else {
+            fab.classList.remove('show');
+        }
+    },
+
+    // Handle FAB click - open upload modal in images view
+    handleFabClick() {
+        if (PicAPI.State.currentView === 'images' && PicAPI.UI) {
+            PicAPI.UI.showModal('uploadModal');
+        }
     }
 };
 

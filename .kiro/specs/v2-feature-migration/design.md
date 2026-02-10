@@ -225,6 +225,119 @@ PicAPI.Stats = {
 </div>
 ```
 
+### 7. 模糊图片检测 - PicAPI.Images 增强
+
+在 `images.js` 的 `onThumbLoad` 中添加模糊检测和方向分类逻辑，移植 V1 的 `detectBlur()` 算法。
+
+```javascript
+// 在 images.js 中修改
+PicAPI.Images = {
+    // 现有属性...
+    BLUR_THRESHOLD: 100,
+
+    onThumbLoad(imgEl, hash) {
+        this.detectBlur(imgEl, hash);
+        this.classifyOrientation(imgEl);
+    },
+
+    detectBlur(imgEl, hash) {
+        // 使用 canvas 绘制缩略图（最大 200x200）
+        // 计算灰度图的拉普拉斯方差
+        // 方差 < BLUR_THRESHOLD 时添加 blur-badge
+        // try-catch 包裹，失败时静默忽略
+    },
+
+    classifyOrientation(imgEl) {
+        // 根据 naturalWidth/naturalHeight 计算宽高比
+        // ratio > 1.2 → landscape
+        // ratio < 0.8 → portrait
+        // 其他 → square
+    },
+};
+```
+
+### 8. 缩略图自动重新生成 - PicAPI.Images 增强
+
+修改 `onThumbError` 以调用服务器 API 重新生成缩略图，而非简单回退到原图。
+
+```javascript
+PicAPI.Images = {
+    onThumbError(imgEl, hash) {
+        imgEl.onerror = null;
+        // 调用 /api/admin/images/regenerate-thumb API
+        // 成功后用 cache-busting 参数重新加载缩略图
+        // 失败时静默处理
+    },
+};
+```
+
+### 9. 缩略图手动重新生成 - PicAPI.Images 增强
+
+```javascript
+PicAPI.Images = {
+    async regenerateThumb(hash) {
+        // 1. 调用 /api/admin/thumbs/enqueue 入队
+        // 2. 轮询 /api/admin/thumbs/status 检查状态
+        // 3. 每次轮询前调用 /api/admin/thumbs/tick 触发处理
+        // 4. 完成后用 cache-busting 参数刷新缩略图
+        // 5. 失败时显示错误信息
+    },
+};
+```
+
+### 10. 移动端 FAB - dashboard_v2.php + core.js
+
+#### HTML (dashboard_v2.php)
+```html
+<button class="fab fab-extended" id="mainFab" style="display:none;">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="12" y1="5" x2="12" y2="19"></line>
+        <line x1="5" y1="12" x2="19" y2="12"></line>
+    </svg>
+    <span class="fab-text">上传</span>
+</button>
+```
+
+#### JS (core.js)
+```javascript
+PicAPI.ViewManager = {
+    // 现有方法...
+    updateFabState(view) {
+        const fab = document.getElementById('mainFab');
+        if (!fab) return;
+        if (view === 'images') {
+            fab.classList.add('show');
+        } else {
+            fab.classList.remove('show');
+        }
+    },
+};
+```
+
+#### CSS (components.css)
+```css
+/* FAB 样式 - 复用 V1 的 FAB 设计 */
+.fab {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    background: var(--md-primary);
+    color: var(--md-on-primary);
+    border: none;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+    cursor: pointer;
+    display: none !important;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+@media (min-width: 769px) { .fab { display: none !important; } }
+@media (max-width: 768px) { .fab.show { display: flex !important; } }
+```
+
 ### CSS 变更
 
 #### layout.css - 统一 view-header
@@ -366,6 +479,18 @@ PicAPI.Stats = {
 *For any* opened preview, after closing, the preview container innerHTML should be empty and the modal should not have the "active" class. No image elements should remain in the container.
 **Validates: Requirements 11.7**
 
+### Property 15: Blur detection threshold correctness
+*For any* Laplacian variance value computed from image pixel data, the blur detection should classify the image as blurry if and only if the variance is below the threshold (100). The variance computation should be deterministic for the same input pixel data.
+**Validates: Requirements 13.1, 13.2**
+
+### Property 16: Aspect ratio classification correctness
+*For any* pair of positive integers (width, height), the orientation classification should assign exactly one class: "landscape" if width/height > 1.2, "portrait" if width/height < 0.8, or "square" otherwise. No image should have zero or more than one orientation class.
+**Validates: Requirements 15.2, 15.3, 15.4**
+
+### Property 17: FAB visibility determined by view
+*For any* view name string, the FAB should be visible (have "show" class) if and only if the view is "images". For all other view names, the FAB should not have the "show" class.
+**Validates: Requirements 16.2, 16.4**
+
 ## Error Handling
 
 ### 前端错误处理
@@ -382,6 +507,8 @@ PicAPI.Stats = {
 - Canvas 锐化预览不可用时：提示用户浏览器不支持，禁用锐化功能
 - 模糊检测失败时：静默忽略，不显示模糊角标
 - HEAD 请求获取文件大小失败时：使用数据库中的大小值
+- 缩略图重新生成失败时：静默处理，保留当前显示状态
+- 缩略图手动重新生成轮询超时时：显示错误信息，恢复按钮状态
 
 ## Testing Strategy
 
@@ -395,6 +522,9 @@ PicAPI.Stats = {
 - HTML 转义函数
 - 上传标签切换逻辑
 - 搜索过滤逻辑
+- 模糊检测拉普拉斯方差计算
+- 方向分类逻辑
+- FAB 可见性逻辑
 
 ### 属性测试 (Property-Based Testing)
 - 使用 fast-check 库

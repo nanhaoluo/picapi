@@ -624,6 +624,15 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 		</div>
 	</div>
 
+	<!-- Mobile FAB (Floating Action Button) -->
+	<button class="fab fab-extended" id="mainFab" onclick="PicAPI.ViewManager.handleFabClick()">
+		<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+			<line x1="12" y1="5" x2="12" y2="19"></line>
+			<line x1="5" y1="12" x2="19" y2="12"></line>
+		</svg>
+		<span class="fab-text">上传</span>
+	</button>
+
 	<!-- Queue Details Modal -->
 	<div class="modal" id="queueModal" onclick="if(event.target===this)PicAPI.UI.closeModal('queueModal')">
 		<div class="modal-content" style="max-width:640px;max-height:80vh;display:flex;flex-direction:column;">

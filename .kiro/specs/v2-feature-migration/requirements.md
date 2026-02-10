@@ -16,6 +16,9 @@
 - **API_Overview**: API 总览区域，展示分类 API 预览卡片
 - **Admin_Manager**: 管理员管理模块，提供管理员 CRUD 和密码管理
 - **BanIP_Modal**: 手动封禁 IP 模态框
+- **Blur_Detector**: 模糊图片检测模块，使用拉普拉斯方差算法检测缩略图模糊度
+- **Thumb_Regenerator**: 缩略图重新生成模块，当缩略图加载失败时自动请求服务器重新生成
+- **Mobile_FAB**: 移动端浮动操作按钮，在图片管理页面提供快捷上传入口
 
 ## Requirements
 
@@ -163,3 +166,56 @@
 2. THE Dashboard_V2 SHALL apply glass-card styling consistently to all card containers
 3. THE Dashboard_V2 SHALL ensure all modals follow the same design pattern with consistent padding, spacing, and button alignment
 4. THE Dashboard_V2 SHALL ensure responsive layout works correctly on mobile devices for all newly added views and modals
+
+### Requirement 13: 模糊图片检测
+
+**User Story:** As a 管理员, I want 在图片列表中自动检测模糊图片, so that 我可以快速识别需要优化的图片。
+
+#### Acceptance Criteria
+
+1. WHEN a thumbnail image loads successfully, THE Blur_Detector SHALL analyze the image using Laplacian variance algorithm
+2. WHEN the Laplacian variance is below the threshold (100), THE Blur_Detector SHALL display a "模糊" badge on the image item
+3. IF the blur detection fails due to canvas cross-origin errors, THEN THE Blur_Detector SHALL silently ignore the error without affecting other functionality
+
+### Requirement 14: 缩略图加载失败自动重新生成
+
+**User Story:** As a 管理员, I want 缩略图加载失败时自动重新生成, so that 图片列表始终能正确显示。
+
+#### Acceptance Criteria
+
+1. WHEN a thumbnail image fails to load, THE Thumb_Regenerator SHALL send a regeneration request to the server API
+2. WHEN the server returns a successful regeneration response, THE Thumb_Regenerator SHALL reload the thumbnail with a cache-busting parameter
+3. IF the regeneration request fails, THEN THE Thumb_Regenerator SHALL silently handle the error without disrupting the user interface
+
+### Requirement 15: 缩略图方向分类
+
+**User Story:** As a 管理员, I want 缩略图根据图片方向自动分类, so that 大图模式下的瀑布流布局更加美观。
+
+#### Acceptance Criteria
+
+1. WHEN a thumbnail image loads successfully, THE Dashboard_V2 SHALL detect the image aspect ratio from natural dimensions
+2. WHEN the aspect ratio is greater than 1.2, THE Dashboard_V2 SHALL add a "landscape" class to the image item
+3. WHEN the aspect ratio is less than 0.8, THE Dashboard_V2 SHALL add a "portrait" class to the image item
+4. WHEN the aspect ratio is between 0.8 and 1.2 inclusive, THE Dashboard_V2 SHALL add a "square" class to the image item
+
+### Requirement 16: 移动端浮动操作按钮 (FAB)
+
+**User Story:** As a 管理员, I want 在移动端有快捷上传按钮, so that 我可以在手机上方便地上传图片。
+
+#### Acceptance Criteria
+
+1. THE Mobile_FAB SHALL be hidden on desktop screens (width > 768px)
+2. WHEN the current view is the images view on mobile, THE Mobile_FAB SHALL be visible with an upload icon and "上传" text
+3. WHEN the user clicks the Mobile_FAB in images view, THE Dashboard_V2 SHALL open the upload modal
+4. WHEN the current view is not the images view, THE Mobile_FAB SHALL be hidden
+
+### Requirement 17: 缩略图手动重新生成
+
+**User Story:** As a 管理员, I want 手动触发缩略图重新生成, so that 我可以修复显示异常的缩略图。
+
+#### Acceptance Criteria
+
+1. WHEN the user triggers thumbnail regeneration for an image, THE Dashboard_V2 SHALL enqueue a thumbnail generation task via the server API
+2. WHILE the thumbnail is being regenerated, THE Dashboard_V2 SHALL display a "生成中..." status on the trigger button
+3. WHEN the regeneration task completes successfully, THE Dashboard_V2 SHALL reload the thumbnail with a cache-busting parameter
+4. IF the regeneration task fails, THEN THE Dashboard_V2 SHALL display the error message and restore the button state

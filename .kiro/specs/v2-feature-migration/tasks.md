@@ -322,6 +322,107 @@
 - [x] 18. Final Checkpoint - 全面验证
   - 确保所有功能正常工作，所有测试通过，如有问题请询问用户。
 
+- [x] 19. 模糊图片检测 - 移植 V1 的 detectBlur 算法
+  - [x] 19.1 在 `images.js` 中实现 `detectBlur(imgEl, hash)` 方法
+    - 创建临时 canvas，将缩略图绘制到 canvas（最大 200x200）
+    - 获取像素数据，计算灰度值（R*0.299 + G*0.587 + B*0.114）
+    - 对每个非边缘像素计算拉普拉斯算子值（4*center - top - bottom - left - right）
+    - 计算拉普拉斯值的方差
+    - 方差 < 100 时，在 `.image-item` 上添加 `.blur-badge` 元素，文本为"模糊"
+    - 整个函数用 try-catch 包裹，失败时静默忽略（防止跨域 canvas 错误）
+    - _Requirements: 13.1, 13.2, 13.3_
+
+  - [x] 19.2 在 `images.js` 的 `onThumbLoad(imgEl, hash)` 中调用 `detectBlur`
+    - 替换当前空函数体，添加 `this.detectBlur(imgEl, hash);` 调用
+    - _Requirements: 13.1_
+
+- [ ]* 19.3 编写属性测试：模糊检测阈值正确性
+    - **Property 15: Blur detection threshold correctness**
+    - **Validates: Requirements 13.1, 13.2**
+
+- [x] 20. 缩略图方向分类 - 移植 V1 的方向检测逻辑
+  - [x] 20.1 在 `images.js` 中实现 `classifyOrientation(imgEl)` 方法
+    - 获取 `imgEl.closest('.image-item')` 元素
+    - 计算 `ratio = imgEl.naturalWidth / imgEl.naturalHeight`
+    - 移除已有的 `landscape`、`portrait`、`square` class
+    - ratio > 1.2 → 添加 `landscape` class
+    - ratio < 0.8 → 添加 `portrait` class
+    - 其他 → 添加 `square` class
+    - _Requirements: 15.1, 15.2, 15.3, 15.4_
+
+  - [x] 20.2 在 `images.js` 的 `onThumbLoad(imgEl, hash)` 中调用 `classifyOrientation`
+    - 在 `detectBlur` 调用之后添加 `this.classifyOrientation(imgEl);`
+    - _Requirements: 15.1_
+
+- [ ]* 20.3 编写属性测试：宽高比分类正确性
+    - **Property 16: Aspect ratio classification correctness**
+    - **Validates: Requirements 15.2, 15.3, 15.4**
+
+- [x] 21. Checkpoint - 确保模糊检测和方向分类正常
+  - 确保所有测试通过，如有问题请询问用户。
+
+- [x] 22. 缩略图加载失败自动重新生成 - 增强 onThumbError
+  - [x] 22.1 修改 `images.js` 中的 `onThumbError(imgEl, hash)` 方法
+    - 保留 `imgEl.onerror = null;` 防止循环
+    - 调用 `fetch('/api/admin/images/regenerate-thumb', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ hash }) })`
+    - 成功响应后：设置 `imgEl.src = '/temp/' + hash + '.webp?t=' + Date.now();`
+    - 失败时：回退到原图路径 `/uploads/${username}/${type}/${hash}.webp`（保留现有逻辑作为兜底）
+    - 整个 fetch 用 `.catch(() => {})` 静默处理网络错误
+    - _Requirements: 14.1, 14.2, 14.3_
+
+- [x] 23. 缩略图手动重新生成 - 实现 regenerateThumb
+  - [x] 23.1 在 `images.js` 中实现 `regenerateThumb(hash, btnEl)` 方法
+    - 保存 `btnEl` 的原始文本
+    - 设置按钮文本为"排队中..."
+    - 调用 `/api/admin/thumbs/enqueue` POST 请求，body 为 `{ hash }`
+    - 失败时显示 Toast 错误，恢复按钮文本，return
+    - 成功后获取 `job_id`，设置按钮文本为"生成中..."
+    - 启动轮询函数 `poll()`：
+      - 先调用 `/api/admin/thumbs/tick` POST 触发处理
+      - 再调用 `/api/admin/thumbs/status?job_id=xxx` GET 查询状态
+      - status === 'done'：Toast 成功，恢复按钮，刷新缩略图 `imgEl.src = src + '?t=' + Date.now()`
+      - status === 'failed'：Toast 错误信息，恢复按钮
+      - 其他状态：`setTimeout(poll, 1000)` 继续轮询
+    - 整个方法用 try-catch 包裹
+    - _Requirements: 17.1, 17.2, 17.3, 17.4_
+
+  - [x] 23.2 导出 `regenerateThumb` 到全局作用域
+    - 在 images.js 底部添加 `window.regenerateThumb = (hash) => window.PicAPI.Images.regenerateThumb(hash, event?.target);`
+    - _Requirements: 17.1_
+
+- [x] 24. Checkpoint - 确保缩略图重新生成功能正常
+  - 确保所有测试通过，如有问题请询问用户。
+
+- [x] 25. 移动端 FAB 浮动操作按钮
+  - [x] 25.1 在 `dashboard_v2.php` 中添加 FAB HTML
+    - 在 `</body>` 前添加 FAB 按钮元素
+    - 包含 SVG 加号图标和"上传"文本
+    - 初始 `style="display:none;"` 隐藏
+    - 添加 `onclick` 调用 `PicAPI.ViewManager.handleFabClick()`
+    - _Requirements: 16.1, 16.2_
+
+  - [x] 25.2 在 `components.css` 中添加 FAB 样式
+    - `.fab`: 固定定位右下角，56x56，圆角 16px，主色背景
+    - `.fab-extended`: 自动宽度，padding 0 20px，gap 12px
+    - `.fab-text`: 14px 字号
+    - 桌面端 `@media (min-width: 769px)` 强制 `display: none !important`
+    - 移动端 `@media (max-width: 768px)` `.fab.show` 显示为 `display: flex !important`
+    - hover/active 状态效果
+    - _Requirements: 16.1_
+
+  - [x] 25.3 在 `core.js` 的 ViewManager 中实现 FAB 控制逻辑
+    - 添加 `updateFabState(view)` 方法：view === 'images' 时添加 `.show` class，否则移除
+    - 添加 `handleFabClick()` 方法：当前视图为 images 时打开上传模态框
+    - 在 `switchView()` 方法中调用 `updateFabState(view)`
+    - _Requirements: 16.2, 16.3, 16.4_
+
+- [ ]* 25.4 编写属性测试：FAB 可见性由视图决定
+    - **Property 17: FAB visibility determined by view**
+    - **Validates: Requirements 16.2, 16.4**
+
+- [x] 26. Final Checkpoint - 全面验证所有新增功能
+  - 确保所有功能正常工作，所有测试通过，如有问题请询问用户。
+
 ## Notes
 
 - Tasks marked with `*` are optional and can be skipped for faster MVP

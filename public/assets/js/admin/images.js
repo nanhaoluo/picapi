@@ -22,6 +22,8 @@ window.PicAPI.Images = {
     previewState: { scale: 1, pX: 0, pY: 0, isDragging: false, startX: 0, startY: 0 },
     PREVIEW_MIN_ZOOM: 0.5,
     PREVIEW_MAX_ZOOM: 10,
+    BLUR_THRESHOLD: 100,
+    BLUR_MAX_DIM: 200,
 
     async loadImages(page) {
         try {
@@ -448,11 +450,128 @@ window.PicAPI.Images = {
         const item = img.closest('.image-item');
         const username = item ? item.dataset.username : '';
         const type = item ? item.dataset.type : '';
-        img.src = `/uploads/${username}/${type}/${hash}.webp`;
+        const fallbackSrc = `/uploads/${username}/${type}/${hash}.webp`;
+
+        // Try server-side regeneration first
+        fetch('/api/admin/images/regenerate-thumb', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ hash: hash })
+        })
+            .then(function(res) { return res.json(); })
+            .then(function(data) {
+                if (data && data.success) {
+                    img.src = '/temp/' + hash + '.webp?t=' + Date.now();
+                } else {
+                    img.src = fallbackSrc;
+                }
+            })
+            .catch(function() {
+                img.src = fallbackSrc;
+            });
     },
 
     onThumbLoad(img, hash) {
-        // Thumbnail loaded successfully
+        this.detectBlur(img, hash);
+        this.classifyOrientation(img);
+    },
+
+    /**
+     * Detect blurry thumbnails using Laplacian variance algorithm.
+     * Silently ignores errors (e.g. cross-origin canvas).
+     */
+    detectBlur(imgEl, hash) {
+        try {
+            if (!imgEl || !hash) return;
+
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+
+            const w = Math.min(imgEl.naturalWidth, this.BLUR_MAX_DIM);
+            const h = Math.min(imgEl.naturalHeight, this.BLUR_MAX_DIM);
+            if (w <= 2 || h <= 2) return;
+
+            canvas.width = w;
+            canvas.height = h;
+            ctx.drawImage(imgEl, 0, 0, w, h);
+
+            const imageData = ctx.getImageData(0, 0, w, h);
+            const data = imageData.data;
+
+            // Compute Laplacian variance
+            const values = [];
+            let mean = 0;
+
+            for (let y = 1; y < h - 1; y++) {
+                for (let x = 1; x < w - 1; x++) {
+                    const idx = (y * w + x) * 4;
+                    const gray = data[idx] * 0.299 + data[idx + 1] * 0.587 + data[idx + 2] * 0.114;
+
+                    const topIdx = ((y - 1) * w + x) * 4;
+                    const bottomIdx = ((y + 1) * w + x) * 4;
+                    const leftIdx = (y * w + (x - 1)) * 4;
+                    const rightIdx = (y * w + (x + 1)) * 4;
+
+                    const grayTop = data[topIdx] * 0.299 + data[topIdx + 1] * 0.587 + data[topIdx + 2] * 0.114;
+                    const grayBottom = data[bottomIdx] * 0.299 + data[bottomIdx + 1] * 0.587 + data[bottomIdx + 2] * 0.114;
+                    const grayLeft = data[leftIdx] * 0.299 + data[leftIdx + 1] * 0.587 + data[leftIdx + 2] * 0.114;
+                    const grayRight = data[rightIdx] * 0.299 + data[rightIdx + 1] * 0.587 + data[rightIdx + 2] * 0.114;
+
+                    const laplacian = Math.abs(4 * gray - grayTop - grayBottom - grayLeft - grayRight);
+                    values.push(laplacian);
+                    mean += laplacian;
+                }
+            }
+
+            if (values.length === 0) return;
+
+            mean /= values.length;
+            let variance = 0;
+            for (let i = 0; i < values.length; i++) {
+                const diff = values[i] - mean;
+                variance += diff * diff;
+            }
+            variance /= values.length;
+
+            if (variance < this.BLUR_THRESHOLD) {
+                const item = imgEl.closest('.image-item');
+                if (item && !item.querySelector('.blur-badge')) {
+                    const badge = document.createElement('div');
+                    badge.className = 'blur-badge';
+                    badge.textContent = '模糊';
+                    item.appendChild(badge);
+                }
+            }
+        } catch (e) {
+            // Silently ignore (cross-origin, security errors, etc.)
+        }
+    },
+
+    /**
+     * Classify thumbnail orientation for large-view waterfall layout.
+     * Adds landscape/portrait/square class to .image-item.
+     */
+    classifyOrientation(imgEl) {
+        if (!imgEl) return;
+
+        const item = imgEl.closest('.image-item');
+        if (!item) return;
+
+        const w = imgEl.naturalWidth;
+        const h = imgEl.naturalHeight;
+        if (!w || !h) return;
+
+        const ratio = w / h;
+
+        item.classList.remove('landscape', 'portrait', 'square');
+        if (ratio > 1.2) {
+            item.classList.add('landscape');
+        } else if (ratio < 0.8) {
+            item.classList.add('portrait');
+        } else {
+            item.classList.add('square');
+        }
     },
 
     openImagePreviewByHash(hash) {
@@ -1124,6 +1243,114 @@ window.PicAPI.Images = {
         PicAPI.UI.showToast('元数据已刷新', 'success');
     },
 
+    /**
+     * Manually regenerate thumbnail via enqueue + polling.
+     * Updates button state during the process.
+     */
+    async regenerateThumb(hash, btnEl) {
+        if (!hash || !/^[a-f0-9]+$/i.test(hash)) {
+            PicAPI.UI.showToast('无效的图片 hash', 'error');
+            return;
+        }
+
+        const originalText = btnEl ? btnEl.textContent : '';
+        const POLL_INTERVAL = 1000;
+        const MAX_POLLS = 30;
+
+        try {
+            // Step 1: Enqueue
+            if (btnEl) {
+                btnEl.textContent = '排队中...';
+                btnEl.disabled = true;
+            }
+
+            const enqueueRes = await fetch('/api/admin/thumbs/enqueue', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
+                body: JSON.stringify({ hash: hash })
+            });
+            const enqueueData = await enqueueRes.json();
+
+            if (!enqueueData || !enqueueData.job_id) {
+                PicAPI.UI.showToast(enqueueData?.error || '入队失败', 'error');
+                this._restoreRegenerateBtn(btnEl, originalText);
+                return;
+            }
+
+            const jobId = enqueueData.job_id;
+            if (btnEl) btnEl.textContent = '生成中...';
+
+            // Step 2: Poll status
+            let polls = 0;
+            const poll = async () => {
+                if (polls >= MAX_POLLS) {
+                    PicAPI.UI.showToast('缩略图生成超时', 'error');
+                    this._restoreRegenerateBtn(btnEl, originalText);
+                    return;
+                }
+                polls++;
+
+                try {
+                    // Trigger processing tick
+                    await fetch('/api/admin/thumbs/tick', { method: 'POST' })
+                        .catch(function() { /* ignore tick errors */ });
+
+                    const statusRes = await fetch('/api/admin/thumbs/status?job_id=' + encodeURIComponent(jobId));
+                    const statusData = await statusRes.json();
+                    const status = statusData?.status || '';
+
+                    if (status === 'done') {
+                        PicAPI.UI.showToast('缩略图已重新生成', 'success');
+                        this._restoreRegenerateBtn(btnEl, originalText);
+                        this._refreshThumbByHash(hash);
+                        return;
+                    }
+
+                    if (status === 'failed') {
+                        const errMsg = statusData?.error || '生成失败';
+                        PicAPI.UI.showToast(errMsg, 'error');
+                        this._restoreRegenerateBtn(btnEl, originalText);
+                        return;
+                    }
+
+                    // Still processing, continue polling
+                    setTimeout(poll, POLL_INTERVAL);
+                } catch (e) {
+                    console.error('regenerateThumb poll error:', e);
+                    PicAPI.UI.showToast('查询状态失败', 'error');
+                    this._restoreRegenerateBtn(btnEl, originalText);
+                }
+            };
+
+            await poll();
+        } catch (e) {
+            console.error('regenerateThumb failed:', e);
+            PicAPI.UI.showToast('网络错误', 'error');
+            this._restoreRegenerateBtn(btnEl, originalText);
+        }
+    },
+
+    /** @private Restore regenerate button state */
+    _restoreRegenerateBtn(btnEl, originalText) {
+        if (!btnEl) return;
+        btnEl.textContent = originalText;
+        btnEl.disabled = false;
+    },
+
+    /** @private Refresh thumbnail image src with cache-busting */
+    _refreshThumbByHash(hash) {
+        if (!hash) return;
+        const item = document.querySelector('.image-item[data-hash="' + hash + '"]');
+        if (!item) return;
+        const img = item.querySelector('img');
+        if (img) {
+            img.src = '/temp/' + hash + '.webp?t=' + Date.now();
+        }
+    },
+
     async clearTrash() {
         if (!confirm('确定要清空回收站吗？此操作不可恢复！')) return;
         const res = await fetch('/api/admin/images/clear-trash', { method: 'POST' });
@@ -1140,3 +1367,7 @@ window.PicAPI.Images = {
 // 导出到全局作用域
 window.allowLowRes = (hash) => window.PicAPI.Images.allowLowRes(hash);
 window.disallowLowRes = (hash) => window.PicAPI.Images.disallowLowRes(hash);
+window.regenerateThumb = (hash) => {
+	const btn = event?.target ?? null;
+	window.PicAPI.Images.regenerateThumb(hash, btn);
+};
