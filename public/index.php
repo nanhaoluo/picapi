@@ -114,6 +114,7 @@ $router->post('/api/admin/thumbs/enqueue', ['App\\Controllers\\AdminApiControlle
 $router->get('/api/admin/thumbs/status', ['App\\Controllers\\AdminApiController', 'thumbStatus']);
 $router->post('/api/admin/thumbs/tick', ['App\\Controllers\\AdminApiController', 'processThumbQueue']);
 $router->get('/api/admin/stats', ['App\Controllers\AdminApiController', 'getStats']);
+$router->get('/api/admin/health', ['App\Controllers\AdminApiController', 'healthCheck']);
 $router->get('/api/admin/queue/tasks', function() {
     if (session_status() == PHP_SESSION_NONE) {
         session_start();

@@ -1128,6 +1128,25 @@ class AdminApiController extends Controller
         
         $this->json($stats);
     }
+
+    /**
+     * System health check endpoint
+     * Returns status of database, storage, extensions, queue, PHP config
+     */
+    public function healthCheck(): void
+    {
+        try {
+            $checker = new \App\Services\HealthChecker();
+            $report = $checker->runAll();
+            $this->json($report);
+        } catch (\Throwable $e) {
+            Logger::error('Health check failed: ' . $e->getMessage());
+            $this->json([
+                'status' => 'critical',
+                'error' => 'Health check failed: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
     
     public function getQueueTask()
     {
