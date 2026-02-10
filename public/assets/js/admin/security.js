@@ -32,17 +32,30 @@ PicAPI.Security = {
 			await this._loadFirewallConfig(container);
 		} catch (error) {
 			console.error('Access control init failed:', error);
-			container.innerHTML = '<div class="glass-card" style="text-align:center;padding:40px;"><p style="color:var(--md-error);">加载访问控制失败</p><button class="btn btn-primary" style="margin-top:16px;" onclick="PicAPI.Security.initAccessControl()">重试</button></div>';
+			container.innerHTML = '<div class="glass-card" style="text-align:center;padding:40px;"><p style="color:var(--md-error);">加载访问控制失败</p><button class="btn btn-primary" id="access-control-retry-btn" style="margin-top:16px;">重试</button></div>';
+			const retryBtn = document.getElementById('access-control-retry-btn');
+			if (retryBtn) {
+				retryBtn.addEventListener('click', () => PicAPI.Security.initAccessControl());
+			}
 		}
 	},
 
 	/**
 	 * Load and render firewall configuration
+	 * Fetches banned IPs and firewall config from separate endpoints
 	 * @private
 	 */
 	async _loadFirewallConfig(container) {
 		try {
-			const data = await PicAPI.API.get('/api/admin/firewall/rules');
+			const [bannedRes, configRes] = await Promise.all([
+				PicAPI.API.get('/api/admin/firewall/banned'),
+				PicAPI.API.get('/api/admin/firewall/config')
+			]);
+
+			const data = {
+				rules: bannedRes?.banned_ips || [],
+				config: configRes?.config || {}
+			};
 			this._firewallData = data;
 			this._renderAccessControl(container, data);
 		} catch (error) {
@@ -82,7 +95,7 @@ PicAPI.Security = {
 				<h3 style="margin-bottom:16px;">封禁 IP 管理</h3>
 				<div style="display:flex;gap:8px;margin-bottom:16px;">
 					<input type="text" id="ban-ip-input" class="md-input" placeholder="输入 IP 地址" style="flex:1;">
-					<button class="btn btn-primary" onclick="PicAPI.Security.banIp()">封禁</button>
+					<button class="btn btn-primary" id="ban-ip-btn">封禁</button>
 				</div>
 				<div class="table-container">
 					<table>
@@ -91,8 +104,8 @@ PicAPI.Security = {
 							${rules.length === 0 ? '<tr><td colspan="3" style="text-align:center;color:var(--on-surface-variant);">暂无封禁记录</td></tr>' : rules.map(r => `
 								<tr>
 									<td>${PicAPI.Utils.escapeHtml(r.ip || '')}</td>
-									<td>${r.created_at || '-'}</td>
-									<td><button class="btn btn-sm btn-danger" onclick="PicAPI.Security.unbanIp('${PicAPI.Utils.escapeHtml(r.ip || '')}')">解封</button></td>
+									<td>${r.banned_at || r.created_at || '-'}</td>
+									<td><button class="btn btn-sm btn-danger" data-unban-ip="${PicAPI.Utils.escapeHtml(r.ip || '')}">解封</button></td>
 								</tr>
 							`).join('')}
 						</tbody>
@@ -107,10 +120,28 @@ PicAPI.Security = {
 						<label style="font-size:13px;color:var(--on-surface-variant);">每分钟请求数</label>
 						<input type="number" id="rate-limit-input" class="md-input" value="${config.rate_limit || 60}" min="1" max="1000" style="width:120px;margin-top:4px;">
 					</div>
-					<button class="btn btn-primary" onclick="PicAPI.Security.updateRateLimit()">保存</button>
+					<button class="btn btn-primary" id="save-rate-limit-btn">保存</button>
 				</div>
 			</div>
 		`;
+
+		// Bind events via addEventListener (CSP-safe, no inline handlers)
+		const banBtn = document.getElementById('ban-ip-btn');
+		if (banBtn) {
+			banBtn.addEventListener('click', () => PicAPI.Security.banIp());
+		}
+
+		const saveRateBtn = document.getElementById('save-rate-limit-btn');
+		if (saveRateBtn) {
+			saveRateBtn.addEventListener('click', () => PicAPI.Security.updateRateLimit());
+		}
+
+		const unbanBtns = container.querySelectorAll('[data-unban-ip]');
+		for (let i = 0; i < unbanBtns.length; i++) {
+			const btn = unbanBtns[i];
+			const ip = btn.getAttribute('data-unban-ip');
+			btn.addEventListener('click', () => PicAPI.Security.unbanIp(ip));
+		}
 	},
 
 	/**
@@ -127,7 +158,7 @@ PicAPI.Security = {
 		}
 
 		try {
-			await PicAPI.API.post('/api/admin/firewall/rules', { ip: ip, action: 'ban' });
+			await PicAPI.API.post('/api/admin/firewall/ban', { ip: ip });
 			PicAPI.UI.showToast('IP 已封禁', 'success');
 			input.value = '';
 			this.initAccessControl();
@@ -143,7 +174,7 @@ PicAPI.Security = {
 		if (!confirm('确定要解封 ' + ip + ' 吗？')) return;
 
 		try {
-			await PicAPI.API.post('/api/admin/firewall/rules', { ip: ip, action: 'unban' });
+			await PicAPI.API.post('/api/admin/firewall/unban', { ip: ip });
 			PicAPI.UI.showToast('IP 已解封', 'success');
 			this.initAccessControl();
 		} catch (error) {

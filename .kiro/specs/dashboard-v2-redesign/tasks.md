@@ -210,7 +210,7 @@
   - 加密通信通过 Crypto 模块 + SecurityMiddleware 端到端实现
   - 省电模式通过 power-save class 和 CSS prefers-reduced-motion 禁用动画
 
-## Notes
+ ## Notes
 
 - Tasks marked with `*` are optional and can be skipped for faster MVP
 - Each task references specific requirements for traceability

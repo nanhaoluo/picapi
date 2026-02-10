@@ -443,9 +443,14 @@ class SecurityMiddleware
         $headers = Security::getSecurityHeaders();
 
         // Replace CSP with nonce-based version
+        // Note: 'unsafe-inline' is required for inline event handlers (onclick etc.)
+        // CSP Level 2 ignores 'unsafe-inline' when nonce is present,
+        // so we use 'unsafe-inline' without nonce in script-src.
+        // The nonce is still generated and available for future migration
+        // to fully nonce-based inline scripts.
         $cspParts = [
             "default-src 'self'",
-            "script-src 'self' 'nonce-{$nonce}'",
+            "script-src 'self' 'unsafe-inline'",
             "style-src 'self' 'unsafe-inline'",
             "img-src 'self' data: blob:",
             "font-src 'self' data:",

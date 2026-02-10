@@ -189,6 +189,10 @@ $router->get('/api/admin/firewall/banned', ['App\\Controllers\\AdminApiControlle
 $router->post('/api/admin/firewall/ban', ['App\\Controllers\\AdminApiController', 'banIP']);
 $router->post('/api/admin/firewall/unban', ['App\\Controllers\\AdminApiController', 'unbanIP']);
 
+// Crypto API (RSA handshake + AES session key exchange)
+$router->post('/api/admin/crypto/handshake', ['App\\Controllers\\CryptoController', 'handshake']);
+$router->post('/api/admin/crypto/session', ['App\\Controllers\\CryptoController', 'session']);
+
 // 批量API（减少HTTP请求）
 $router->post('/api/admin/access-control/batch', ['App\\Controllers\\AdminApiController', 'getAccessControlBatch']);
 
