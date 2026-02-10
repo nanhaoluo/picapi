@@ -1,0 +1,232 @@
+/**
+ * PicAPI Admin V2 - Animations
+ * @keyframes definitions and power-save mode rules
+ */
+
+/* ========================================
+   View Transition
+   ======================================== */
+@keyframes viewFadeIn {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 12px, 0) scale(0.995);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+}
+
+/* ========================================
+   Toast Bounce In
+   ======================================== */
+@keyframes toastIn {
+	from {
+		transform: translate3d(0, 20px, 0) scale(0.96);
+		opacity: 0;
+	}
+	60% {
+		transform: translate3d(0, -2px, 0) scale(1.01);
+		opacity: 1;
+	}
+	to {
+		transform: translate3d(0, 0, 0) scale(1);
+		opacity: 1;
+	}
+}
+
+/* ========================================
+   Toast Dismiss
+   ======================================== */
+@keyframes toastOut {
+	from {
+		transform: translate3d(0, 0, 0);
+		opacity: 1;
+	}
+	to {
+		transform: translate3d(0, 12px, 0);
+		opacity: 0;
+	}
+}
+
+/* ========================================
+   Context Menu Fade In
+   ======================================== */
+@keyframes menuFadeIn {
+	from {
+		opacity: 0;
+		transform: scale(0.95) translate3d(0, -4px, 0);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1) translate3d(0, 0, 0);
+	}
+}
+
+/* ========================================
+   Skeleton Shimmer
+   ======================================== */
+@keyframes shimmer {
+	0% {
+		transform: translateX(-100%);
+	}
+	100% {
+		transform: translateX(100%);
+	}
+}
+
+/* ========================================
+   Spinner
+   ======================================== */
+@keyframes spin {
+	0% {
+		transform: rotate(0deg);
+	}
+	100% {
+		transform: rotate(360deg);
+	}
+}
+
+/* ========================================
+   Ink Ripple
+   ======================================== */
+@keyframes ripple {
+	to {
+		transform: scale(4);
+		opacity: 0;
+	}
+}
+
+/* ========================================
+   Count Up (used by JS as reference timing)
+   ======================================== */
+@keyframes countUp {
+	from {
+		opacity: 0;
+		transform: translateY(8px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+/* ========================================
+   Stagger Fade In (child cards)
+   ======================================== */
+@keyframes staggerFadeIn {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 16px, 0);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0);
+	}
+}
+
+/* ========================================
+   Scroll Fade In (viewport entry)
+   ======================================== */
+@keyframes scrollFadeIn {
+	from {
+		opacity: 0;
+		transform: translate3d(0, 20px, 0) scale(0.98);
+	}
+	to {
+		opacity: 1;
+		transform: translate3d(0, 0, 0) scale(1);
+	}
+}
+
+/* ========================================
+   Modal Scale In (spring overshoot)
+   ======================================== */
+@keyframes modalScaleIn {
+	from {
+		transform: translate3d(0, 8px, 0) scale(0.92);
+		opacity: 0;
+	}
+	70% {
+		transform: translate3d(0, -2px, 0) scale(1.02);
+		opacity: 1;
+	}
+	to {
+		transform: translate3d(0, 0, 0) scale(1);
+		opacity: 1;
+	}
+}
+
+/* ========================================
+   Modal Scale Out
+   ======================================== */
+@keyframes modalScaleOut {
+	from {
+		transform: scale(1);
+		opacity: 1;
+	}
+	to {
+		transform: scale(0.95);
+		opacity: 0;
+	}
+}
+
+/* ========================================
+   Pulse (subtle attention)
+   ======================================== */
+@keyframes pulse {
+	0%, 100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.6;
+	}
+}
+
+/* ========================================
+   Power-Save Mode
+   Disable all animations and effects
+   ======================================== */
+body.power-save *,
+body.power-save *::before,
+body.power-save *::after {
+	animation-duration: 0s !important;
+	transition-duration: 0s !important;
+}
+
+body.power-save .card,
+body.power-save .sidebar {
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
+}
+
+body.power-save .card {
+	box-shadow: none;
+}
+
+body.power-save .api-card:hover,
+body.power-save .image-item:hover {
+	transform: none;
+	box-shadow: none;
+}
+
+body.power-save .view-section.active {
+	animation: none;
+}
+
+body.power-save .modal.active {
+	backdrop-filter: none;
+}
+
+body.power-save .api-preview img {
+	transition: none;
+}
+
+body.power-save .skeleton::after {
+	animation: none;
+	display: none;
+}
+
+body.power-save .spinner {
+	animation: none;
+}
