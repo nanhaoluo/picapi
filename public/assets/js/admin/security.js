@@ -1318,13 +1318,13 @@ PicAPI.Security = {
 				encryptedPwd = await PicAPI.Crypto.encrypt(password);
 			}
 
-			const res = await fetch('/api/admin/users/create-admin', {
+			const res = await fetch('/api/admin/users/create', {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
 					'X-CSRF-Token': PicAPI.State?.csrfToken || ''
 				},
-				body: JSON.stringify({ username: username, password: encryptedPwd })
+				body: JSON.stringify({ username: username, password: encryptedPwd, is_account: true, role: 'admin' })
 			});
 			const data = await res.json();
 			if (data.success) {
@@ -1415,7 +1415,7 @@ PicAPI.Security = {
 				encryptedPwd = await PicAPI.Crypto.encrypt(password);
 			}
 
-			const res = await fetch('/api/admin/users/reset-password', {
+			const res = await fetch('/api/admin/access-control/reset-admin-password', {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
@@ -1467,7 +1467,7 @@ PicAPI.Security = {
 				encryptedPwd = await PicAPI.Crypto.encrypt(currentPwd);
 			}
 
-			const res = await fetch('/api/admin/users/delete-admin', {
+			const res = await fetch('/api/admin/access-control/delete-admin', {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',

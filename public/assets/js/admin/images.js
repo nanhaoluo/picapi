@@ -319,11 +319,29 @@ window.PicAPI.Images = {
 
     async softDeleteImage(hash) {
         if (!confirm('确定要将图片移入回收站吗？')) return;
-        const res = await fetch('/api/admin/images/delete', { method: 'POST', body: JSON.stringify({ hash }) });
-        if ((await res.json()).success) { 
-            PicAPI.UI.showToast('已移入回收站'); 
-            this.loadImages(1); 
-            if (PicAPI.Stats && PicAPI.Stats.loadStats) PicAPI.Stats.loadStats();
+        try {
+            const res = await fetch('/api/admin/images/delete', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
+                body: JSON.stringify({ hash })
+            });
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('已移入回收站');
+                this.loadImages(1);
+                if (PicAPI.Stats && PicAPI.Stats.loadStats) PicAPI.Stats.loadStats();
+            } else {
+                PicAPI.UI.showToast(data.error || '删除失败', 'error');
+            }
+        } catch (e) {
+            console.error('softDeleteImage failed:', e);
+            PicAPI.UI.showToast('网络错误', 'error');
         }
     },
 
@@ -555,20 +573,51 @@ window.PicAPI.Images = {
             PicAPI.UI.showToast('请先选择图片', 'error');
             return;
         }
-        if (!confirm(`确定要删除选中的 ${this.selectedImages.size} 张图片吗？`)) return;
+        if (!confirm('确定要删除选中的 ' + this.selectedImages.size + ' 张图片吗？此操作不可恢复！')) return;
         
+        let successCount = 0;
+        let failCount = 0;
         const hashes = Array.from(this.selectedImages);
-        const res = await fetch('/api/admin/images/batch-delete', { 
-            method: 'POST', 
-            body: JSON.stringify({ hashes }) 
-        });
-        if ((await res.json()).success) {
-            PicAPI.UI.showToast('批量删除成功');
-            this.selectedImages.clear();
-            this.isSelectMode = false;
-            this.loadImages(1);
-            if (PicAPI.Stats && PicAPI.Stats.loadStats) PicAPI.Stats.loadStats();
+
+        for (let i = 0; i < hashes.length; i++) {
+            try {
+                const res = await fetch('/api/admin/images/destroy', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                    },
+                    body: JSON.stringify({ hash: hashes[i] })
+                });
+                if (!res.ok) {
+                    failCount++;
+                    continue;
+                }
+                const data = await res.json();
+                if (data.success) {
+                    successCount++;
+                } else {
+                    failCount++;
+                }
+            } catch (e) {
+                failCount++;
+            }
         }
+
+        PicAPI.UI.showToast('删除完成：成功 ' + successCount + ' 个，失败 ' + failCount + ' 个');
+        this.selectedImages.clear();
+        this.isSelectMode = false;
+        const btn = document.getElementById('select-btn');
+        if (btn) {
+            btn.textContent = '多选';
+            btn.classList.remove('btn-active');
+        }
+        const deleteSelBtn = document.getElementById('delete-selected-btn');
+        if (deleteSelBtn) {
+            deleteSelBtn.style.display = 'none';
+        }
+        this.loadImages(1);
+        if (PicAPI.Stats && PicAPI.Stats.loadStats) PicAPI.Stats.loadStats();
     },
 
     onThumbError(img, hash) {
@@ -1890,11 +1939,28 @@ window.PicAPI.Images = {
 
     async clearTrash() {
         if (!confirm('确定要清空回收站吗？此操作不可恢复！')) return;
-        const res = await fetch('/api/admin/images/clear-trash', { method: 'POST' });
-        if ((await res.json()).success) {
-            PicAPI.UI.showToast('回收站已清空');
-            this.loadImages(1);
-            if (PicAPI.Stats && PicAPI.Stats.loadStats) PicAPI.Stats.loadStats();
+        try {
+            const res = await fetch('/api/admin/trash/clear', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                }
+            });
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('回收站已清空');
+                this.loadImages(1);
+                if (PicAPI.Stats && PicAPI.Stats.loadStats) PicAPI.Stats.loadStats();
+            } else {
+                PicAPI.UI.showToast(data.error || '清空失败', 'error');
+            }
+        } catch (e) {
+            console.error('clearTrash failed:', e);
+            PicAPI.UI.showToast('网络错误', 'error');
         }
     }
 };

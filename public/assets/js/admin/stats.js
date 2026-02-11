@@ -627,7 +627,7 @@ PicAPI.AccessStats = {
 		if (!confirm('确定清理30天前的访问日志？')) return;
 
 		try {
-			const res = await fetch('/api/admin/access-stats/cleanup', {
+			const res = await fetch('/api/admin/access-logs/cleanup', {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
