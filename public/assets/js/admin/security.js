@@ -11,9 +11,6 @@ PicAPI.Security = {
 	_firewallData: null,
 	_renewalTimer: null,
 	_renewalBusy: false,
-	_encryptionSeed: 0,
-	_charMap: null,
-	_reverseCharMap: null,
 	_certInfo: null,
 	_fingerprint: '',
 	_accessControlInitialized: false,
@@ -124,9 +121,6 @@ PicAPI.Security = {
 			// Load firewall configuration and admin list
 			await this._loadFirewallConfig(container);
 			this.loadAdmins();
-
-			// Apply copy protection
-			this._applyCopyProtection(container);
 
 			this._accessControlInitialized = true;
 
@@ -306,14 +300,6 @@ PicAPI.Security = {
 
 		// Start token auto-renewal
 		this._setupTokenRenewal();
-
-		// Initialize anti-copy encryption seed
-		this._initEncryptionSeed();
-
-		// Decrypt server-side char map if provided
-		if (tokenRes.char_map) {
-			this._decryptCharMap(tokenRes.char_map, tokenRes.token || '');
-		}
 	},
 
 	/**
@@ -633,9 +619,6 @@ PicAPI.Security = {
 
 		// Bind load balancer events
 		this._bindLoadBalancerEvents();
-
-		// Obfuscate all rendered text in source
-		this.obfuscateAccessControlPage();
 	},
 
 	/**
@@ -1463,9 +1446,6 @@ PicAPI.Security = {
 		table.appendChild(tbody);
 		container.innerHTML = '';
 		container.appendChild(table);
-
-		// Obfuscate admin table text in source
-		this.obfuscateContainer(container);
 	},
 
 	/**
@@ -1821,7 +1801,6 @@ PicAPI.Security = {
 	 */
 	_clearTokenState() {
 		this.currentTokenId = null;
-		this._encryptionSeed = 0;
 		PicAPI.State.securityTokenId = null;
 		PicAPI.State.securityToken = '';
 		PicAPI.State.tokenExpirationTime = null;
@@ -1981,14 +1960,6 @@ PicAPI.Security = {
 						expirationTime: newExpiry
 					});
 				}
-
-				// Re-init encryption seed for anti-copy
-				this._initEncryptionSeed();
-
-				// Decrypt new char map from renewal response
-				if (data.char_map) {
-					this._decryptCharMap(data.char_map, data.token || PicAPI.State.securityToken);
-				}
 			} else {
 				const reason = data?.reason || data?.error || '未知错误';
 				console.error('Token renewal failed:', reason);
@@ -2032,367 +2003,6 @@ PicAPI.Security = {
 				PicAPI.Security.initAccessControl();
 			});
 		}
-	},
-
-	// ==================== Anti-Copy Encrypted Display ====================
-
-	/**
-	 * Initialize encryption seed from current token ID
-	 * @private
-	 */
-	_initEncryptionSeed() {
-		const tokenId = this.currentTokenId || PicAPI.State?.securityTokenId;
-		if (!tokenId) {
-			this._encryptionSeed = 0;
-			return;
-		}
-
-		let seed = 0;
-		for (let i = 0; i < tokenId.length; i++) {
-			seed = ((seed << 5) - seed) + tokenId.charCodeAt(i);
-			seed = seed & seed; // Convert to 32-bit integer
-		}
-		this._encryptionSeed = seed;
-	},
-
-	/**
-	 * Decrypt server-side char_map using token as XOR key
-	 * Builds forward map (original -> substitute) and reverse map
-	 * @param {string} encryptedMap - base64-encoded encrypted mapping
-	 * @param {string} token - security token used as XOR key
-	 * @private
-	 */
-	_decryptCharMap(encryptedMap, token) {
-		this._charMap = null;
-		this._reverseCharMap = null;
-
-		if (!encryptedMap || typeof encryptedMap !== 'string') return;
-		if (!token || typeof token !== 'string') return;
-
-		try {
-			// Base64 decode to binary string
-			const raw = atob(encryptedMap);
-			if (raw.length === 0) return;
-
-			// XOR decrypt with token as repeating key
-			let decrypted = '';
-			for (let i = 0; i < raw.length; i++) {
-				const keyByte = token.charCodeAt(i % token.length);
-				decrypted += String.fromCharCode(raw.charCodeAt(i) ^ keyByte);
-			}
-
-			// Parse JSON mapping { "original_char": "substitute_char", ... }
-			const map = JSON.parse(decrypted);
-			if (typeof map !== 'object' || map === null) return;
-
-			this._charMap = {};
-			this._reverseCharMap = {};
-
-			const keys = Object.keys(map);
-			for (let i = 0; i < keys.length; i++) {
-				const orig = keys[i];
-				const sub = map[orig];
-				if (typeof sub !== 'string') continue;
-				this._charMap[orig] = sub;
-				this._reverseCharMap[sub] = orig;
-			}
-		} catch (e) {
-			console.error('Decrypt char map failed:', e);
-			this._charMap = null;
-			this._reverseCharMap = null;
-		}
-	},
-
-	/**
-	 * Seeded pseudo-random number generator
-	 * @param {number} seed
-	 * @returns {number} 0~1
-	 * @private
-	 */
-	_seededRandom(seed) {
-		const x = Math.sin(seed) * 10000;
-		return x - Math.floor(x);
-	},
-
-	/**
-	 * Encrypt string for display - uses char map if available, falls back to CJK XOR
-	 * @param {string} str - original text
-	 * @param {number} seed - encryption seed
-	 * @returns {string} encrypted characters
-	 * @private
-	 */
-	_encryptForDisplay(str, seed) {
-		if (!str || typeof str !== 'string') return '';
-		if (!seed) return str;
-
-		// Use server-provided char map when available
-		if (this._charMap) {
-			let result = '';
-			for (let i = 0; i < str.length; i++) {
-				const ch = str[i];
-				const mapped = this._charMap[ch];
-				result += (mapped !== undefined) ? mapped : ch;
-			}
-			return result;
-		}
-
-		// Fallback: CJK XOR encryption
-		const CJK_BASE = 0x4E00;
-		const CJK_RANGE = 0x9FFF;
-		let result = '';
-		for (let i = 0; i < str.length; i++) {
-			const charCode = str.charCodeAt(i);
-			const key = Math.floor(this._seededRandom(seed + i) * 255);
-			const encrypted = charCode ^ key;
-			result += String.fromCharCode(CJK_BASE + (encrypted % CJK_RANGE));
-		}
-		return result;
-	},
-
-	/**
-	 * Decrypt CJK garbled text back to original
-	 * @param {string} encrypted - encrypted CJK text
-	 * @param {number} seed - encryption seed
-	 * @returns {string} decrypted original text
-	 * @private
-	 */
-	_decryptForDisplay(encrypted, seed) {
-		if (!encrypted || typeof encrypted !== 'string') return '';
-		if (!seed) return encrypted;
-
-		const CJK_BASE = 0x4E00;
-		let result = '';
-		for (let i = 0; i < encrypted.length; i++) {
-			const charCode = encrypted.charCodeAt(i) - CJK_BASE;
-			const key = Math.floor(this._seededRandom(seed + i) * 255);
-			const decrypted = charCode ^ key;
-			result += String.fromCharCode(decrypted);
-		}
-		return result;
-	},
-
-	/**
-	 * Dynamic style element for injecting ::before content rules
-	 * @private
-	 */
-	_obfStyleEl: null,
-	_obfCounter: 0,
-	_obfRules: [],
-
-	/**
-	 * Get or create the dynamic style element for obfuscation rules
-	 * @returns {HTMLStyleElement}
-	 * @private
-	 */
-	_getObfStyleEl() {
-		if (!this._obfStyleEl || !this._obfStyleEl.parentNode) {
-			this._obfStyleEl = document.createElement('style');
-			this._obfStyleEl.id = 'obf-style';
-			document.head.appendChild(this._obfStyleEl);
-			this._obfRules = [];
-		}
-		return this._obfStyleEl;
-	},
-
-	/**
-	 * Flush accumulated CSS rules into the style element
-	 * @private
-	 */
-	_flushObfRules() {
-		if (this._obfRules.length === 0) return;
-		const styleEl = this._getObfStyleEl();
-		styleEl.textContent += this._obfRules.join('');
-		this._obfRules = [];
-	},
-
-	/**
-	 * Escape a string for use inside CSS content: "..."
-	 * @param {string} str
-	 * @returns {string}
-	 * @private
-	 */
-	_cssEscape(str) {
-		if (!str) return '';
-		let out = '';
-		for (let i = 0; i < str.length; i++) {
-			const c = str.charCodeAt(i);
-			// Escape backslash, double-quote, newline, and non-printable
-			if (c === 0x5C) { out += '\\\\'; }
-			else if (c === 0x22) { out += '\\"'; }
-			else if (c === 0x0A) { out += '\\a '; }
-			else if (c === 0x0D) { out += '\\d '; }
-			else if (c < 0x20) { out += '\\' + c.toString(16) + ' '; }
-			else { out += str[i]; }
-		}
-		return out;
-	},
-
-	/**
-	 * Apply anti-copy encrypted display to a DOM element
-	 * HTML source shows garbled CJK; no plaintext in any attribute
-	 * Visual text rendered via dynamically injected CSS ::before rule
-	 * @param {HTMLElement|string} element - DOM element or element ID
-	 * @param {string} originalText - the real text to display
-	 */
-	applyEncryptedDisplay(element, originalText) {
-		const el = typeof element === 'string'
-			? document.getElementById(element)
-			: element;
-
-		if (!el) {
-			console.warn('applyEncryptedDisplay: element not found');
-			return;
-		}
-
-		if (!originalText || originalText === '-') {
-			el.textContent = originalText || '-';
-			return;
-		}
-
-		if (!this._encryptionSeed) {
-			this._initEncryptionSeed();
-		}
-		if (!this._encryptionSeed) {
-			el.textContent = originalText;
-			return;
-		}
-
-		// Generate encrypted garbled text for DOM / clipboard
-		const encrypted = this._encryptForDisplay(originalText, this._encryptionSeed);
-
-		// Put garbled text inside a hidden span (stays in DOM for anti-scrape)
-		// Use font-size:0 + height:0 so it occupies no visual space
-		el.textContent = '';
-		const decoy = document.createElement('span');
-		decoy.textContent = encrypted;
-		decoy.style.cssText = 'font-size:0;line-height:0;height:0;overflow:hidden;display:inline;color:transparent;';
-		decoy.setAttribute('aria-hidden', 'true');
-		el.appendChild(decoy);
-
-		el.setAttribute('data-enc', '1');
-
-		// Assign unique class for CSS ::before injection
-		this._obfCounter++;
-		const cls = '_o' + this._obfCounter;
-		el.classList.add(cls);
-
-		// Inject CSS rule: .cls::before renders the real text in document flow
-		// Plaintext only exists in dynamic CSS, never in HTML attributes
-		const escaped = this._cssEscape(originalText);
-		this._obfRules.push(
-			'.' + cls + '::before{content:"' + escaped +
-			'";color:var(--md-on-surface,#1a1a1a);' +
-			'white-space:normal;word-break:break-all;pointer-events:none;' +
-			'user-select:none;-webkit-user-select:none;}'
-		);
-	},
-
-	// Tags that should NOT be obfuscated
-	_SKIP_OBFUSCATE_TAGS: ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'SVG', 'CANVAS', 'SCRIPT', 'STYLE'],
-
-	/**
-	 * Obfuscate all visible text in the access control page
-	 * Skips interactive elements (inputs, buttons, selects)
-	 * Called after page render to make HTML source unreadable
-	 */
-	obfuscateAccessControlPage() {
-		if (!this._encryptionSeed) {
-			this._initEncryptionSeed();
-		}
-		if (!this._encryptionSeed) return;
-
-		const root = document.getElementById('access-control-content');
-		if (!root) return;
-
-		this._obfuscateNode(root);
-		this._flushObfRules();
-	},
-
-	/**
-	 * Recursively obfuscate text nodes within a DOM subtree
-	 * @param {HTMLElement} node
-	 * @private
-	 */
-	_obfuscateNode(node) {
-		if (!node) return;
-
-		// Skip already-obfuscated elements
-		if (node.hasAttribute && node.hasAttribute('data-enc')) return;
-
-		// Skip interactive and non-visual elements
-		if (this._SKIP_OBFUSCATE_TAGS.indexOf(node.nodeName) !== -1) return;
-
-		// Skip elements with specific roles
-		const role = node.getAttribute ? node.getAttribute('role') : null;
-		if (role === 'button' || role === 'textbox') return;
-
-		// If this is a leaf element with only text content (no child elements),
-		// apply obfuscation directly
-		if (node.nodeType === 1 && node.children.length === 0) {
-			const text = node.textContent;
-			if (text && text.trim().length > 0) {
-				this.applyEncryptedDisplay(node, text.trim());
-			}
-			return;
-		}
-
-		// Recurse into child nodes
-		const children = node.childNodes;
-		for (let i = 0; i < children.length; i++) {
-			const child = children[i];
-			if (child.nodeType === 1) {
-				// Element node - recurse
-				this._obfuscateNode(child);
-			} else if (child.nodeType === 3) {
-				// Text node with content - wrap in span and obfuscate
-				const text = child.textContent;
-				if (!text || !text.trim()) continue;
-				const span = document.createElement('span');
-				child.parentNode.replaceChild(span, child);
-				this.applyEncryptedDisplay(span, text.trim());
-			}
-		}
-	},
-
-	/**
-	 * Obfuscate a specific container (e.g. after dynamic content load)
-	 * @param {HTMLElement|string} container - element or ID
-	 */
-	obfuscateContainer(container) {
-		const el = typeof container === 'string'
-			? document.getElementById(container)
-			: container;
-		if (!el) return;
-		if (!this._encryptionSeed) return;
-		this._obfuscateNode(el);
-		this._flushObfRules();
-	},
-
-	/**
-	 * Apply copy/paste/drag protection to a container
-	 * Blocks clipboard, context menu, and keyboard shortcuts
-	 * @param {HTMLElement} container
-	 * @private
-	 */
-	_applyCopyProtection(container) {
-		if (!container) return;
-
-		const prevent = (e) => {
-			e.preventDefault();
-			e.stopPropagation();
-			return false;
-		};
-
-		container.addEventListener('copy', prevent);
-		container.addEventListener('cut', prevent);
-		container.addEventListener('contextmenu', prevent);
-		container.addEventListener('dragstart', prevent);
-		container.addEventListener('keydown', (e) => {
-			if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C' || e.key === 'a' || e.key === 'A')) {
-				e.preventDefault();
-				e.stopPropagation();
-			}
-		});
 	}
 };
 
