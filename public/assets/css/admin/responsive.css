@@ -200,6 +200,10 @@
 	.sidebar {
 		width: 100%;
 	}
+
+	.firewall-status-grid {
+		grid-template-columns: 1fr;
+	}
 }
 
 /* ========================================
@@ -290,8 +294,8 @@
 	}
 
 	.firewall-status-grid {
+		grid-template-columns: repeat(2, 1fr);
 		gap: 12px;
-		flex-direction: column;
 	}
 
 	.ban-ip-inline {
@@ -323,6 +327,10 @@
 		flex-direction: column;
 		align-items: flex-start;
 		gap: 6px;
+	}
+
+	.fw-cfg-group-body {
+		grid-template-columns: 1fr;
 	}
 
 	.fw-cfg-label {

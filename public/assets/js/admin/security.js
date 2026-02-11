@@ -137,42 +137,47 @@ PicAPI.Security = {
 		// Section: 速率限制
 		html += '<div class="fw-cfg-group">' +
 			'<div class="fw-cfg-group-title">速率限制</div>' +
+			'<div class="fw-cfg-group-body">' +
 			numInput('fw-cfg-guest-rate-limit', '访客速率限制', c.guest_rate_limit, 1, 9999, 'req/min') +
 			numInput('fw-cfg-user-rate-limit', '用户速率限制', c.user_rate_limit, 1, 9999, 'req/min') +
 			numInput('fw-cfg-heavy-rate-limit', '重操作速率限制', c.heavy_rate_limit, 1, 9999, 'req/min') +
 			numInput('fw-cfg-upload-rate-limit', '上传速率限制', c.upload_rate_limit, 1, 9999, 'req/min') +
-			'</div>';
+			'</div></div>';
 
 		// Section: 登录保护
 		html += '<div class="fw-cfg-group">' +
 			'<div class="fw-cfg-group-title">登录保护</div>' +
+			'<div class="fw-cfg-group-body">' +
 			numInput('fw-cfg-login-max-attempts', '最大尝试次数', c.login_max_attempts, 1, 100, '次') +
 			numInput('fw-cfg-login-lockout-time', '锁定时长', c.login_lockout_time, 1, 86400, '秒') +
-			'</div>';
+			'</div></div>';
 
 		// Section: 自动封禁
 		html += '<div class="fw-cfg-group">' +
 			'<div class="fw-cfg-group-title">自动封禁</div>' +
+			'<div class="fw-cfg-group-body">' +
 			numInput('fw-cfg-auto-ban-threshold', '封禁阈值', c.auto_ban_threshold, 1, 99999, '次') +
 			numInput('fw-cfg-auto-ban-duration', '封禁时长', c.auto_ban_duration, 1, 2592000, '秒') +
 			numInput('fw-cfg-suspicious-threshold', '可疑阈值', c.suspicious_threshold, 1, 99999, '次') +
 			numInput('fw-cfg-suspicious-window', '检测窗口', c.suspicious_window, 1, 86400, '秒') +
-			'</div>';
+			'</div></div>';
 
 		// Section: 功能开关
 		html += '<div class="fw-cfg-group">' +
 			'<div class="fw-cfg-group-title">功能开关</div>' +
+			'<div class="fw-cfg-group-body">' +
 			toggleInput('fw-cfg-enabled', '防火墙启用', c.enabled !== false) +
 			toggleInput('fw-cfg-rate-limit-enabled', '速率限制启用', c.rate_limit_enabled !== false) +
 			toggleInput('fw-cfg-auto-ban-enabled', '自动封禁启用', c.auto_ban_enabled !== false) +
 			toggleInput('fw-cfg-suspicious-detection-enabled', '可疑检测启用', c.suspicious_detection_enabled !== false) +
-			'</div>';
+			'</div></div>';
 
 		// Token validity
 		html += '<div class="fw-cfg-group">' +
 			'<div class="fw-cfg-group-title">令牌设置</div>' +
+			'<div class="fw-cfg-group-body">' +
 			numInput('fw-cfg-token-validity', '令牌有效期', c.token_validity_minutes, 1, 1440, '分钟') +
-			'</div>';
+			'</div></div>';
 
 		// Action buttons
 		html += '<div class="fw-cfg-actions">' +
@@ -380,6 +385,7 @@ PicAPI.Security = {
 
 						<div class="fw-cfg-group">
 							<div class="fw-cfg-group-title">基本设置</div>
+							<div class="fw-cfg-group-body">
 							<div class="fw-cfg-row">
 								<label class="fw-cfg-label">启用负载均衡</label>
 								<label class="toggle-switch">
@@ -397,6 +403,7 @@ PicAPI.Security = {
 									</select>
 								</div>
 							</div>
+							</div>
 						</div>
 
 						<div class="fw-cfg-group">
@@ -409,6 +416,7 @@ PicAPI.Security = {
 
 						<div class="fw-cfg-group">
 							<div class="fw-cfg-group-title">高级设置</div>
+							<div class="fw-cfg-group-body">
 							<div class="fw-cfg-row">
 								<label class="fw-cfg-label">连接超时</label>
 								<div class="fw-cfg-input-wrap">
@@ -432,6 +440,7 @@ PicAPI.Security = {
 								<div class="fw-cfg-input-wrap">
 									<span class="fw-cfg-unit" style="margin-right:0;">最多 3 个不同节点</span>
 								</div>
+							</div>
 							</div>
 						</div>
 
@@ -457,12 +466,14 @@ PicAPI.Security = {
 
 						<div class="fw-cfg-group">
 							<div class="fw-cfg-group-title">基本设置</div>
+							<div class="fw-cfg-group-body">
 							<div class="fw-cfg-row">
 								<label class="fw-cfg-label">启用 CDN</label>
 								<label class="toggle-switch">
 									<input type="checkbox" id="lb-cdn-enabled" ${enabled && strategy === 'cdn' ? 'checked' : ''}>
 									<span class="toggle-slider"></span>
 								</label>
+							</div>
 							</div>
 						</div>
 
