@@ -41,10 +41,12 @@ PicAPI.Security = {
 
 				// Update token detail panel
 				if (PicAPI.TokenDetail) {
+					const expTime = tokenRes.expires_at || (Date.now() + 3600000);
+					PicAPI.State.tokenExpirationTime = expTime;
 					PicAPI.TokenDetail.update({
 						tokenId: tokenRes.token_id,
 						issuedTime: Date.now(),
-						expirationTime: tokenRes.expires_at || (Date.now() + 3600000)
+						expirationTime: expTime
 					});
 				}
 
@@ -97,12 +99,107 @@ PicAPI.Security = {
 	},
 
 	/**
+	 * Render firewall configuration panel with all editable fields
+	 * @private
+	 */
+	_renderConfigPanel(config) {
+		const c = config || {};
+		const esc = PicAPI.Utils.escapeHtml;
+
+		// Helper: render a number input row
+		const numInput = (id, label, value, min, max, unit) => {
+			const val = (value !== undefined && value !== null) ? value : '';
+			return '<div class="fw-cfg-row">' +
+				'<label class="fw-cfg-label" for="' + id + '">' + esc(label) + '</label>' +
+				'<div class="fw-cfg-input-wrap">' +
+				'<input type="number" id="' + id + '" class="md-input fw-cfg-input" value="' + val + '"' +
+				' min="' + (min || 0) + '" max="' + (max || 99999) + '">' +
+				(unit ? '<span class="fw-cfg-unit">' + esc(unit) + '</span>' : '') +
+				'</div></div>';
+		};
+
+		// Helper: render a toggle switch row
+		const toggleInput = (id, label, checked) => {
+			return '<div class="fw-cfg-row">' +
+				'<label class="fw-cfg-label">' + esc(label) + '</label>' +
+				'<label class="toggle-switch">' +
+				'<input type="checkbox" id="' + id + '"' + (checked ? ' checked' : '') + '>' +
+				'<span class="toggle-slider"></span>' +
+				'</label></div>';
+		};
+
+		let html = '';
+
+		// Section: 速率限制
+		html += '<div class="fw-cfg-group">' +
+			'<div class="fw-cfg-group-title">速率限制</div>' +
+			numInput('fw-cfg-guest-rate-limit', '访客速率限制', c.guest_rate_limit, 1, 9999, 'req/min') +
+			numInput('fw-cfg-user-rate-limit', '用户速率限制', c.user_rate_limit, 1, 9999, 'req/min') +
+			numInput('fw-cfg-heavy-rate-limit', '重操作速率限制', c.heavy_rate_limit, 1, 9999, 'req/min') +
+			numInput('fw-cfg-upload-rate-limit', '上传速率限制', c.upload_rate_limit, 1, 9999, 'req/min') +
+			'</div>';
+
+		// Section: 登录保护
+		html += '<div class="fw-cfg-group">' +
+			'<div class="fw-cfg-group-title">登录保护</div>' +
+			numInput('fw-cfg-login-max-attempts', '最大尝试次数', c.login_max_attempts, 1, 100, '次') +
+			numInput('fw-cfg-login-lockout-time', '锁定时长', c.login_lockout_time, 1, 86400, '秒') +
+			'</div>';
+
+		// Section: 自动封禁
+		html += '<div class="fw-cfg-group">' +
+			'<div class="fw-cfg-group-title">自动封禁</div>' +
+			numInput('fw-cfg-auto-ban-threshold', '封禁阈值', c.auto_ban_threshold, 1, 99999, '次') +
+			numInput('fw-cfg-auto-ban-duration', '封禁时长', c.auto_ban_duration, 1, 2592000, '秒') +
+			numInput('fw-cfg-suspicious-threshold', '可疑阈值', c.suspicious_threshold, 1, 99999, '次') +
+			numInput('fw-cfg-suspicious-window', '检测窗口', c.suspicious_window, 1, 86400, '秒') +
+			'</div>';
+
+		// Section: 功能开关
+		html += '<div class="fw-cfg-group">' +
+			'<div class="fw-cfg-group-title">功能开关</div>' +
+			toggleInput('fw-cfg-enabled', '防火墙启用', c.enabled !== false) +
+			toggleInput('fw-cfg-rate-limit-enabled', '速率限制启用', c.rate_limit_enabled !== false) +
+			toggleInput('fw-cfg-auto-ban-enabled', '自动封禁启用', c.auto_ban_enabled !== false) +
+			toggleInput('fw-cfg-suspicious-detection-enabled', '可疑检测启用', c.suspicious_detection_enabled !== false) +
+			'</div>';
+
+		// Token validity
+		html += '<div class="fw-cfg-group">' +
+			'<div class="fw-cfg-group-title">令牌设置</div>' +
+			numInput('fw-cfg-token-validity', '令牌有效期', c.token_validity_minutes, 1, 1440, '分钟') +
+			'</div>';
+
+		// Action buttons
+		html += '<div class="fw-cfg-actions">' +
+			'<button class="btn btn-primary" id="fw-cfg-save-btn">保存配置</button>' +
+			'<button class="btn" id="fw-cfg-reset-btn">恢复默认</button>' +
+			'</div>';
+
+		return html;
+	},
+
+	/**
 	 * Render access control panel
 	 * @private
 	 */
 	_renderAccessControl(container, data) {
 		const rules = data?.rules || [];
 		const config = data?.config || {};
+
+		// Helper: calculate remaining ban duration
+		const calcRemaining = (bannedAt, duration) => {
+			if (!bannedAt || !duration) return '-';
+			const bannedTime = new Date(bannedAt).getTime();
+			if (isNaN(bannedTime)) return '-';
+			const expiresAt = bannedTime + (duration * 1000);
+			const remaining = expiresAt - Date.now();
+			if (remaining <= 0) return '已过期';
+			const hours = Math.floor(remaining / 3600000);
+			const mins = Math.floor((remaining % 3600000) / 60000);
+			if (hours > 0) return hours + '小时' + mins + '分钟';
+			return mins + '分钟';
+		};
 
 		container.innerHTML = `
 			<div class="glass-card section-card">
@@ -115,7 +212,7 @@ PicAPI.Security = {
 				<div class="firewall-status-grid">
 					<div class="firewall-status-item">
 						<div class="firewall-status-label">状态</div>
-						<div class="firewall-status-value" style="color:var(--md-success);">运行中</div>
+						<div class="firewall-status-value" style="color:${config.enabled !== false ? 'var(--md-success)' : 'var(--md-error)'};">${config.enabled !== false ? '运行中' : '已禁用'}</div>
 					</div>
 					<div class="firewall-status-item">
 						<div class="firewall-status-label">封禁 IP 数</div>
@@ -123,7 +220,7 @@ PicAPI.Security = {
 					</div>
 					<div class="firewall-status-item">
 						<div class="firewall-status-label">速率限制</div>
-						<div class="firewall-status-value">${config.rate_limit || 60} req/min</div>
+						<div class="firewall-status-value">${config.guest_rate_limit || config.rate_limit || 60} req/min</div>
 					</div>
 				</div>
 			</div>
@@ -142,12 +239,14 @@ PicAPI.Security = {
 
 				<div class="table-container">
 					<table>
-						<thead><tr><th>IP 地址</th><th>封禁时间</th><th>操作</th></tr></thead>
+						<thead><tr><th>IP 地址</th><th>封禁原因</th><th>封禁时间</th><th>剩余时长</th><th>操作</th></tr></thead>
 						<tbody id="banned-ips-tbody">
-							${rules.length === 0 ? '<tr><td colspan="3" style="text-align:center;color:var(--on-surface-variant);">暂无封禁记录</td></tr>' : rules.map(r => `
+							${rules.length === 0 ? '<tr><td colspan="5" style="text-align:center;color:var(--on-surface-variant);">暂无封禁记录</td></tr>' : rules.map(r => `
 								<tr>
 									<td>${PicAPI.Utils.escapeHtml(r.ip || '')}</td>
+									<td>${PicAPI.Utils.escapeHtml(r.reason || '-')}</td>
 									<td>${r.banned_at || r.created_at || '-'}</td>
+									<td>${calcRemaining(r.banned_at || r.created_at, r.duration)}</td>
 									<td><button class="btn btn-sm btn-danger" data-unban-ip="${PicAPI.Utils.escapeHtml(r.ip || '')}">解封</button></td>
 								</tr>
 							`).join('')}
@@ -160,15 +259,24 @@ PicAPI.Security = {
 				<div class="section-card-header">
 					<div class="section-card-title">
 						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-						<h3>速率限制配置</h3>
+						<h3>防火墙配置</h3>
 					</div>
 				</div>
-				<div class="rate-limit-inline">
-					<div>
-						<label style="font-size:13px;color:var(--on-surface-variant);">每分钟请求数</label>
-						<input type="number" id="rate-limit-input" class="md-input" value="${config.rate_limit || 60}" min="1" max="1000" style="width:120px;margin-top:4px;">
+				<div id="fw-config-panel">
+					${this._renderConfigPanel(config)}
+				</div>
+			</div>
+
+			<div class="glass-card section-card">
+				<div class="section-card-header">
+					<div class="section-card-title">
+						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+						<h3>管理员管理</h3>
 					</div>
-					<button class="btn btn-primary" id="save-rate-limit-btn">保存</button>
+					<button class="btn btn-sm btn-primary" id="add-admin-btn">添加管理员</button>
+				</div>
+				<div id="admin-table-container">
+					<div style="text-align:center;padding:20px;"><div class="skeleton" style="width:120px;height:16px;margin:0 auto;border-radius:var(--radius-sm);"></div></div>
 				</div>
 			</div>
 		`;
@@ -179,9 +287,23 @@ PicAPI.Security = {
 			banBtn.addEventListener('click', () => PicAPI.Security.banIp());
 		}
 
-		const saveRateBtn = document.getElementById('save-rate-limit-btn');
-		if (saveRateBtn) {
-			saveRateBtn.addEventListener('click', () => PicAPI.Security.updateRateLimit());
+		const saveCfgBtn = document.getElementById('fw-cfg-save-btn');
+		if (saveCfgBtn) {
+			saveCfgBtn.addEventListener('click', () => PicAPI.Security.saveFirewallConfig());
+		}
+
+		const resetCfgBtn = document.getElementById('fw-cfg-reset-btn');
+		if (resetCfgBtn) {
+			resetCfgBtn.addEventListener('click', () => PicAPI.Security.resetFirewallConfig());
+		}
+
+		const addAdminBtn = document.getElementById('add-admin-btn');
+		if (addAdminBtn) {
+			addAdminBtn.addEventListener('click', () => {
+				if (PicAPI.UI && PicAPI.UI.showModal) {
+					PicAPI.UI.showModal('adminUserModal');
+				}
+			});
 		}
 
 		const unbanBtns = container.querySelectorAll('[data-unban-ip]');
@@ -231,7 +353,130 @@ PicAPI.Security = {
 	},
 
 	/**
-	 * Update rate limit configuration
+	 * Save full firewall configuration
+	 * Reads all 16 config fields from DOM, validates, and sends to API
+	 * Requirements: 1.6, 1.7, 1.11
+	 */
+	async saveFirewallConfig() {
+		// Token expiry check — refresh if less than 30s remaining
+		const TOKEN_REFRESH_THRESHOLD = 30000; // 30 seconds
+		const tokenExp = PicAPI.State?.tokenExpirationTime;
+		if (tokenExp && (tokenExp - Date.now() < TOKEN_REFRESH_THRESHOLD)) {
+			try {
+				await this.initAccessControl();
+				return; // re-init will re-render, user can click save again
+			} catch (e) {
+				console.error('Token refresh failed:', e);
+				PicAPI.UI.showToast('令牌刷新失败，请重试', 'error');
+				return;
+			}
+		}
+
+		// Config field definitions: [domId, configKey, min, max, label]
+		const NUM_FIELDS = [
+			['fw-cfg-guest-rate-limit', 'guest_rate_limit', 1, 9999, '访客速率限制'],
+			['fw-cfg-user-rate-limit', 'user_rate_limit', 1, 9999, '用户速率限制'],
+			['fw-cfg-heavy-rate-limit', 'heavy_rate_limit', 1, 9999, '重操作速率限制'],
+			['fw-cfg-upload-rate-limit', 'upload_rate_limit', 1, 9999, '上传速率限制'],
+			['fw-cfg-login-max-attempts', 'login_max_attempts', 1, 100, '最大尝试次数'],
+			['fw-cfg-login-lockout-time', 'login_lockout_time', 1, 86400, '锁定时长'],
+			['fw-cfg-auto-ban-threshold', 'auto_ban_threshold', 1, 99999, '封禁阈值'],
+			['fw-cfg-auto-ban-duration', 'auto_ban_duration', 1, 2592000, '封禁时长'],
+			['fw-cfg-suspicious-threshold', 'suspicious_threshold', 1, 99999, '可疑阈值'],
+			['fw-cfg-suspicious-window', 'suspicious_window', 1, 86400, '检测窗口'],
+			['fw-cfg-token-validity', 'token_validity_minutes', 1, 1440, '令牌有效期']
+		];
+
+		const TOGGLE_FIELDS = [
+			['fw-cfg-enabled', 'enabled'],
+			['fw-cfg-rate-limit-enabled', 'rate_limit_enabled'],
+			['fw-cfg-auto-ban-enabled', 'auto_ban_enabled'],
+			['fw-cfg-suspicious-detection-enabled', 'suspicious_detection_enabled']
+		];
+
+		const config = {};
+
+		// Read and validate number fields
+		for (let i = 0; i < NUM_FIELDS.length; i++) {
+			const [domId, key, min, max, label] = NUM_FIELDS[i];
+			const el = document.getElementById(domId);
+			if (!el) {
+				console.error('Config field not found:', domId);
+				PicAPI.UI.showToast('配置字段缺失: ' + label, 'error');
+				return;
+			}
+			const val = parseInt(el.value, 10);
+			if (isNaN(val) || val < min || val > max) {
+				PicAPI.UI.showToast(label + ' 需在 ' + min + ' - ' + max + ' 之间', 'error');
+				el.focus();
+				return;
+			}
+			config[key] = val;
+		}
+
+		// Read toggle fields
+		for (let i = 0; i < TOGGLE_FIELDS.length; i++) {
+			const [domId, key] = TOGGLE_FIELDS[i];
+			const el = document.getElementById(domId);
+			if (!el) {
+				console.error('Toggle field not found:', domId);
+				continue;
+			}
+			config[key] = el.checked;
+		}
+
+		try {
+			await PicAPI.API.post('/api/admin/firewall/config', config);
+			PicAPI.UI.showToast('防火墙配置已保存', 'success');
+			location.reload();
+		} catch (error) {
+			console.error('Save firewall config failed:', error);
+			PicAPI.UI.showToast('保存失败: ' + (error.message || '未知错误'), 'error');
+		}
+	},
+
+	/**
+	 * Reset firewall configuration to defaults
+	 * Requirements: 1.8, 1.9
+	 */
+	async resetFirewallConfig() {
+		if (!confirm('确定要恢复防火墙默认配置吗？此操作不可撤销。')) {
+			return;
+		}
+
+		try {
+			const res = await PicAPI.API.post('/api/admin/firewall/config/reset', {});
+			const newConfig = res?.config || {};
+
+			// Update config panel with returned defaults
+			const panel = document.getElementById('fw-config-panel');
+			if (panel) {
+				panel.innerHTML = this._renderConfigPanel(newConfig);
+
+				// Re-bind save/reset buttons after re-render
+				const saveCfgBtn = document.getElementById('fw-cfg-save-btn');
+				if (saveCfgBtn) {
+					saveCfgBtn.addEventListener('click', () => PicAPI.Security.saveFirewallConfig());
+				}
+				const resetCfgBtn = document.getElementById('fw-cfg-reset-btn');
+				if (resetCfgBtn) {
+					resetCfgBtn.addEventListener('click', () => PicAPI.Security.resetFirewallConfig());
+				}
+			}
+
+			// Update cached data
+			this._firewallData = this._firewallData || {};
+			this._firewallData.config = newConfig;
+
+			PicAPI.UI.showToast('已恢复默认配置', 'success');
+		} catch (error) {
+			console.error('Reset firewall config failed:', error);
+			PicAPI.UI.showToast('重置失败: ' + (error.message || '未知错误'), 'error');
+		}
+	},
+
+	/**
+	 * Update rate limit configuration (legacy, kept for compatibility)
 	 */
 	async updateRateLimit() {
 		const input = document.getElementById('rate-limit-input');
