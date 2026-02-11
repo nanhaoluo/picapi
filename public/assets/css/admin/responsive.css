@@ -280,6 +280,22 @@
 		align-items: stretch;
 	}
 
+	.lb-node-row {
+		flex-wrap: wrap;
+	}
+
+	.lb-node-name {
+		width: 100%;
+	}
+
+	.lb-node-url {
+		flex: 1;
+	}
+
+	.lb-mode-tabs {
+		flex-wrap: wrap;
+	}
+
 	.upload-options {
 		flex-direction: column;
 		gap: 12px;

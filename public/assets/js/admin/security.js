@@ -81,14 +81,16 @@ PicAPI.Security = {
 	 */
 	async _loadFirewallConfig(container) {
 		try {
-			const [bannedRes, configRes] = await Promise.all([
+			const [bannedRes, configRes, lbRes] = await Promise.all([
 				PicAPI.API.get('/api/admin/firewall/banned'),
-				PicAPI.API.get('/api/admin/firewall/config')
+				PicAPI.API.get('/api/admin/firewall/config'),
+				PicAPI.API.get('/api/admin/load-balancer').catch(() => null)
 			]);
 
 			const data = {
 				rules: bannedRes?.banned_ips || [],
-				config: configRes?.config || {}
+				config: configRes?.config || {},
+				lb: lbRes?.data || { enabled: false, strategy: 'weighted-round-robin', nodes: [] }
 			};
 			this._firewallData = data;
 			this._renderAccessControl(container, data);
@@ -201,7 +203,11 @@ PicAPI.Security = {
 			return mins + '分钟';
 		};
 
+		const lb = data?.lb || { enabled: false, strategy: 'weighted-round-robin', nodes: [] };
+
 		container.innerHTML = `
+			${this._renderLoadBalancerPanel(lb)}
+
 			<div class="glass-card section-card">
 				<div class="section-card-header">
 					<div class="section-card-title">
@@ -311,6 +317,340 @@ PicAPI.Security = {
 			const btn = unbanBtns[i];
 			const ip = btn.getAttribute('data-unban-ip');
 			btn.addEventListener('click', () => PicAPI.Security.unbanIp(ip));
+		}
+
+		// Bind load balancer events
+		this._bindLoadBalancerEvents();
+	},
+
+	/**
+	 * Render load balancer / CDN settings panel
+	 * @private
+	 */
+	_renderLoadBalancerPanel(lb) {
+		const esc = PicAPI.Utils.escapeHtml;
+		const enabled = lb?.enabled || false;
+		const strategy = lb?.strategy || 'weighted-round-robin';
+		const nodes = Array.isArray(lb?.nodes) ? lb.nodes : [];
+
+		// Build node rows
+		let nodeRows = '';
+		if (nodes.length === 0) {
+			nodeRows = '<div class="lb-empty-hint">暂无节点，点击下方按钮添加</div>';
+		} else {
+			nodeRows = nodes.map((n, i) => this._renderNodeRow(n, i)).join('');
+		}
+
+		return `
+			<div class="glass-card section-card">
+				<div class="section-card-header">
+					<div class="section-card-title">
+						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4m-7.07-15.07l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/></svg>
+						<h3>负载均衡 / CDN</h3>
+					</div>
+					<div style="display:flex;align-items:center;gap:12px;">
+						<span class="lb-status-badge ${enabled ? 'lb-status-on' : 'lb-status-off'}">${enabled ? '已启用' : '已关闭'}</span>
+					</div>
+				</div>
+
+				<div class="lb-panel">
+					<div class="lb-mode-tabs">
+						<button class="btn btn-sm lb-mode-tab ${strategy !== 'cdn' ? 'active' : ''}" data-lb-mode="proxy">反向代理</button>
+						<button class="btn btn-sm lb-mode-tab ${strategy === 'cdn' ? 'active' : ''}" data-lb-mode="cdn">CDN 模式</button>
+					</div>
+
+					<div id="lb-proxy-panel" class="lb-mode-panel" style="${strategy === 'cdn' ? 'display:none;' : ''}">
+						<p class="lb-desc">反向代理模式：由本服务器从后端节点获取图片并转发给客户端，真实源地址完全隐藏。</p>
+
+						<div class="fw-cfg-group">
+							<div class="fw-cfg-group-title">基本设置</div>
+							<div class="fw-cfg-row">
+								<label class="fw-cfg-label">启用负载均衡</label>
+								<label class="toggle-switch">
+									<input type="checkbox" id="lb-enabled" ${enabled && strategy !== 'cdn' ? 'checked' : ''}>
+									<span class="toggle-slider"></span>
+								</label>
+							</div>
+							<div class="fw-cfg-row">
+								<label class="fw-cfg-label" for="lb-strategy">调度策略</label>
+								<div class="fw-cfg-input-wrap">
+									<select id="lb-strategy" class="md-select lb-select">
+										<option value="weighted-round-robin" ${strategy === 'weighted-round-robin' ? 'selected' : ''}>加权轮询</option>
+										<option value="random" ${strategy === 'random' ? 'selected' : ''}>加权随机</option>
+										<option value="ip-hash" ${strategy === 'ip-hash' ? 'selected' : ''}>IP 哈希（会话保持）</option>
+									</select>
+								</div>
+							</div>
+						</div>
+
+						<div class="fw-cfg-group">
+							<div class="fw-cfg-group-title">后端节点</div>
+							<div id="lb-nodes-list">
+								${nodeRows}
+							</div>
+							<button class="btn btn-sm" id="lb-add-node-btn" style="margin-top:8px;">+ 添加节点</button>
+						</div>
+
+						<div class="fw-cfg-group">
+							<div class="fw-cfg-group-title">高级设置</div>
+							<div class="fw-cfg-row">
+								<label class="fw-cfg-label">连接超时</label>
+								<div class="fw-cfg-input-wrap">
+									<span class="fw-cfg-unit" style="margin-right:0;">3 秒（固定）</span>
+								</div>
+							</div>
+							<div class="fw-cfg-row">
+								<label class="fw-cfg-label">传输超时</label>
+								<div class="fw-cfg-input-wrap">
+									<span class="fw-cfg-unit" style="margin-right:0;">10 秒（固定）</span>
+								</div>
+							</div>
+							<div class="fw-cfg-row">
+								<label class="fw-cfg-label">故障恢复</label>
+								<div class="fw-cfg-input-wrap">
+									<span class="fw-cfg-unit" style="margin-right:0;">60 秒后自动恢复</span>
+								</div>
+							</div>
+							<div class="fw-cfg-row">
+								<label class="fw-cfg-label">失败重试</label>
+								<div class="fw-cfg-input-wrap">
+									<span class="fw-cfg-unit" style="margin-right:0;">最多 3 个不同节点</span>
+								</div>
+							</div>
+						</div>
+
+						<div class="lb-node-status-section" id="lb-node-status" style="${nodes.length === 0 ? 'display:none;' : ''}">
+							<div class="fw-cfg-group-title">节点状态</div>
+							<div class="lb-node-status-grid">
+								${nodes.map(n => {
+									const healthy = n.healthy !== false;
+									return '<div class="lb-node-status-item">' +
+										'<span class="lb-node-dot ' + (healthy ? 'lb-dot-ok' : 'lb-dot-fail') + '"></span>' +
+										'<span class="lb-node-status-name">' + esc(n.name || n.url || '') + '</span>' +
+										'<span class="lb-node-status-tag">' + (healthy ? '正常' : '异常') + '</span>' +
+										(n.fail_count > 0 ? '<span class="lb-node-fail-count">失败 ' + n.fail_count + ' 次</span>' : '') +
+										'</div>';
+								}).join('')}
+							</div>
+						</div>
+					</div>
+
+					<div id="lb-cdn-panel" class="lb-mode-panel" style="${strategy !== 'cdn' ? 'display:none;' : ''}">
+						<p class="lb-desc">CDN 模式：将图片请求 302 跳转到 CDN 节点，由 CDN 直接响应客户端。适合有 CDN 服务的场景，延迟更低。</p>
+						<p class="lb-desc lb-desc-warn">注意：CDN 模式下客户端可看到 CDN 域名，但无法看到源站真实路径结构（通过 token 机制保护）。</p>
+
+						<div class="fw-cfg-group">
+							<div class="fw-cfg-group-title">基本设置</div>
+							<div class="fw-cfg-row">
+								<label class="fw-cfg-label">启用 CDN</label>
+								<label class="toggle-switch">
+									<input type="checkbox" id="lb-cdn-enabled" ${enabled && strategy === 'cdn' ? 'checked' : ''}>
+									<span class="toggle-slider"></span>
+								</label>
+							</div>
+						</div>
+
+						<div class="fw-cfg-group">
+							<div class="fw-cfg-group-title">CDN 节点</div>
+							<div id="lb-cdn-nodes-list">
+								${nodes.length === 0 ? '<div class="lb-empty-hint">暂无 CDN 节点</div>' : nodes.map((n, i) => this._renderNodeRow(n, i)).join('')}
+							</div>
+							<button class="btn btn-sm" id="lb-cdn-add-node-btn" style="margin-top:8px;">+ 添加 CDN 节点</button>
+						</div>
+					</div>
+
+					<div class="fw-cfg-actions">
+						<button class="btn btn-primary" id="lb-save-btn">保存配置</button>
+					</div>
+				</div>
+			</div>
+		`;
+	},
+
+	/**
+	 * Render a single node row
+	 * @private
+	 */
+	_renderNodeRow(node, index) {
+		const esc = PicAPI.Utils.escapeHtml;
+		const name = node?.name || '';
+		const url = node?.url || '';
+		const weight = node?.weight || 1;
+
+		return '<div class="lb-node-row" data-node-index="' + index + '">' +
+			'<input type="text" class="md-input lb-node-name" placeholder="名称" value="' + esc(name) + '">' +
+			'<input type="text" class="md-input lb-node-url" placeholder="https://cdn.example.com" value="' + esc(url) + '">' +
+			'<input type="number" class="md-input lb-node-weight" placeholder="权重" value="' + weight + '" min="1" max="100">' +
+			'<button class="btn btn-sm btn-danger lb-node-remove-btn" title="删除">✕</button>' +
+			'</div>';
+	},
+
+	/**
+	 * Bind load balancer panel events
+	 * @private
+	 */
+	_bindLoadBalancerEvents() {
+		// Mode tabs
+		const tabs = document.querySelectorAll('.lb-mode-tab');
+		for (let i = 0; i < tabs.length; i++) {
+			tabs[i].addEventListener('click', (e) => {
+				const mode = e.currentTarget.getAttribute('data-lb-mode');
+				this._switchLbMode(mode);
+			});
+		}
+
+		// Add node buttons
+		const addBtn = document.getElementById('lb-add-node-btn');
+		if (addBtn) {
+			addBtn.addEventListener('click', () => this._addNodeRow('lb-nodes-list'));
+		}
+		const cdnAddBtn = document.getElementById('lb-cdn-add-node-btn');
+		if (cdnAddBtn) {
+			cdnAddBtn.addEventListener('click', () => this._addNodeRow('lb-cdn-nodes-list'));
+		}
+
+		// Remove node buttons (delegate)
+		this._bindRemoveNodeButtons();
+
+		// Save button
+		const saveBtn = document.getElementById('lb-save-btn');
+		if (saveBtn) {
+			saveBtn.addEventListener('click', () => this.saveLoadBalancerConfig());
+		}
+	},
+
+	/**
+	 * Switch between proxy and CDN mode tabs
+	 * @private
+	 */
+	_switchLbMode(mode) {
+		const tabs = document.querySelectorAll('.lb-mode-tab');
+		for (let i = 0; i < tabs.length; i++) {
+			const tab = tabs[i];
+			if (tab.getAttribute('data-lb-mode') === mode) {
+				tab.classList.add('active');
+			} else {
+				tab.classList.remove('active');
+			}
+		}
+
+		const proxyPanel = document.getElementById('lb-proxy-panel');
+		const cdnPanel = document.getElementById('lb-cdn-panel');
+		if (proxyPanel) proxyPanel.style.display = mode === 'proxy' ? '' : 'none';
+		if (cdnPanel) cdnPanel.style.display = mode === 'cdn' ? '' : 'none';
+	},
+
+	/**
+	 * Add a new empty node row
+	 * @private
+	 */
+	_addNodeRow(containerId) {
+		const container = document.getElementById(containerId);
+		if (!container) return;
+
+		// Remove empty hint if present
+		const hint = container.querySelector('.lb-empty-hint');
+		if (hint) hint.remove();
+
+		const index = container.querySelectorAll('.lb-node-row').length;
+		const html = this._renderNodeRow({ name: '', url: '', weight: 1 }, index);
+		container.insertAdjacentHTML('beforeend', html);
+		this._bindRemoveNodeButtons();
+	},
+
+	/**
+	 * Bind remove buttons on all node rows
+	 * @private
+	 */
+	_bindRemoveNodeButtons() {
+		const btns = document.querySelectorAll('.lb-node-remove-btn');
+		for (let i = 0; i < btns.length; i++) {
+			const btn = btns[i];
+			if (btn._lbBound) continue;
+			btn._lbBound = true;
+			btn.addEventListener('click', (e) => {
+				const row = e.currentTarget.closest('.lb-node-row');
+				if (row) row.remove();
+			});
+		}
+	},
+
+	/**
+	 * Collect nodes from a container
+	 * @private
+	 */
+	_collectNodes(containerId) {
+		const container = document.getElementById(containerId);
+		if (!container) return [];
+
+		const rows = container.querySelectorAll('.lb-node-row');
+		const nodes = [];
+		for (let i = 0; i < rows.length; i++) {
+			const row = rows[i];
+			const name = (row.querySelector('.lb-node-name')?.value || '').trim();
+			const url = (row.querySelector('.lb-node-url')?.value || '').trim();
+			const weight = parseInt(row.querySelector('.lb-node-weight')?.value || '1', 10);
+
+			if (!url) continue;
+			nodes.push({
+				name: name || ('node-' + (i + 1)),
+				url: url,
+				weight: isNaN(weight) || weight < 1 ? 1 : Math.min(weight, 100)
+			});
+		}
+		return nodes;
+	},
+
+	/**
+	 * Save load balancer configuration
+	 */
+	async saveLoadBalancerConfig() {
+		// Determine active mode
+		const cdnPanel = document.getElementById('lb-cdn-panel');
+		const isCdnMode = cdnPanel && cdnPanel.style.display !== 'none';
+
+		let enabled = false;
+		let strategy = 'weighted-round-robin';
+		let nodes = [];
+
+		if (isCdnMode) {
+			const cdnEnabledEl = document.getElementById('lb-cdn-enabled');
+			enabled = cdnEnabledEl ? cdnEnabledEl.checked : false;
+			strategy = 'cdn';
+			nodes = this._collectNodes('lb-cdn-nodes-list');
+		} else {
+			const enabledEl = document.getElementById('lb-enabled');
+			enabled = enabledEl ? enabledEl.checked : false;
+			const strategyEl = document.getElementById('lb-strategy');
+			strategy = strategyEl ? strategyEl.value : 'weighted-round-robin';
+			nodes = this._collectNodes('lb-nodes-list');
+		}
+
+		// Validate URLs
+		for (let i = 0; i < nodes.length; i++) {
+			if (!/^https?:\/\//i.test(nodes[i].url)) {
+				PicAPI.UI.showToast('节点 ' + (i + 1) + ' URL 必须以 http:// 或 https:// 开头', 'error');
+				return;
+			}
+		}
+
+		if (enabled && nodes.length === 0) {
+			PicAPI.UI.showToast('启用负载均衡需要至少添加一个节点', 'error');
+			return;
+		}
+
+		try {
+			await PicAPI.API.post('/api/admin/load-balancer', {
+				enabled: enabled,
+				strategy: strategy,
+				nodes: nodes
+			});
+			PicAPI.UI.showToast('负载均衡配置已保存', 'success');
+			// Refresh to show updated status
+			this.initAccessControl();
+		} catch (error) {
+			console.error('Save LB config failed:', error);
+			PicAPI.UI.showToast('保存失败: ' + (error?.message || '未知错误'), 'error');
 		}
 	},
 

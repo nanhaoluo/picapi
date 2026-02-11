@@ -10,7 +10,9 @@ use App\Core\Logger;
  * Reverse proxy mode: select a backend node and fetch the image,
  * then stream it to the client. The real source URL is never exposed.
  *
- * Supported strategies: weighted-round-robin, random, ip-hash
+ * CDN mode: redirect client to CDN node via 302, lower latency.
+ *
+ * Supported strategies: weighted-round-robin, random, ip-hash, cdn
  */
 class LoadBalancerService
 {
@@ -35,7 +37,7 @@ class LoadBalancerService
 	/** @var array Loaded node list */
 	private array $nodes = [];
 
-	/** @var string Strategy: weighted-round-robin | random | ip-hash */
+	/** @var string Strategy: weighted-round-robin | random | ip-hash | cdn */
 	private string $strategy = 'weighted-round-robin';
 
 	/** @var bool Whether load balancing is enabled */
@@ -57,6 +59,43 @@ class LoadBalancerService
 	public function isEnabled(): bool
 	{
 		return $this->enabled && count($this->nodes) > 0;
+	}
+
+	/**
+	 * Check if CDN mode is active
+	 *
+	 * @return bool
+	 */
+	public function isCdnMode(): bool
+	{
+		return $this->isEnabled() && $this->strategy === 'cdn';
+	}
+
+	/**
+	 * Get CDN redirect URL for a local path
+	 * Returns full CDN URL or null if CDN mode is not active
+	 *
+	 * @param string $localPath Local relative path (e.g. /uploads/user/pc/hash.webp)
+	 * @return string|null CDN URL or null
+	 */
+	public function getCdnUrl(string $localPath): ?string
+	{
+		if (!$this->isCdnMode()) {
+			return null;
+		}
+
+		$clientIp = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+		$node = $this->selectNode($clientIp);
+		if ($node === null) {
+			return null;
+		}
+
+		$nodeUrl = $node['url'] ?? '';
+		if (empty($nodeUrl)) {
+			return null;
+		}
+
+		return $nodeUrl . $localPath;
 	}
 
 	/**

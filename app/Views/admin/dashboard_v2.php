@@ -388,18 +388,6 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 						<div class="skeleton" style="width:120px;height:16px;margin:0 auto;border-radius:var(--radius-sm);"></div>
 					</div>
 				</div>
-				<!-- Admin Management Section -->
-				<div class="glass-card section-card" style="margin-top:16px;">
-					<div class="section-card-header">
-						<div class="section-card-title">
-							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-							<h3>管理员管理</h3>
-						</div>
-					</div>
-					<div class="table-container" id="admin-table-container">
-						<div style="text-align:center;padding:20px;color:var(--on-surface-variant);">加载中...</div>
-					</div>
-				</div>
 			</div>
 		</div>
 	</div>

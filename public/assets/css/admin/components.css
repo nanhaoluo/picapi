@@ -1806,3 +1806,150 @@ select {
 .section-card + .section-card {
 	margin-top: 0;
 }
+
+/* ========================================
+   Load Balancer / CDN Panel
+   ======================================== */
+.lb-panel {
+	padding-top: 4px;
+}
+
+.lb-desc {
+	font-size: 13px;
+	color: var(--md-on-surface-variant);
+	margin: 0 0 16px;
+	line-height: 1.6;
+}
+
+.lb-desc-warn {
+	color: var(--md-error, #d32f2f);
+	font-size: 12px;
+}
+
+.lb-status-badge {
+	font-size: 12px;
+	padding: 2px 10px;
+	border-radius: 12px;
+	font-weight: 500;
+}
+
+.lb-status-on {
+	background: rgba(56, 142, 60, 0.12);
+	color: var(--md-success, #388e3c);
+}
+
+.lb-status-off {
+	background: rgba(158, 158, 158, 0.12);
+	color: var(--md-on-surface-variant);
+}
+
+.lb-mode-tabs {
+	display: flex;
+	gap: 8px;
+	margin-bottom: 20px;
+	border-bottom: 1px solid var(--md-outline-variant, rgba(0,0,0,0.08));
+	padding-bottom: 12px;
+}
+
+.lb-mode-tab {
+	opacity: 0.6;
+	transition: opacity 0.2s, background 0.2s;
+}
+
+.lb-mode-tab.active {
+	opacity: 1;
+	background: var(--md-primary);
+	color: var(--md-on-primary, #fff);
+}
+
+.lb-select {
+	min-width: 160px;
+}
+
+.lb-node-row {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	margin-bottom: 8px;
+}
+
+.lb-node-name {
+	width: 100px;
+	flex-shrink: 0;
+}
+
+.lb-node-url {
+	flex: 1;
+	min-width: 0;
+}
+
+.lb-node-weight {
+	width: 72px;
+	flex-shrink: 0;
+}
+
+.lb-node-remove-btn {
+	flex-shrink: 0;
+	padding: 4px 8px;
+}
+
+.lb-empty-hint {
+	font-size: 13px;
+	color: var(--md-on-surface-variant);
+	padding: 12px 0;
+}
+
+.lb-node-status-section {
+	margin-top: 16px;
+	padding-top: 16px;
+	border-top: 1px solid var(--md-outline-variant, rgba(0,0,0,0.08));
+}
+
+.lb-node-status-grid {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.lb-node-status-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 13px;
+}
+
+.lb-node-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	flex-shrink: 0;
+}
+
+.lb-dot-ok {
+	background: var(--md-success, #388e3c);
+}
+
+.lb-dot-fail {
+	background: var(--md-error, #d32f2f);
+}
+
+.lb-node-status-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.lb-node-status-tag {
+	font-size: 11px;
+	padding: 1px 6px;
+	border-radius: 4px;
+	background: rgba(0, 0, 0, 0.04);
+}
+
+.lb-node-fail-count {
+	font-size: 11px;
+	color: var(--md-error, #d32f2f);
+}

@@ -147,15 +147,27 @@ class ImageController extends Controller
             exit;
         }
 
-        // 尝试通过负载均衡反向代理获取图片（隐藏真实源）
+        // 尝试通过负载均衡获取图片
         $lb = new \App\Services\LoadBalancerService();
         if ($lb->isEnabled()) {
-            $proxied = $lb->proxyImage($targetUrl);
-            if ($proxied) {
-                return;
+            // CDN 模式：302 跳转到 CDN 节点
+            if ($lb->isCdnMode()) {
+                $cdnUrl = $lb->getCdnUrl($targetUrl);
+                if ($cdnUrl !== null) {
+                    header('Cache-Control: no-store, no-cache, must-revalidate');
+                    header('Pragma: no-cache');
+                    header('Location: ' . $cdnUrl, true, 302);
+                    exit;
+                }
+                Logger::warning('CDN URL generation failed, falling back to local: ' . $targetUrl);
+            } else {
+                // 反向代理模式：由本服务器中转
+                $proxied = $lb->proxyImage($targetUrl);
+                if ($proxied) {
+                    return;
+                }
+                Logger::info('LoadBalancer proxy failed, falling back to local: ' . $targetUrl);
             }
-            // 代理失败，回退到本地文件
-            Logger::info('LoadBalancer proxy failed, falling back to local: ' . $targetUrl);
         }
 
         // 本地文件：直接流式输出

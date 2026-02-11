@@ -4139,7 +4139,7 @@ class AdminApiController extends Controller
 
         $enabled = isset($data['enabled']) ? (bool)$data['enabled'] : false;
         $strategy = $data['strategy'] ?? 'weighted-round-robin';
-        $validStrategies = ['weighted-round-robin', 'random', 'ip-hash'];
+        $validStrategies = ['weighted-round-robin', 'random', 'ip-hash', 'cdn'];
         if (!in_array($strategy, $validStrategies, true)) {
             $this->json(['error' => '无效的策略: ' . $strategy], 400);
             return;
