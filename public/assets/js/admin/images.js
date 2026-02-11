@@ -1540,21 +1540,25 @@ window.PicAPI.Images = {
         this.currentPreviewId++;
 
         const container = document.getElementById('previewContainer');
+        const metaEl = document.getElementById('previewMeta');
 
-        // Start ALL exit animations simultaneously
+        // Keep modal visible during exit animation
+        modal.classList.remove('active');
+        modal.classList.add('closing');
+
+        // Start container exit animation
         if (container) {
             container.classList.remove('active');
             container.classList.add('closing');
         }
-        // Remove modal active immediately - backdrop fades in parallel
-        modal.classList.remove('active');
 
-        const metaEl = document.getElementById('previewMeta');
         if (metaEl) metaEl.innerHTML = '';
 
-        // Deferred cleanup after animations complete
+        // Hide modal + cleanup after container animation
         const self = this;
+        const CLEANUP_DELAY = 120;
         setTimeout(function() {
+            modal.classList.remove('closing');
             if (container) {
                 container.classList.remove('closing');
                 const imgs = container.querySelectorAll('img');
@@ -1571,7 +1575,7 @@ window.PicAPI.Images = {
             }
             self.previewState = { scale: 1, pX: 0, pY: 0, isDragging: false, startX: 0, startY: 0 };
             self.currentPreviewResolution = '';
-        }, 150);
+        }, CLEANUP_DELAY);
     },
 
     setupPreviewInteractions(el) {

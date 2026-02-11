@@ -298,26 +298,24 @@ select {
 	border-bottom: 1px solid var(--md-outline-variant);
 }
 
-/* Preview modal - bypass generic modal transitions, instant response */
+/* Preview modal - JS controls visibility, no CSS transition delay */
 #previewModal {
-	background: rgba(0, 0, 0, 0);
+	background: rgba(0, 0, 0, 0.92);
 	backdrop-filter: none;
 	opacity: 1;
-	transition: none;
-}
-
-#previewModal:not(.active) {
 	visibility: hidden;
 	pointer-events: none;
+	transition: none;
 }
 
 #previewModal.active {
 	visibility: visible;
 	pointer-events: auto;
-	background: rgba(0, 0, 0, 0.92);
-	backdrop-filter: none;
-	opacity: 1;
-	transition: background 0.2s ease-out;
+}
+
+#previewModal.closing {
+	visibility: visible;
+	pointer-events: none;
 }
 
 #previewModal .preview-close {
