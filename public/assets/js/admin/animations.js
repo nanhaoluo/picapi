@@ -7,7 +7,9 @@
 'use strict';
 
 (function() {
-	const PARTICLE_COUNT = 65;
+	const PARTICLE_DENSITY = 0.00004; // particles per square pixel
+	const PARTICLE_MIN = 30;
+	const PARTICLE_MAX = 120;
 	const PARTICLE_SPEED = 0.3;
 	const CONNECTION_DISTANCE = 150;
 	const TILT_MAX_DEG = 8;
@@ -77,15 +79,32 @@
 			const resize = () => {
 				canvas.width = canvas.offsetWidth;
 				canvas.height = canvas.offsetHeight;
+				// Adjust particle count on resize
+				const newArea = canvas.width * canvas.height;
+				const target = Math.max(PARTICLE_MIN, Math.min(PARTICLE_MAX, Math.round(newArea * PARTICLE_DENSITY)));
+				while (this._particles.length < target) {
+					this._particles.push({
+						x: Math.random() * canvas.width,
+						y: Math.random() * canvas.height,
+						vx: (Math.random() - 0.5) * PARTICLE_SPEED,
+						vy: (Math.random() - 0.5) * PARTICLE_SPEED,
+						radius: Math.random() * 2 + 1
+					});
+				}
+				if (this._particles.length > target) {
+					this._particles.length = target;
+				}
 			};
 			resize();
 
 			this._resizeHandler = PicAPI.Utils.debounce(resize, 200);
 			window.addEventListener('resize', this._resizeHandler);
 
-			// Create particles
+			// Create particles based on screen area
+			const area = canvas.width * canvas.height;
+			const count = Math.max(PARTICLE_MIN, Math.min(PARTICLE_MAX, Math.round(area * PARTICLE_DENSITY)));
 			this._particles = [];
-			for (let i = 0; i < PARTICLE_COUNT; i++) {
+			for (let i = 0; i < count; i++) {
 				this._particles.push({
 					x: Math.random() * canvas.width,
 					y: Math.random() * canvas.height,

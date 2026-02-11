@@ -1541,7 +1541,7 @@ window.PicAPI.Images = {
         this.currentPreviewId++;
 
         const container = document.getElementById('previewContainer');
-        const EXIT_DURATION = 300;
+        const EXIT_DURATION = 200;
 
         // Use CSS closing class for smooth exit animation
         if (container) {

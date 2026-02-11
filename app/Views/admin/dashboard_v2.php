@@ -11,7 +11,6 @@
  * - Security hardening
  * - Idle session timeout
  * 
- * Requirements: 5.1, 6.1, 6.3, 7.1, 7.2, 7.4, 7.7, 7.8, 8.1, 9.1, 10.1, 10.2, 10.4, 10.5, 11.8
  */
 
 use App\Core\SecurityMiddleware;
