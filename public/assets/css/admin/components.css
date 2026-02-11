@@ -298,18 +298,26 @@ select {
 	border-bottom: 1px solid var(--md-outline-variant);
 }
 
-/* Preview modal - fast, responsive transitions */
+/* Preview modal - bypass generic modal transitions, instant response */
 #previewModal {
-	background: rgba(0, 0, 0, 0.9);
-	transition: opacity 0.15s ease-out,
-		visibility 0.15s,
-		background 0.15s ease-out;
+	background: rgba(0, 0, 0, 0);
+	backdrop-filter: none;
+	opacity: 1;
+	transition: none;
+}
+
+#previewModal:not(.active) {
+	visibility: hidden;
+	pointer-events: none;
 }
 
 #previewModal.active {
-	transition: opacity 0.2s ease-out,
-		visibility 0.2s,
-		background 0.2s ease-out;
+	visibility: visible;
+	pointer-events: auto;
+	background: rgba(0, 0, 0, 0.92);
+	backdrop-filter: none;
+	opacity: 1;
+	transition: background 0.2s ease-out;
 }
 
 #previewModal .preview-close {
@@ -319,7 +327,7 @@ select {
 	font-size: 16px;
 	line-height: 16px;
 	color: #fff;
-	background: rgba(0, 0, 0, 0.65);
+	background: rgba(255, 255, 255, 0.15);
 	padding: 10px;
 	border-radius: 50%;
 	width: 36px;
@@ -327,15 +335,14 @@ select {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
 	z-index: 10000;
 	cursor: pointer;
 	pointer-events: auto;
-	transition: background 0.2s ease;
+	transition: background 0.12s ease;
 }
 
 #previewModal .preview-close:hover {
-	background: rgba(0, 0, 0, 0.8);
+	background: rgba(255, 255, 255, 0.25);
 }
 
 #previewModal .preview-meta {
