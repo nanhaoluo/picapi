@@ -198,13 +198,59 @@ PicAPI.Security = {
 			numInput('fw-cfg-token-validity', '令牌有效期', c.token_validity_minutes, 1, 1440, '分钟') +
 			'</div></div>';
 
+		// IP whitelist
+		const whitelist = Array.isArray(c.ip_whitelist) ? c.ip_whitelist : [];
+		html += '<div class="fw-cfg-group">' +
+			'<div class="fw-cfg-group-title">IP 白名单</div>' +
+			'<div class="fw-cfg-group-body">' +
+			'<div class="fw-cfg-row">' +
+			'<input type="text" id="fw-cfg-whitelist-input" class="md-input" placeholder="输入 IP 地址" style="flex:1;">' +
+			'<button class="btn btn-sm" id="fw-cfg-whitelist-add-btn">添加</button>' +
+			'</div>' +
+			'<div id="fw-cfg-whitelist-tags" class="fw-cfg-ip-tags">' +
+			whitelist.map(ip => this._renderIPTag(ip, 'whitelist')).join('') +
+			'</div>' +
+			'</div></div>';
+
+		// IP blacklist
+		const blacklist = Array.isArray(c.ip_blacklist) ? c.ip_blacklist : [];
+		html += '<div class="fw-cfg-group">' +
+			'<div class="fw-cfg-group-title">IP 黑名单 (永久封禁)</div>' +
+			'<div class="fw-cfg-group-body">' +
+			'<div class="fw-cfg-row">' +
+			'<input type="text" id="fw-cfg-blacklist-input" class="md-input" placeholder="输入 IP 地址" style="flex:1;">' +
+			'<button class="btn btn-sm" id="fw-cfg-blacklist-add-btn">添加</button>' +
+			'</div>' +
+			'<div id="fw-cfg-blacklist-tags" class="fw-cfg-ip-tags">' +
+			blacklist.map(ip => this._renderIPTag(ip, 'blacklist')).join('') +
+			'</div>' +
+			'</div></div>';
+
 		// Action buttons
 		html += '<div class="fw-cfg-actions">' +
 			'<button class="btn btn-primary" id="fw-cfg-save-btn">保存配置</button>' +
 			'<button class="btn" id="fw-cfg-reset-btn">恢复默认</button>' +
+			'<button class="btn" id="fw-cfg-export-btn">导出配置</button>' +
+			'<button class="btn" id="fw-cfg-import-btn">导入配置</button>' +
+			'<input type="file" id="fw-cfg-import-file" accept=".json" style="display:none;">' +
 			'</div>';
 
 		return html;
+	},
+
+	/**
+	 * Render a removable IP tag chip
+	 * @param {string} ip
+	 * @param {string} listType - 'whitelist' or 'blacklist'
+	 * @returns {string}
+	 * @private
+	 */
+	_renderIPTag(ip, listType) {
+		const esc = PicAPI.Utils.escapeHtml;
+		return '<span class="fw-cfg-ip-tag" data-ip="' + esc(ip) + '" data-list="' + listType + '">' +
+			esc(ip) +
+			'<span class="fw-cfg-ip-tag-remove" title="移除">x</span>' +
+			'</span>';
 	},
 
 	/**
@@ -329,6 +375,12 @@ PicAPI.Security = {
 		if (resetCfgBtn) {
 			resetCfgBtn.addEventListener('click', () => PicAPI.Security.resetFirewallConfig());
 		}
+
+		// Bind IP whitelist/blacklist events
+		this._bindIPListEvents();
+
+		// Bind export/import events
+		this._bindConfigIOEvents();
 
 		const addAdminBtn = document.getElementById('add-admin-btn');
 		if (addAdminBtn) {
@@ -816,6 +868,10 @@ PicAPI.Security = {
 			config[key] = el.checked;
 		}
 
+		// Collect IP whitelist/blacklist from tags
+		config.ip_whitelist = this._collectIPList('whitelist');
+		config.ip_blacklist = this._collectIPList('blacklist');
+
 		try {
 			await PicAPI.API.post('/api/admin/firewall/config', config);
 			PicAPI.UI.showToast('防火墙配置已保存', 'success');
@@ -843,16 +899,7 @@ PicAPI.Security = {
 			const panel = document.getElementById('fw-config-panel');
 			if (panel) {
 				panel.innerHTML = this._renderConfigPanel(newConfig);
-
-				// Re-bind save/reset buttons after re-render
-				const saveCfgBtn = document.getElementById('fw-cfg-save-btn');
-				if (saveCfgBtn) {
-					saveCfgBtn.addEventListener('click', () => PicAPI.Security.saveFirewallConfig());
-				}
-				const resetCfgBtn = document.getElementById('fw-cfg-reset-btn');
-				if (resetCfgBtn) {
-					resetCfgBtn.addEventListener('click', () => PicAPI.Security.resetFirewallConfig());
-				}
+				this._bindConfigPanelEvents();
 			}
 
 			// Update cached data
@@ -864,6 +911,223 @@ PicAPI.Security = {
 			console.error('Reset firewall config failed:', error);
 			PicAPI.UI.showToast('重置失败: ' + (error.message || '未知错误'), 'error');
 		}
+	},
+
+	/**
+	 * Bind all config panel buttons (save/reset/IP lists/export/import)
+	 * Called after panel render or re-render
+	 * @private
+	 */
+	_bindConfigPanelEvents() {
+		const saveCfgBtn = document.getElementById('fw-cfg-save-btn');
+		if (saveCfgBtn) {
+			saveCfgBtn.addEventListener('click', () => PicAPI.Security.saveFirewallConfig());
+		}
+		const resetCfgBtn = document.getElementById('fw-cfg-reset-btn');
+		if (resetCfgBtn) {
+			resetCfgBtn.addEventListener('click', () => PicAPI.Security.resetFirewallConfig());
+		}
+		this._bindIPListEvents();
+		this._bindConfigIOEvents();
+	},
+
+	/**
+	 * Bind IP whitelist/blacklist add and remove events
+	 * @private
+	 */
+	_bindIPListEvents() {
+		const self = this;
+
+		// Add buttons
+		const whiteAddBtn = document.getElementById('fw-cfg-whitelist-add-btn');
+		if (whiteAddBtn) {
+			whiteAddBtn.addEventListener('click', () => self._addIPToList('whitelist'));
+		}
+		const blackAddBtn = document.getElementById('fw-cfg-blacklist-add-btn');
+		if (blackAddBtn) {
+			blackAddBtn.addEventListener('click', () => self._addIPToList('blacklist'));
+		}
+
+		// Enter key on inputs
+		const whiteInput = document.getElementById('fw-cfg-whitelist-input');
+		if (whiteInput) {
+			whiteInput.addEventListener('keydown', (e) => {
+				if (e.key === 'Enter') self._addIPToList('whitelist');
+			});
+		}
+		const blackInput = document.getElementById('fw-cfg-blacklist-input');
+		if (blackInput) {
+			blackInput.addEventListener('keydown', (e) => {
+				if (e.key === 'Enter') self._addIPToList('blacklist');
+			});
+		}
+
+		// Remove buttons (delegate on container)
+		this._bindIPTagRemoveButtons();
+	},
+
+	/**
+	 * Bind remove buttons on IP tag chips
+	 * @private
+	 */
+	_bindIPTagRemoveButtons() {
+		const removeBtns = document.querySelectorAll('.fw-cfg-ip-tag-remove');
+		for (let i = 0; i < removeBtns.length; i++) {
+			const btn = removeBtns[i];
+			if (btn._bound) continue;
+			btn._bound = true;
+			btn.addEventListener('click', (e) => {
+				const tag = e.currentTarget.parentElement;
+				if (tag) tag.remove();
+			});
+		}
+	},
+
+	/**
+	 * Add an IP to whitelist or blacklist tag container
+	 * @param {string} listType - 'whitelist' or 'blacklist'
+	 * @private
+	 */
+	_addIPToList(listType) {
+		const inputId = 'fw-cfg-' + listType + '-input';
+		const tagsId = 'fw-cfg-' + listType + '-tags';
+		const input = document.getElementById(inputId);
+		const container = document.getElementById(tagsId);
+		if (!input || !container) return;
+
+		const ip = input.value.trim();
+		if (!ip) return;
+
+		// Basic IP format validation (IPv4 or IPv6)
+		const ipv4Re = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(\/\d{1,2})?$/;
+		const ipv6Re = /^[0-9a-fA-F:]+$/;
+		if (!ipv4Re.test(ip) && !ipv6Re.test(ip)) {
+			PicAPI.UI.showToast('IP 格式无效', 'error');
+			return;
+		}
+
+		// Check duplicate
+		const existing = this._collectIPList(listType);
+		if (existing.includes(ip)) {
+			PicAPI.UI.showToast('IP 已存在', 'error');
+			return;
+		}
+
+		container.insertAdjacentHTML('beforeend', this._renderIPTag(ip, listType));
+		this._bindIPTagRemoveButtons();
+		input.value = '';
+	},
+
+	/**
+	 * Collect all IPs from a tag container
+	 * @param {string} listType - 'whitelist' or 'blacklist'
+	 * @returns {string[]}
+	 * @private
+	 */
+	_collectIPList(listType) {
+		const tagsId = 'fw-cfg-' + listType + '-tags';
+		const container = document.getElementById(tagsId);
+		if (!container) return [];
+
+		const tags = container.querySelectorAll('.fw-cfg-ip-tag');
+		const ips = [];
+		for (let i = 0; i < tags.length; i++) {
+			const ip = tags[i].getAttribute('data-ip');
+			if (ip) ips.push(ip);
+		}
+		return ips;
+	},
+
+	/**
+	 * Bind export/import config button events
+	 * @private
+	 */
+	_bindConfigIOEvents() {
+		const exportBtn = document.getElementById('fw-cfg-export-btn');
+		if (exportBtn) {
+			exportBtn.addEventListener('click', () => PicAPI.Security.exportFirewallConfig());
+		}
+		const importBtn = document.getElementById('fw-cfg-import-btn');
+		const importFile = document.getElementById('fw-cfg-import-file');
+		if (importBtn && importFile) {
+			importBtn.addEventListener('click', () => importFile.click());
+			importFile.addEventListener('change', (e) => {
+				PicAPI.Security.importFirewallConfig(e.currentTarget);
+			});
+		}
+	},
+
+	/**
+	 * Export firewall configuration as JSON file
+	 */
+	async exportFirewallConfig() {
+		try {
+			const res = await PicAPI.API.get('/api/admin/firewall/config/export');
+			const configData = res?.config || res || {};
+
+			const blob = new Blob(
+				[JSON.stringify(configData, null, 2)],
+				{ type: 'application/json' }
+			);
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = 'firewall_config_' + new Date().toISOString().slice(0, 10) + '.json';
+			a.click();
+			URL.revokeObjectURL(url);
+
+			PicAPI.UI.showToast('配置已导出', 'success');
+		} catch (error) {
+			console.error('Export firewall config failed:', error);
+			PicAPI.UI.showToast('导出失败: ' + (error.message || '未知错误'), 'error');
+		}
+	},
+
+	/**
+	 * Import firewall configuration from JSON file
+	 * @param {HTMLInputElement} input - file input element
+	 */
+	async importFirewallConfig(input) {
+		const file = input?.files?.[0];
+		if (!file) return;
+
+		try {
+			const text = await file.text();
+
+			// Validate JSON
+			let parsed = null;
+			try {
+				parsed = JSON.parse(text);
+			} catch (e) {
+				PicAPI.UI.showToast('文件格式无效，请选择 JSON 文件', 'error');
+				input.value = '';
+				return;
+			}
+
+			const res = await PicAPI.API.post('/api/admin/firewall/config/import', {
+				config: text
+			});
+
+			if (res?.success) {
+				PicAPI.UI.showToast('配置已导入', 'success');
+				// Re-render config panel with imported config
+				const newConfig = res.config || parsed;
+				const panel = document.getElementById('fw-config-panel');
+				if (panel) {
+					panel.innerHTML = this._renderConfigPanel(newConfig);
+					this._bindConfigPanelEvents();
+				}
+				this._firewallData = this._firewallData || {};
+				this._firewallData.config = newConfig;
+			} else {
+				PicAPI.UI.showToast(res?.error || '导入失败', 'error');
+			}
+		} catch (error) {
+			console.error('Import firewall config failed:', error);
+			PicAPI.UI.showToast('导入失败: ' + (error.message || '未知错误'), 'error');
+		}
+
+		input.value = '';
 	},
 
 	/**
