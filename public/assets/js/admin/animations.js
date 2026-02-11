@@ -7,7 +7,7 @@
 'use strict';
 
 (function() {
-	const PARTICLE_COUNT = 35;
+	const PARTICLE_COUNT = 65;
 	const PARTICLE_SPEED = 0.3;
 	const CONNECTION_DISTANCE = 150;
 	const TILT_MAX_DEG = 8;

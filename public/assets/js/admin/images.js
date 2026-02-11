@@ -228,13 +228,10 @@ window.PicAPI.Images = {
         const grid = document.getElementById('images-grid');
         const btn = document.getElementById('view-mode-btn');
         if (grid && btn) {
-            grid.classList.remove('large-view', 'list-view');
+            grid.classList.remove('large-view');
             if (viewMode === 'large') {
                 grid.classList.add('large-view');
                 btn.innerText = '大图';
-            } else if (viewMode === 'list') {
-                grid.classList.add('list-view');
-                btn.innerText = '列表';
             } else {
                 btn.innerText = '网格';
             }
@@ -253,16 +250,11 @@ window.PicAPI.Images = {
         const btn = document.getElementById('view-mode-btn');
         if (!grid || !btn) return;
 
-        // Cycle: grid -> large -> list -> grid
-        if (grid.classList.contains('list-view')) {
-            grid.classList.remove('list-view');
+        // Toggle: grid <-> large (masonry)
+        if (grid.classList.contains('large-view')) {
+            grid.classList.remove('large-view');
             btn.innerText = '网格';
             PicAPI.Settings.set('viewMode', 'grid');
-        } else if (grid.classList.contains('large-view')) {
-            grid.classList.remove('large-view');
-            grid.classList.add('list-view');
-            btn.innerText = '列表';
-            PicAPI.Settings.set('viewMode', 'list');
         } else {
             grid.classList.add('large-view');
             btn.innerText = '大图';
@@ -1549,22 +1541,21 @@ window.PicAPI.Images = {
         this.currentPreviewId++;
 
         const container = document.getElementById('previewContainer');
+        const EXIT_DURATION = 300;
 
-        // Play popOut exit animation on container
+        // Use CSS closing class for smooth exit animation
         if (container) {
             container.classList.remove('active');
-            container.style.animation = 'popOut 0.2s cubic-bezier(0.2, 0, 0, 1) forwards';
+            container.classList.add('closing');
         }
 
         // Wait for exit animation to complete, then clean up
-        const ANIM_DURATION = 220;
         setTimeout(() => {
             // Remove modal active class
             modal.classList.remove('active');
 
             if (container) {
-                // Clear animation style
-                container.style.animation = '';
+                container.classList.remove('closing');
 
                 // Revoke any Object URLs
                 const imgs = container.querySelectorAll('img');
@@ -1586,7 +1577,7 @@ window.PicAPI.Images = {
             // Reset state
             this.previewState = { scale: 1, pX: 0, pY: 0, isDragging: false, startX: 0, startY: 0 };
             this.currentPreviewResolution = '';
-        }, ANIM_DURATION);
+        }, EXIT_DURATION);
     },
 
     setupPreviewInteractions(el) {

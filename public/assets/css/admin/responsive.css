@@ -45,6 +45,10 @@
 		grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
 		gap: 16px;
 	}
+
+	.image-grid.large-view {
+		columns: 3;
+	}
 }
 
 @media (min-width: 993px) {
@@ -194,6 +198,10 @@
 
 	.image-grid {
 		grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+	}
+
+	.image-grid.large-view {
+		columns: 1;
 	}
 
 	.sidebar {
@@ -378,18 +386,8 @@
 	}
 
 	.image-grid.large-view {
-		grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-		gap: 10px;
-	}
-
-	.image-grid.list-view .image-item {
-		height: 48px;
-	}
-
-	.image-grid.list-view .image-item img,
-	.image-grid.list-view .image-redirect-placeholder {
-		width: 48px;
-		height: 48px;
+		columns: 2;
+		column-gap: 8px;
 	}
 
 	.image-info-bar {

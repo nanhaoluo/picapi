@@ -110,7 +110,6 @@ textarea,
 	width: 20px;
 	height: 20px;
 	flex-shrink: 0;
-	fill: currentColor;
 }
 
 .nav-item:hover {
@@ -123,7 +122,7 @@ textarea,
 }
 
 .nav-item.active svg {
-	fill: var(--md-primary);
+	color: var(--md-primary);
 }
 
 /* Sidebar footer area */

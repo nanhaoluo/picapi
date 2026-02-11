@@ -316,12 +316,12 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 							<option value="50">每页 50</option>
 							<option value="100">每页 100</option>
 						</select>
+						<button class="btn" onclick="PicAPI.Images.refreshImages()" id="refresh-btn" title="刷新">刷新</button>
 					</div>
 					<div class="header-actions-group">
 						<button class="btn" onclick="PicAPI.Images.toggleViewMode()" id="view-mode-btn" title="切换视图">网格</button>
 						<button class="btn" onclick="PicAPI.Images.toggleTrashMode()" id="trash-btn" title="回收站">回收站</button>
 						<button class="btn" onclick="PicAPI.Images.toggleSelectMode()" id="select-btn" title="多选">多选</button>
-						<button class="btn" onclick="PicAPI.Images.refreshImages()" id="refresh-btn" title="刷新">刷新</button>
 					</div>
 					<div class="header-actions-group">
 						<button class="btn btn-danger" onclick="PicAPI.Images.clearTrash()" id="delete-all-trash-btn" style="display:none;">清空回收站</button>
