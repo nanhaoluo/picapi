@@ -1981,9 +1981,18 @@ PicAPI.Security = {
 			return;
 		}
 
-		// Generate encrypted garbled text for DOM textContent
+		// Generate encrypted garbled text for DOM / clipboard
 		const encrypted = this._encryptForDisplay(originalText, this._encryptionSeed);
-		el.textContent = encrypted;
+
+		// Put garbled text inside a hidden span (stays in DOM for anti-scrape)
+		// Use font-size:0 + height:0 so it occupies no visual space
+		el.textContent = '';
+		const decoy = document.createElement('span');
+		decoy.textContent = encrypted;
+		decoy.style.cssText = 'font-size:0;line-height:0;height:0;overflow:hidden;display:inline;color:transparent;';
+		decoy.setAttribute('aria-hidden', 'true');
+		el.appendChild(decoy);
+
 		el.setAttribute('data-enc', '1');
 
 		// Assign unique class for CSS ::before injection
@@ -1991,22 +2000,12 @@ PicAPI.Security = {
 		const cls = '_o' + this._obfCounter;
 		el.classList.add(cls);
 
-		// Style the element: transparent text, relative positioning
-		const isTableCell = el.nodeName === 'TD' || el.nodeName === 'TH';
-		el.style.position = 'relative';
-		el.style.color = 'transparent';
-		el.style.wordBreak = 'break-all';
-		el.style.whiteSpace = 'normal';
-		if (!isTableCell && !el.style.display) {
-			el.style.display = 'block';
-		}
-
-		// Inject CSS rule: .cls::before { content: "original text" }
-		// Plaintext only exists in dynamic CSS, not in HTML attributes
+		// Inject CSS rule: .cls::before renders the real text in document flow
+		// Plaintext only exists in dynamic CSS, never in HTML attributes
 		const escaped = this._cssEscape(originalText);
 		this._obfRules.push(
 			'.' + cls + '::before{content:"' + escaped +
-			'";position:absolute;left:0;top:0;color:var(--md-on-surface,#1a1a1a);' +
+			'";color:var(--md-on-surface,#1a1a1a);' +
 			'white-space:normal;word-break:break-all;pointer-events:none;' +
 			'user-select:none;-webkit-user-select:none;}'
 		);
