@@ -1,6 +1,6 @@
 /**
  * PicAPI Admin - 统计模块
- * 处理仪表板统计数据的加载和显示
+ * 处理仪表板统计数据的加载和显�?
  */
 
 'use strict';
@@ -13,7 +13,7 @@ PicAPI.Stats = {
     async load(force = false) {
         if (!force && document.hidden) return;
         try {
-            const data = await PicAPI.AdminAPI.get('/api/admin/stats');
+            const data = await PicAPI.API.get('/api/admin/stats');
             if (data) this.render(data);
         } catch (error) {
             console.error('加载统计失败:', error);
@@ -75,7 +75,7 @@ PicAPI.Stats = {
             statSize.textContent = (sizeBytes / 1024 / 1024).toFixed(2) + ' MB';
         }
         
-        // 回收站
+        // 回收�?
         animateValue(document.getElementById('stat-trash'), parseInt(data.trash_count) || 0);
         
         // 缓存数量
@@ -166,7 +166,7 @@ PicAPI.Queue = {
         listEl.innerHTML = '<div style="text-align:center;padding:20px;"><div class="spinner" style="margin:0 auto;"></div></div>';
 
         try {
-            const data = await PicAPI.AdminAPI.get('/api/admin/queue/tasks');
+            const data = await PicAPI.API.get('/api/admin/queue/tasks');
             if (!data) throw new Error('Empty response');
             const items = Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : []);
             this.renderList(items, summaryEl, listEl);
@@ -188,7 +188,7 @@ PicAPI.Queue = {
 
         if (summaryEl) {
             summaryEl.textContent = '排队: ' + counts.queued +
-                ' | 处理中: ' + counts.processing +
+                ' | 处理�? ' + counts.processing +
                 ' | 完成: ' + counts.done +
                 ' | 失败: ' + counts.failed +
                 ' | 总计: ' + items.length;
@@ -239,7 +239,7 @@ PicAPI.Queue = {
 
             const timeLine = document.createElement('div');
             timeLine.textContent = '创建: ' + PicAPI.Queue.formatTime(task.created_at) +
-                ' | 尝试: ' + (task.attempts || 0) + ' 次';
+                ' | 尝试: ' + (task.attempts || 0) + ' �?;
             details.appendChild(timeLine);
 
             if (isFailed && task.error) {
@@ -255,12 +255,12 @@ PicAPI.Queue = {
     },
 
     formatStatus(status) {
-        const map = { queued: '排队中', processing: '处理中', done: '已完成', failed: '失败' };
+        const map = { queued: '排队�?, processing: '处理�?, done: '已完�?, failed: '失败' };
         return map[status] || status;
     },
 
     formatType(type) {
-        const map = { compress: '压缩', thumbnail: '缩略图', enhance: '锐化', cleanup: '清理' };
+        const map = { compress: '压缩', thumbnail: '缩略�?, enhance: '锐化', cleanup: '清理' };
         return map[type] || type || '未知';
     },
 
@@ -350,7 +350,7 @@ PicAPI.AccessStats = {
 
 			// Summary stat cards
 			'<div class="access-stats-grid" id="access-stats-summary">' +
-			this._summaryCardHTML('总请求', '0', 'stat-icon-primary', '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>') +
+			this._summaryCardHTML('总请�?, '0', 'stat-icon-primary', '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>') +
 			this._summaryCardHTML('独立 IP', '0', 'stat-icon-secondary', '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>') +
 			this._summaryCardHTML('独立图片', '0', 'stat-icon-tertiary', '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>') +
 			'</div>' +
@@ -363,28 +363,28 @@ PicAPI.AccessStats = {
 
 			// Stats row: Browsers + Devices + Referers
 			'<div class="access-stats-cards-grid" style="grid-template-columns:1fr 1fr 1fr;">' +
-			this._sectionCardHTML('浏览器', '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>', 'access-browsers') +
+			this._sectionCardHTML('浏览�?, '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>', 'access-browsers') +
 			this._sectionCardHTML('设备类型', '<rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>', 'access-devices') +
 			this._sectionCardHTML('来源', '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>', 'access-referers') +
 			'</div>' +
 
 			// Top IPs table
 			this._sectionCardHTML('热门 IP', '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>', null,
-				'<div class="table-container"><table><thead><tr><th>IP</th><th>请求数</th><th class="mobile-hide">客户端</th></tr></thead>' +
+				'<div class="table-container"><table><thead><tr><th>IP</th><th>请求�?/th><th class="mobile-hide">客户�?/th></tr></thead>' +
 				'<tbody id="access-top-ips"></tbody></table></div>') +
 
 			// Access logs table
 			this._sectionCardHTML('访问日志', '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>', null,
 				'<div class="table-container"><table><thead><tr><th>时间</th><th>分类</th><th class="mobile-hide">端点</th>' +
-				'<th class="mobile-hide">类型</th><th>IP</th><th class="mobile-hide">客户端</th><th class="mobile-hide">来源</th></tr></thead>' +
+				'<th class="mobile-hide">类型</th><th>IP</th><th class="mobile-hide">客户�?/th><th class="mobile-hide">来源</th></tr></thead>' +
 				'<tbody id="access-logs-tbody"></tbody></table></div>' +
 				'<div id="access-logs-pagination" class="pagination" style="margin-top:12px;"></div>') +
 
 			// Health check
-			this._sectionCardHTML('健康检查', '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>', null,
+			this._sectionCardHTML('健康检�?, '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>', null,
 				'<div id="access-health-content"><button class="btn btn-sm" onclick="PicAPI.AccessStats.loadHealthCheck()">' +
 				'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>' +
-				' 运行检查</button></div>') +
+				' 运行检�?/button></div>') +
 
 			'</div>';
 	},
@@ -410,12 +410,12 @@ PicAPI.AccessStats = {
 	 */
 	_sectionCardHTML(title, svgPath, contentId, innerHTML) {
 		const contentAttr = contentId ? ' id="' + contentId + '"' : '';
-		const body = innerHTML || '<div' + contentAttr + '><div class="as-placeholder">加载中...</div></div>';
-		const wrappedBody = innerHTML ? body : '<div' + contentAttr + '><div class="as-placeholder">加载中...</div></div>';
+		const body = innerHTML || '<div' + contentAttr + '><div class="as-placeholder">加载�?..</div></div>';
+		const wrappedBody = innerHTML ? body : '<div' + contentAttr + '><div class="as-placeholder">加载�?..</div></div>';
 		return '<div class="glass-card section-card"><div class="section-card-header"><div class="section-card-title">' +
 			'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + svgPath + '</svg>' +
 			'<h3>' + title + '</h3></div></div>' +
-			(innerHTML ? innerHTML : '<div' + contentAttr + '><div class="as-placeholder">加载中...</div></div>') +
+			(innerHTML ? innerHTML : '<div' + contentAttr + '><div class="as-placeholder">加载�?..</div></div>') +
 			'</div>';
 	},
 
@@ -429,7 +429,7 @@ PicAPI.AccessStats = {
 			let url = '/api/admin/access-stats?period=' + encodeURIComponent(period);
 			if (category) url += '&category=' + encodeURIComponent(category);
 
-			const data = await PicAPI.AdminAPI.get(url);
+			const data = await PicAPI.API.get(url);
 			if (!data) throw new Error('Empty response');
 
 			this.renderStats(data);
@@ -635,7 +635,7 @@ PicAPI.AccessStats = {
 				'</div>' +
 				'<div class="as-device-info">' +
 				'<div class="as-device-name">' + name + '</div>' +
-				'<div class="as-device-meta">' + cnt + ' 次 · ' + pct + '%</div>' +
+				'<div class="as-device-meta">' + cnt + ' �?· ' + pct + '%</div>' +
 				'</div>' +
 				'<div class="as-device-pct" style="color:' + color + ';">' + pct + '%</div>';
 
@@ -667,7 +667,7 @@ PicAPI.AccessStats = {
 				'&period=' + encodeURIComponent(period);
 			if (category) url += '&category=' + encodeURIComponent(category);
 
-			const data = await PicAPI.AdminAPI.get(url);
+			const data = await PicAPI.API.get(url);
 			if (!data) throw new Error('Empty response');
 			const logs = Array.isArray(data.logs) ? data.logs : (Array.isArray(data) ? data : []);
 
@@ -705,13 +705,13 @@ PicAPI.AccessStats = {
 					paginationEl.innerHTML = '';
 				} else {
 					let html = '';
-					if (page > 1) html += '<button class="page-item" onclick="PicAPI.AccessStats.loadAccessLogs(' + (page - 1) + ')">上一页</button>';
+					if (page > 1) html += '<button class="page-item" onclick="PicAPI.AccessStats.loadAccessLogs(' + (page - 1) + ')">上一�?/button>';
 					const start = Math.max(1, page - 3);
 					const end = Math.min(totalPages, page + 3);
 					for (let i = start; i <= end; i++) {
 						html += '<button class="page-item ' + (i === page ? 'active' : '') + '" onclick="PicAPI.AccessStats.loadAccessLogs(' + i + ')">' + i + '</button>';
 					}
-					if (page < totalPages) html += '<button class="page-item" onclick="PicAPI.AccessStats.loadAccessLogs(' + (page + 1) + ')">下一页</button>';
+					if (page < totalPages) html += '<button class="page-item" onclick="PicAPI.AccessStats.loadAccessLogs(' + (page + 1) + ')">下一�?/button>';
 					paginationEl.innerHTML = html;
 				}
 			}
@@ -725,10 +725,10 @@ PicAPI.AccessStats = {
 		if (!confirm('确定清理30天前的访问日志？')) return;
 
 		try {
-			const data = await PicAPI.AdminAPI.post('/api/admin/access-logs/cleanup', {});
+			const data = await PicAPI.API.post('/api/admin/access-logs/cleanup', {});
 
 			if (data && data.success) {
-				PicAPI.UI.showToast('已清理 ' + (data.deleted || 0) + ' 条过期日志', 'success');
+				PicAPI.UI.showToast('已清�?' + (data.deleted || 0) + ' 条过期日�?, 'success');
 				this.loadStats();
 			} else {
 				PicAPI.UI.showToast(data.error || '清理失败', 'error');
@@ -746,7 +746,7 @@ PicAPI.AccessStats = {
 		el.innerHTML = '<div class="spinner" style="margin:8px 0;"></div>';
 
 		try {
-			const data = await PicAPI.AdminAPI.get('/api/admin/health');
+			const data = await PicAPI.API.get('/api/admin/health');
 			if (!data) throw new Error('Empty response');
 
 			el.innerHTML = '';
@@ -768,12 +768,12 @@ PicAPI.AccessStats = {
 			const refreshBtn = document.createElement('button');
 			refreshBtn.className = 'btn btn-sm';
 			refreshBtn.style.marginTop = '12px';
-			refreshBtn.textContent = '重新检查';
+			refreshBtn.textContent = '重新检�?;
 			refreshBtn.onclick = function() { PicAPI.AccessStats.loadHealthCheck(); };
 			el.appendChild(refreshBtn);
 		} catch (e) {
 			console.error('loadHealthCheck failed:', e);
-			el.innerHTML = '<p style="color:var(--md-error);">健康检查失败</p>';
+			el.innerHTML = '<p style="color:var(--md-error);">健康检查失�?/p>';
 		}
 	}
 };
