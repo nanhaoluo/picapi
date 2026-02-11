@@ -132,11 +132,10 @@ PicAPI.API = {
             }
         }
 
-        // Encrypt sensitive request bodies using v1-compatible format
-        // Server expects {key, iv, data} in hex + X-Client-Encrypted header
+        // Layer 3: Access-control independent encryption for sensitive endpoints
+        // On top of HTTPS (layer 1) + private SSL (layer 2)
         let bodyStr = mergedOptions.body || '';
-        const skipEncrypt = options._skipEncrypt === true;
-        if (bodyStr && !skipEncrypt && this._isSensitive(url)) {
+        if (bodyStr && this._isSensitive(url)) {
             try {
                 const plainObj = JSON.parse(bodyStr);
                 const encrypted = await this._clientEncrypt(plainObj);
@@ -146,7 +145,7 @@ PicAPI.API = {
                     mergedOptions.headers['X-Client-Encrypted'] = '1';
                 }
             } catch (e) {
-                console.warn('Request encryption failed, sending plaintext:', e);
+                console.warn('Access-control encryption failed, sending plaintext:', e);
             }
         }
 
