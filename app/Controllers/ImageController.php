@@ -183,7 +183,20 @@ class ImageController extends Controller
         // 尝试通过负载均衡获取图片
         $lb = new \App\Services\LoadBalancerService();
         if ($lb->isEnabled()) {
-            // 所有模式统一使用反向代理，不暴露真实路径
+            // CDN 模式：302 跳转到 CDN 节点，允许 CDN 缓存图片
+            // token 已消费（一次性），CDN 上的图片 URL 可被缓存
+            if ($lb->isCdnMode()) {
+                $cdnUrl = $lb->getCdnUrl($targetUrl);
+                if ($cdnUrl !== null) {
+                    header('Cache-Control: no-store, no-cache, must-revalidate');
+                    header('Pragma: no-cache');
+                    header('Location: ' . $cdnUrl, true, 302);
+                    exit;
+                }
+                Logger::warning('CDN URL generation failed, falling back: ' . $targetUrl);
+            }
+
+            // 反向代理模式：流式转发，不暴露真实路径
             $proxied = $lb->proxyImage($targetUrl);
             if ($proxied) {
                 return;

@@ -452,8 +452,8 @@ PicAPI.Security = {
 					</div>
 
 					<div id="lb-cdn-panel" class="lb-mode-panel" style="${strategy !== 'cdn' ? 'display:none;' : ''}">
-						<p class="lb-desc">CDN 模式：将图片请求 302 跳转到 CDN 节点，由 CDN 直接响应客户端。适合有 CDN 服务的场景，延迟更低。</p>
-						<p class="lb-desc lb-desc-warn">注意：CDN 模式下客户端可看到 CDN 域名，但无法看到源站真实路径结构（通过 token 机制保护）。</p>
+						<p class="lb-desc">CDN 模式：消费一次性 token 后 302 跳转到 CDN 节点，CDN 可缓存图片内容，延迟更低。</p>
+						<p class="lb-desc lb-desc-warn">安全说明：访问链接仍为一次性 token（/imgs/xxx），token 消费后跳转到 CDN 域名。客户端可见 CDN 域名但 token 不可重放。</p>
 
 						<div class="fw-cfg-group">
 							<div class="fw-cfg-group-title">基本设置</div>
