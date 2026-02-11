@@ -1491,6 +1491,108 @@ select {
 }
 
 /* ========================================
+   MD Input / Select Base
+   ======================================== */
+.md-input {
+	padding: 10px 14px;
+	border: 1px solid var(--md-outline-variant);
+	border-radius: var(--radius-sm, 8px);
+	font-size: 14px;
+	background: var(--md-surface);
+	color: var(--md-on-surface);
+	transition: border-color var(--transition-normal, 0.25s ease),
+		box-shadow var(--transition-normal, 0.25s ease);
+}
+
+.md-input:focus {
+	border-color: var(--md-primary);
+	outline: none;
+	box-shadow: 0 0 0 3px rgba(0, 137, 123, 0.15);
+}
+
+[data-theme="dark"] .md-input:focus {
+	box-shadow: 0 0 0 3px rgba(77, 182, 172, 0.2);
+}
+
+.md-select {
+	padding: 0 32px 0 14px;
+	height: 40px;
+	border: 1px solid var(--md-outline-variant);
+	border-radius: var(--radius-sm, 8px);
+	font-size: 14px;
+	font-weight: 500;
+	background: var(--md-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='%2349454F'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E") no-repeat right 10px center;
+	color: var(--md-on-surface);
+	cursor: pointer;
+	appearance: none;
+	transition: border-color var(--transition-normal, 0.25s ease);
+}
+
+.md-select:focus {
+	border-color: var(--md-primary);
+	outline: none;
+}
+
+/* ========================================
+   Firewall Config Form
+   ======================================== */
+.fw-cfg-group {
+	margin-bottom: 20px;
+}
+
+.fw-cfg-group-title {
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--md-on-surface);
+	margin-bottom: 12px;
+	padding-bottom: 6px;
+	border-bottom: 1px solid var(--md-outline-variant);
+}
+
+.fw-cfg-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 8px 0;
+	min-height: 40px;
+}
+
+.fw-cfg-label {
+	font-size: 14px;
+	color: var(--md-on-surface);
+	flex-shrink: 0;
+	min-width: 120px;
+}
+
+.fw-cfg-input-wrap {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-shrink: 0;
+}
+
+.fw-cfg-input {
+	width: 120px;
+	text-align: right;
+}
+
+.fw-cfg-unit {
+	font-size: 13px;
+	color: var(--md-on-surface-variant);
+	white-space: nowrap;
+	flex-shrink: 0;
+}
+
+.fw-cfg-actions {
+	display: flex;
+	gap: 8px;
+	margin-top: 16px;
+	padding-top: 16px;
+	border-top: 1px solid var(--md-outline-variant);
+}
+
+/* ========================================
    Ban IP Inline Form
    ======================================== */
 .ban-ip-inline {

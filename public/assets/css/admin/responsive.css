@@ -71,6 +71,20 @@
 		display: none !important;
 	}
 
+	.view-header {
+		flex-wrap: wrap;
+		padding: 12px 16px;
+	}
+
+	.view-header h2 {
+		font-size: 18px;
+	}
+
+	.view-header-actions {
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
 	.stats-grid {
 		grid-template-columns: repeat(2, 1fr);
 		gap: 10px;
@@ -155,11 +169,18 @@
 
 	.table-container {
 		font-size: 13px;
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
 	}
 
 	th,
 	td {
 		padding: 10px 12px;
+		white-space: nowrap;
+	}
+
+	td:last-child {
+		white-space: normal;
 	}
 }
 
@@ -264,11 +285,12 @@
    ======================================== */
 @media (max-width: 768px) {
 	#access-control-view > div:last-child {
-		padding: 0 16px 16px;
+		padding: 0 12px 16px;
 	}
 
 	.firewall-status-grid {
 		gap: 16px;
+		flex-direction: column;
 	}
 
 	.ban-ip-inline {
@@ -293,6 +315,29 @@
 	}
 
 	.lb-mode-tabs {
+		flex-wrap: wrap;
+	}
+
+	.fw-cfg-row {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 6px;
+	}
+
+	.fw-cfg-label {
+		min-width: 0;
+	}
+
+	.fw-cfg-input-wrap {
+		width: 100%;
+	}
+
+	.fw-cfg-input {
+		width: 100%;
+		text-align: left;
+	}
+
+	.fw-cfg-actions {
 		flex-wrap: wrap;
 	}
 
