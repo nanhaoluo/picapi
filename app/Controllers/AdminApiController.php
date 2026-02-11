@@ -4023,6 +4023,7 @@ class AdminApiController extends Controller
         $this->json([
             'success' => true,
             'title' => $config['title'] ?? 'PicAPI',
+            'force_secure' => (bool)($config['force_secure'] ?? false),
         ]);
     }
 
@@ -4193,12 +4194,18 @@ class AdminApiController extends Controller
             'nodes'    => $validatedNodes,
         ];
 
+        // 站点级强制安全模式
+        if (array_key_exists('force_secure', $data)) {
+            $config['force_secure'] = (bool)$data['force_secure'];
+        }
+
         if (!$this->saveSiteConfig($configFile, $config)) {
             $this->json(['error' => '配置保存失败'], 500);
             return;
         }
 
-        Logger::info('负载均衡配置已更新: enabled=' . ($enabled ? 'true' : 'false') . ' strategy=' . $strategy . ' nodes=' . count($validatedNodes));
+        $forceSecure = (bool)($config['force_secure'] ?? false);
+        Logger::info('负载均衡配置已更新: enabled=' . ($enabled ? 'true' : 'false') . ' strategy=' . $strategy . ' nodes=' . count($validatedNodes) . ' force_secure=' . ($forceSecure ? 'true' : 'false'));
         $this->json(['success' => true, 'message' => '负载均衡配置已更新']);
     }
 }

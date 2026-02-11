@@ -9,6 +9,10 @@ return [
     ],
     'title' => 'PicAPI',
 
+    // 站点级强制安全模式
+    // 开启后所有图片请求都走 token + 流式输出，防止 CDN 缓存文件直链
+    'force_secure' => false,
+
     // 负载均衡配置
     // enabled: 是否启用负载均衡
     // strategy: weighted-round-robin | random | ip-hash

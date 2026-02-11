@@ -59,13 +59,46 @@ class ImageController extends Controller
 
     /**
      * 检查当前是否处于安全模式
+     * force_secure 站点级开关优先于用户级 secure_mode
      *
      * @return bool
      */
     private function isSecureMode(): bool
     {
-        // 默认开启安全模式
+        // 站点级强制安全模式（用于网站本身套 CDN 的场景）
+        if ($this->isForceSecure()) {
+            return true;
+        }
+        // 用户级安全模式，默认开启
         return $this->secureMode ?? true;
+    }
+
+    /**
+     * 检查站点级强制安全模式
+     *
+     * @return bool
+     */
+    private function isForceSecure(): bool
+    {
+        static $cached = null;
+        if ($cached !== null) {
+            return $cached;
+        }
+
+        $configFile = __DIR__ . '/../../storage/config.php';
+        if (!file_exists($configFile)) {
+            $cached = false;
+            return false;
+        }
+
+        $config = require $configFile;
+        if (!is_array($config)) {
+            $cached = false;
+            return false;
+        }
+
+        $cached = (bool)($config['force_secure'] ?? false);
+        return $cached;
     }
 
     /**
@@ -150,24 +183,12 @@ class ImageController extends Controller
         // 尝试通过负载均衡获取图片
         $lb = new \App\Services\LoadBalancerService();
         if ($lb->isEnabled()) {
-            // CDN 模式：302 跳转到 CDN 节点
-            if ($lb->isCdnMode()) {
-                $cdnUrl = $lb->getCdnUrl($targetUrl);
-                if ($cdnUrl !== null) {
-                    header('Cache-Control: no-store, no-cache, must-revalidate');
-                    header('Pragma: no-cache');
-                    header('Location: ' . $cdnUrl, true, 302);
-                    exit;
-                }
-                Logger::warning('CDN URL generation failed, falling back to local: ' . $targetUrl);
-            } else {
-                // 反向代理模式：由本服务器中转
-                $proxied = $lb->proxyImage($targetUrl);
-                if ($proxied) {
-                    return;
-                }
-                Logger::info('LoadBalancer proxy failed, falling back to local: ' . $targetUrl);
+            // 所有模式统一使用反向代理，不暴露真实路径
+            $proxied = $lb->proxyImage($targetUrl);
+            if ($proxied) {
+                return;
             }
+            Logger::info('LoadBalancer proxy failed, falling back to local: ' . $targetUrl);
         }
 
         // 本地文件：直接流式输出

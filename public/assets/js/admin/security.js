@@ -81,16 +81,18 @@ PicAPI.Security = {
 	 */
 	async _loadFirewallConfig(container) {
 		try {
-			const [bannedRes, configRes, lbRes] = await Promise.all([
+			const [bannedRes, configRes, lbRes, siteRes] = await Promise.all([
 				PicAPI.API.get('/api/admin/firewall/banned'),
 				PicAPI.API.get('/api/admin/firewall/config'),
-				PicAPI.API.get('/api/admin/load-balancer').catch(() => null)
+				PicAPI.API.get('/api/admin/load-balancer').catch(() => null),
+				PicAPI.API.get('/api/admin/site-config').catch(() => null)
 			]);
 
 			const data = {
 				rules: bannedRes?.banned_ips || [],
 				config: configRes?.config || {},
-				lb: lbRes?.data || { enabled: false, strategy: 'weighted-round-robin', nodes: [] }
+				lb: lbRes?.data || { enabled: false, strategy: 'weighted-round-robin', nodes: [] },
+				forceSecure: siteRes?.force_secure || false
 			};
 			this._firewallData = data;
 			this._renderAccessControl(container, data);
@@ -204,9 +206,10 @@ PicAPI.Security = {
 		};
 
 		const lb = data?.lb || { enabled: false, strategy: 'weighted-round-robin', nodes: [] };
+		const forceSecure = data?.forceSecure || false;
 
 		container.innerHTML = `
-			${this._renderLoadBalancerPanel(lb)}
+			${this._renderLoadBalancerPanel(lb, forceSecure)}
 
 			<div class="glass-card section-card">
 				<div class="section-card-header">
@@ -327,11 +330,12 @@ PicAPI.Security = {
 	 * Render load balancer / CDN settings panel
 	 * @private
 	 */
-	_renderLoadBalancerPanel(lb) {
+	_renderLoadBalancerPanel(lb, forceSecure) {
 		const esc = PicAPI.Utils.escapeHtml;
 		const enabled = lb?.enabled || false;
 		const strategy = lb?.strategy || 'weighted-round-robin';
 		const nodes = Array.isArray(lb?.nodes) ? lb.nodes : [];
+		const isForceSecure = forceSecure || false;
 
 		// Build node rows
 		let nodeRows = '';
@@ -354,6 +358,18 @@ PicAPI.Security = {
 				</div>
 
 				<div class="lb-panel">
+					<div class="fw-cfg-group" style="margin-bottom:16px;">
+						<div class="fw-cfg-group-title">站点 CDN 保护</div>
+						<p class="lb-desc">当网站本身使用 CDN（如 Cloudflare）时，开启此选项强制所有图片走安全模式，防止 CDN 缓存文件直链。</p>
+						<div class="fw-cfg-row">
+							<label class="fw-cfg-label">强制安全模式</label>
+							<label class="toggle-switch">
+								<input type="checkbox" id="lb-force-secure" ${isForceSecure ? 'checked' : ''}>
+								<span class="toggle-slider"></span>
+							</label>
+						</div>
+					</div>
+
 					<div class="lb-mode-tabs">
 						<button class="btn btn-sm lb-mode-tab ${strategy !== 'cdn' ? 'active' : ''}" data-lb-mode="proxy">反向代理</button>
 						<button class="btn btn-sm lb-mode-tab ${strategy === 'cdn' ? 'active' : ''}" data-lb-mode="cdn">CDN 模式</button>
@@ -639,11 +655,16 @@ PicAPI.Security = {
 			return;
 		}
 
+		// Read force_secure toggle
+		const forceSecureEl = document.getElementById('lb-force-secure');
+		const forceSecure = forceSecureEl ? forceSecureEl.checked : false;
+
 		try {
 			await PicAPI.API.post('/api/admin/load-balancer', {
 				enabled: enabled,
 				strategy: strategy,
-				nodes: nodes
+				nodes: nodes,
+				force_secure: forceSecure
 			});
 			PicAPI.UI.showToast('负载均衡配置已保存', 'success');
 			// Refresh to show updated status
