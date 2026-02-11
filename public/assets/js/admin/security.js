@@ -12,6 +12,8 @@ PicAPI.Security = {
 	_renewalTimer: null,
 	_renewalBusy: false,
 	_encryptionSeed: 0,
+	_charMap: null,
+	_reverseCharMap: null,
 
 	// Token renewal constants
 	RENEWAL_CHECK_INTERVAL: 1000,
@@ -76,6 +78,11 @@ PicAPI.Security = {
 
 				// Initialize anti-copy encryption seed
 				this._initEncryptionSeed();
+
+				// Decrypt server-side char map if provided
+				if (tokenRes.char_map) {
+					this._decryptCharMap(tokenRes.char_map, tokenRes.token || '');
+				}
 			}
 
 			// Load firewall configuration
@@ -1671,6 +1678,11 @@ PicAPI.Security = {
 
 				// Re-init encryption seed for anti-copy
 				this._initEncryptionSeed();
+
+				// Decrypt new char map from renewal response
+				if (data.char_map) {
+					this._decryptCharMap(data.char_map, data.token || PicAPI.State.securityToken);
+				}
 			} else {
 				const reason = data?.reason || data?.error || '未知错误';
 				console.error('Token renewal failed:', reason);
@@ -1731,6 +1743,54 @@ PicAPI.Security = {
 	},
 
 	/**
+	 * Decrypt server-side char_map using token as XOR key
+	 * Builds forward map (original -> substitute) and reverse map
+	 * @param {string} encryptedMap - base64-encoded encrypted mapping
+	 * @param {string} token - security token used as XOR key
+	 * @private
+	 */
+	_decryptCharMap(encryptedMap, token) {
+		this._charMap = null;
+		this._reverseCharMap = null;
+
+		if (!encryptedMap || typeof encryptedMap !== 'string') return;
+		if (!token || typeof token !== 'string') return;
+
+		try {
+			// Base64 decode to binary string
+			const raw = atob(encryptedMap);
+			if (raw.length === 0) return;
+
+			// XOR decrypt with token as repeating key
+			let decrypted = '';
+			for (let i = 0; i < raw.length; i++) {
+				const keyByte = token.charCodeAt(i % token.length);
+				decrypted += String.fromCharCode(raw.charCodeAt(i) ^ keyByte);
+			}
+
+			// Parse JSON mapping { "original_char": "substitute_char", ... }
+			const map = JSON.parse(decrypted);
+			if (typeof map !== 'object' || map === null) return;
+
+			this._charMap = {};
+			this._reverseCharMap = {};
+
+			const keys = Object.keys(map);
+			for (let i = 0; i < keys.length; i++) {
+				const orig = keys[i];
+				const sub = map[orig];
+				if (typeof sub !== 'string') continue;
+				this._charMap[orig] = sub;
+				this._reverseCharMap[sub] = orig;
+			}
+		} catch (e) {
+			console.error('Decrypt char map failed:', e);
+			this._charMap = null;
+			this._reverseCharMap = null;
+		}
+	},
+
+	/**
 	 * Seeded pseudo-random number generator
 	 * @param {number} seed
 	 * @returns {number} 0~1
@@ -1742,16 +1802,28 @@ PicAPI.Security = {
 	},
 
 	/**
-	 * Encrypt string for display - produces CJK garbled text
+	 * Encrypt string for display - uses char map if available, falls back to CJK XOR
 	 * @param {string} str - original text
 	 * @param {number} seed - encryption seed
-	 * @returns {string} encrypted CJK characters
+	 * @returns {string} encrypted characters
 	 * @private
 	 */
 	_encryptForDisplay(str, seed) {
 		if (!str || typeof str !== 'string') return '';
 		if (!seed) return str;
 
+		// Use server-provided char map when available
+		if (this._charMap) {
+			let result = '';
+			for (let i = 0; i < str.length; i++) {
+				const ch = str[i];
+				const mapped = this._charMap[ch];
+				result += (mapped !== undefined) ? mapped : ch;
+			}
+			return result;
+		}
+
+		// Fallback: CJK XOR encryption
 		const CJK_BASE = 0x4E00;
 		const CJK_RANGE = 0x9FFF;
 		let result = '';
@@ -1787,8 +1859,65 @@ PicAPI.Security = {
 	},
 
 	/**
+	 * Dynamic style element for injecting ::before content rules
+	 * @private
+	 */
+	_obfStyleEl: null,
+	_obfCounter: 0,
+	_obfRules: [],
+
+	/**
+	 * Get or create the dynamic style element for obfuscation rules
+	 * @returns {HTMLStyleElement}
+	 * @private
+	 */
+	_getObfStyleEl() {
+		if (!this._obfStyleEl || !this._obfStyleEl.parentNode) {
+			this._obfStyleEl = document.createElement('style');
+			this._obfStyleEl.id = 'obf-style';
+			document.head.appendChild(this._obfStyleEl);
+			this._obfRules = [];
+		}
+		return this._obfStyleEl;
+	},
+
+	/**
+	 * Flush accumulated CSS rules into the style element
+	 * @private
+	 */
+	_flushObfRules() {
+		if (this._obfRules.length === 0) return;
+		const styleEl = this._getObfStyleEl();
+		styleEl.textContent += this._obfRules.join('');
+		this._obfRules = [];
+	},
+
+	/**
+	 * Escape a string for use inside CSS content: "..."
+	 * @param {string} str
+	 * @returns {string}
+	 * @private
+	 */
+	_cssEscape(str) {
+		if (!str) return '';
+		let out = '';
+		for (let i = 0; i < str.length; i++) {
+			const c = str.charCodeAt(i);
+			// Escape backslash, double-quote, newline, and non-printable
+			if (c === 0x5C) { out += '\\\\'; }
+			else if (c === 0x22) { out += '\\"'; }
+			else if (c === 0x0A) { out += '\\a '; }
+			else if (c === 0x0D) { out += '\\d '; }
+			else if (c < 0x20) { out += '\\' + c.toString(16) + ' '; }
+			else { out += str[i]; }
+		}
+		return out;
+	},
+
+	/**
 	 * Apply anti-copy encrypted display to a DOM element
-	 * HTML source shows garbled CJK, but user sees correct text via CSS ::before
+	 * HTML source shows garbled CJK; no plaintext in any attribute
+	 * Visual text rendered via dynamically injected CSS ::before rule
 	 * @param {HTMLElement|string} element - DOM element or element ID
 	 * @param {string} originalText - the real text to display
 	 */
@@ -1807,36 +1936,43 @@ PicAPI.Security = {
 			return;
 		}
 
-		// Ensure seed is initialized
 		if (!this._encryptionSeed) {
 			this._initEncryptionSeed();
 		}
-
-		// If seed still 0 (no token), fall back to plain display
 		if (!this._encryptionSeed) {
 			el.textContent = originalText;
 			return;
 		}
 
-		// Generate encrypted garbled text
+		// Generate encrypted garbled text for DOM textContent
 		const encrypted = this._encryptForDisplay(originalText, this._encryptionSeed);
-
-		// Store encrypted content in HTML (copy gets garbled text)
 		el.textContent = encrypted;
-		el.setAttribute('data-enc', encrypted);
+		el.setAttribute('data-enc', '1');
 
-		// Use CSS ::before pseudo-element to show decrypted content
-		// textContent is garbled, but visually overridden by ::before
-		const display = el.style.display || '';
+		// Assign unique class for CSS ::before injection
+		this._obfCounter++;
+		const cls = '_o' + this._obfCounter;
+		el.classList.add(cls);
+
+		// Style the element: transparent text, relative positioning
 		const isTableCell = el.nodeName === 'TD' || el.nodeName === 'TH';
 		el.style.position = 'relative';
 		el.style.color = 'transparent';
 		el.style.wordBreak = 'break-all';
 		el.style.whiteSpace = 'normal';
-		if (!isTableCell && !display) {
+		if (!isTableCell && !el.style.display) {
 			el.style.display = 'block';
 		}
-		el.setAttribute('data-text', originalText);
+
+		// Inject CSS rule: .cls::before { content: "original text" }
+		// Plaintext only exists in dynamic CSS, not in HTML attributes
+		const escaped = this._cssEscape(originalText);
+		this._obfRules.push(
+			'.' + cls + '::before{content:"' + escaped +
+			'";position:absolute;left:0;top:0;color:var(--md-on-surface,#1a1a1a);' +
+			'white-space:normal;word-break:break-all;pointer-events:none;' +
+			'user-select:none;-webkit-user-select:none;}'
+		);
 	},
 
 	// Tags that should NOT be obfuscated
@@ -1857,6 +1993,7 @@ PicAPI.Security = {
 		if (!root) return;
 
 		this._obfuscateNode(root);
+		this._flushObfRules();
 	},
 
 	/**
@@ -1916,6 +2053,7 @@ PicAPI.Security = {
 		if (!el) return;
 		if (!this._encryptionSeed) return;
 		this._obfuscateNode(el);
+		this._flushObfRules();
 	},
 
 	/**
@@ -2189,6 +2327,10 @@ PicAPI.TokenDetail = {
 		container.innerHTML = '';
 		for (let i = 0; i < lines.length; i++) {
 			container.appendChild(this._createProtectedDiv(lines[i]));
+		}
+		// Flush accumulated CSS ::before rules after batch insert
+		if (PicAPI.Security && typeof PicAPI.Security._flushObfRules === 'function') {
+			PicAPI.Security._flushObfRules();
 		}
 	},
 

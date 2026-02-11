@@ -3214,6 +3214,9 @@ class AdminApiController extends Controller
             $tokenService = \App\Services\SecurityToken::getInstance();
             $result = $tokenService->generateToken($clientInfo, $userId, $username, $validitySeconds);
             
+            // Generate encrypted character mapping table for client-side obfuscation
+            $charMap = $tokenService->generateCharMap();
+
             $this->json([
                 'success' => true,
                 'token' => $result['token'],
@@ -3223,6 +3226,7 @@ class AdminApiController extends Controller
                 'expires_in' => $result['expires_in'],
                 'validity_minutes' => $validityMinutes,
                 'client_encrypted' => $isClientEncrypted, // 标记是否使用了客户端加密
+                'char_map' => $charMap,
                 'client_info' => [
                     'ip' => $clientInfo['ip'],
                     'ua' => substr($clientInfo['user_agent'], 0, 100) . (strlen($clientInfo['user_agent']) > 100 ? '...' : ''),
@@ -3311,6 +3315,9 @@ class AdminApiController extends Controller
         $result = $tokenService->renewToken($oldToken, $clientInfo, $userId, $username, $validitySeconds);
         
         if ($result['success']) {
+            // Generate new encrypted character mapping table
+            $charMap = $tokenService->generateCharMap();
+
             $this->json([
                 'success' => true,
                 'token' => $result['token'],
@@ -3319,6 +3326,7 @@ class AdminApiController extends Controller
                 'expires_at' => $result['expires_at'],
                 'expires_in' => $result['expires_in'],
                 'validity_minutes' => $validityMinutes,
+                'char_map' => $charMap,
                 'client_info' => [
                     'ip' => $clientInfo['ip'],
                     'ua' => substr($clientInfo['user_agent'], 0, 100) . (strlen($clientInfo['user_agent']) > 100 ? '...' : ''),

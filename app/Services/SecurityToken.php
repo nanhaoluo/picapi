@@ -485,6 +485,76 @@ class SecurityToken
         return $deleted;
     }
     
+    // Character map constants
+    const CJK_START = 0x4E00;
+    const CJK_END = 0x9FFF;
+    const ASCII_MAP_START = 32;
+    const ASCII_MAP_END = 126;
+
+    /**
+     * 生成随机字符映射表
+     * ASCII 32-126 映射到随机 CJK 字符，用于前端混淆显示
+     * 使用临时 AES-256-GCM 密钥加密，密钥随响应一起返回给前端解密
+     * @return array ['key' => hex, 'iv' => hex, 'data' => hex]
+     */
+    public function generateCharMap(): array
+    {
+        $cjkRange = self::CJK_END - self::CJK_START + 1;
+        $map = [];
+        $usedCodes = [];
+
+        for ($ascii = self::ASCII_MAP_START; $ascii <= self::ASCII_MAP_END; $ascii++) {
+            $maxAttempts = 100;
+            $attempts = 0;
+            do {
+                $cjkCode = self::CJK_START + random_int(0, $cjkRange - 1);
+                $attempts++;
+            } while (isset($usedCodes[$cjkCode]) && $attempts < $maxAttempts);
+
+            $usedCodes[$cjkCode] = true;
+            $map[$ascii] = $cjkCode;
+        }
+
+        $mapJson = json_encode($map);
+        if ($mapJson === false) {
+            Logger::error('Failed to encode char map to JSON');
+            return [];
+        }
+
+        try {
+            // Generate ephemeral AES-256-GCM key and IV for client decryption
+            $key = random_bytes(32);
+            $iv = random_bytes(12);
+            $tag = '';
+
+            $ciphertext = openssl_encrypt(
+                $mapJson,
+                self::ALGORITHM,
+                $key,
+                OPENSSL_RAW_DATA,
+                $iv,
+                $tag,
+                '',
+                16
+            );
+
+            if ($ciphertext === false) {
+                Logger::error('Char map encryption failed: ' . openssl_error_string());
+                return [];
+            }
+
+            // Return hex-encoded key, iv, and ciphertext+tag for Web Crypto API
+            return [
+                'key' => bin2hex($key),
+                'iv' => bin2hex($iv),
+                'data' => bin2hex($ciphertext . $tag),
+            ];
+        } catch (\Throwable $e) {
+            Logger::error('Char map generation failed: ' . $e->getMessage());
+            return [];
+        }
+    }
+
     public function getCurrentClientInfo(): array
     {
         return [
