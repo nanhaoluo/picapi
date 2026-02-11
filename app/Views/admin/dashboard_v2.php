@@ -277,10 +277,10 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 				<div class="table-container">
 					<table id="users-table">
 						<thead>
-							<tr><th>ID</th><th>分类名称</th><th class="mobile-hide">创建时间</th><th>操作</th></tr>
+							<tr><th>ID</th><th>分类名称</th><th>账号状态</th><th>自适应</th><th>安全模式</th><th class="mobile-hide">创建时间</th><th>操作</th></tr>
 						</thead>
 						<tbody>
-							<tr><td colspan="4" style="text-align:center;padding:40px;">
+							<tr><td colspan="7" style="text-align:center;padding:40px;">
 								<div class="skeleton" style="width:120px;height:16px;margin:0 auto;border-radius:var(--radius-sm);"></div>
 							</td></tr>
 						</tbody>

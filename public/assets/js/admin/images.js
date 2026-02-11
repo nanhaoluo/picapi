@@ -302,12 +302,51 @@ window.PicAPI.Images = {
     showContextMenu(event, hash, username, type, isRedirect) {
         event.preventDefault();
         const menu = document.getElementById('imageContextMenu');
-        this.contextMenuData = { hash, username, type, isRedirect };
-        
+
+        // Find image data to get low-res info
+        const imgData = this.currentImages.find(i => i.hash === hash);
+        const isLowRes = imgData ? !!imgData.is_low_res : false;
+        const lowResAllowed = imgData ? !!imgData.low_res_allowed : false;
+
+        this.contextMenuData = { hash, username, type, isRedirect, isLowRes, lowResAllowed };
+
+        // Build dynamic menu items for low-res
+        const lowResItems = menu.querySelectorAll('.context-menu-lowres');
+        for (let i = 0; i < lowResItems.length; i++) {
+            lowResItems[i].remove();
+        }
+
+        if (isLowRes) {
+            const divider = document.createElement('div');
+            divider.className = 'context-menu-divider context-menu-lowres';
+
+            const item = document.createElement('div');
+            item.className = 'context-menu-item context-menu-lowres';
+
+            if (lowResAllowed) {
+                item.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg><span>取消允许展示</span>';
+                item.onclick = () => { this.disallowLowRes(hash); this.closeContextMenu(); };
+            } else {
+                item.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><span>允许展示</span>';
+                item.onclick = () => { this.allowLowRes(hash); this.closeContextMenu(); };
+            }
+
+            // Insert before the last divider (before delete)
+            const lastDivider = menu.querySelectorAll('.context-menu-divider');
+            const insertBefore = lastDivider.length > 0 ? lastDivider[lastDivider.length - 1] : null;
+            if (insertBefore) {
+                menu.insertBefore(divider, insertBefore);
+                menu.insertBefore(item, insertBefore);
+            } else {
+                menu.appendChild(divider);
+                menu.appendChild(item);
+            }
+        }
+
         menu.style.left = event.pageX + 'px';
         menu.style.top = event.pageY + 'px';
         menu.classList.add('active');
-        
+
         setTimeout(() => {
             document.addEventListener('click', () => this.closeContextMenu());
         }, 0);
@@ -374,21 +413,72 @@ window.PicAPI.Images = {
     },
 
     async restoreImage(hash) {
-        const res = await fetch('/api/admin/images/restore', { method: 'POST', body: JSON.stringify({ hash }) });
-        if ((await res.json()).success) {
-            PicAPI.UI.showToast('已恢复');
-            this.loadImages(1);
-            if (PicAPI.Stats && PicAPI.Stats.loadStats) PicAPI.Stats.loadStats();
+        if (!hash) {
+            console.error('restoreImage: invalid hash');
+            return;
+        }
+
+        try {
+            const res = await fetch('/api/admin/images/restore', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
+                body: JSON.stringify({ hash })
+            });
+
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
+
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('已恢复', 'success');
+                this.loadImages(1);
+                if (PicAPI.Stats && PicAPI.Stats.loadStats) PicAPI.Stats.loadStats();
+            } else {
+                PicAPI.UI.showToast(data.error || '恢复失败', 'error');
+            }
+        } catch (e) {
+            console.error('restoreImage failed:', e);
+            PicAPI.UI.showToast('网络错误', 'error');
         }
     },
 
     async destroyImage(hash) {
+        if (!hash) {
+            console.error('destroyImage: invalid hash');
+            return;
+        }
+
         if (!confirm('确定要彻底删除吗？此操作不可恢复！')) return;
-        const res = await fetch('/api/admin/images/destroy', { method: 'POST', body: JSON.stringify({ hash }) });
-        if ((await res.json()).success) {
-            PicAPI.UI.showToast('已彻底删除');
-            this.loadImages(1);
-            if (PicAPI.Stats && PicAPI.Stats.loadStats) PicAPI.Stats.loadStats();
+
+        try {
+            const res = await fetch('/api/admin/images/destroy', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
+                body: JSON.stringify({ hash })
+            });
+
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
+
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('已彻底删除', 'success');
+                this.loadImages(1);
+                if (PicAPI.Stats && PicAPI.Stats.loadStats) PicAPI.Stats.loadStats();
+            } else {
+                PicAPI.UI.showToast(data.error || '删除失败', 'error');
+            }
+        } catch (e) {
+            console.error('destroyImage failed:', e);
+            PicAPI.UI.showToast('网络错误', 'error');
         }
     },
 
@@ -754,24 +844,68 @@ window.PicAPI.Images = {
     },
 
     async allowLowRes(hash) {
-        const r = await fetch('/api/admin/images/lowres/allow', { method: 'POST', body: JSON.stringify({ hash }) });
-        const d = await r.json();
-        if (d.success) { 
-            PicAPI.UI.showToast('已允许展示'); 
-            this.loadImages(1); 
-        } else { 
-            PicAPI.UI.showToast(d.error || '操作失败', 'error'); 
+        if (!hash) {
+            console.error('allowLowRes: invalid hash');
+            return;
+        }
+
+        try {
+            const res = await fetch('/api/admin/images/lowres/allow', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
+                body: JSON.stringify({ hash })
+            });
+
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
+
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('已允许展示', 'success');
+                this.loadImages(1);
+            } else {
+                PicAPI.UI.showToast(data.error || '操作失败', 'error');
+            }
+        } catch (e) {
+            console.error('allowLowRes failed:', e);
+            PicAPI.UI.showToast('网络错误', 'error');
         }
     },
 
     async disallowLowRes(hash) {
-        const r = await fetch('/api/admin/images/lowres/disallow', { method: 'POST', body: JSON.stringify({ hash }) });
-        const d = await r.json();
-        if (d.success) { 
-            PicAPI.UI.showToast('已取消允许'); 
-            this.loadImages(1); 
-        } else { 
-            PicAPI.UI.showToast(d.error || '操作失败', 'error'); 
+        if (!hash) {
+            console.error('disallowLowRes: invalid hash');
+            return;
+        }
+
+        try {
+            const res = await fetch('/api/admin/images/lowres/disallow', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
+                body: JSON.stringify({ hash })
+            });
+
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
+
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('已取消允许', 'success');
+                this.loadImages(1);
+            } else {
+                PicAPI.UI.showToast(data.error || '操作失败', 'error');
+            }
+        } catch (e) {
+            console.error('disallowLowRes failed:', e);
+            PicAPI.UI.showToast('网络错误', 'error');
         }
     },
 

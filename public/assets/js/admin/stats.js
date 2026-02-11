@@ -624,16 +624,24 @@ PicAPI.AccessStats = {
 	},
 
 	async cleanupLogs() {
-		if (!confirm('确定要清理过期访问日志吗？')) return;
+		if (!confirm('确定清理30天前的访问日志？')) return;
 
 		try {
 			const res = await fetch('/api/admin/access-stats/cleanup', {
 				method: 'POST',
-				headers: { 'X-CSRF-Token': PicAPI.State?.csrfToken || '' }
+				headers: {
+					'Content-Type': 'application/json',
+					'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+				}
 			});
+
+			if (!res.ok) {
+				throw new Error('HTTP ' + res.status);
+			}
+
 			const data = await res.json();
 			if (data.success) {
-				PicAPI.UI.showToast('日志清理完成，删除 ' + (data.deleted || 0) + ' 条', 'success');
+				PicAPI.UI.showToast('已清理 ' + (data.deleted || 0) + ' 条过期日志', 'success');
 				this.loadStats();
 			} else {
 				PicAPI.UI.showToast(data.error || '清理失败', 'error');

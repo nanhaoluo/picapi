@@ -9,81 +9,261 @@ PicAPI.UserManager = {
     users: [],
     apiItems: [],
     apiPreviewObserver: null,
-    
+
     /**
      * 加载用户列表
      */
     async loadUsers(page = 1) {
         this.currentPage = page;
-        
+
         // Show skeleton loading
         const tbody = document.querySelector('#users-table tbody');
         if (tbody) {
-            tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:40px;"><div class="skeleton" style="width:200px;height:16px;margin:0 auto;border-radius:var(--radius-sm);"></div></td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:40px;"><div class="skeleton" style="width:200px;height:16px;margin:0 auto;border-radius:var(--radius-sm);"></div></td></tr>';
         }
 
         try {
             const searchEl = document.getElementById('user-search');
             const search = searchEl?.value || '';
-            
-            const res = await fetch(`/api/admin/users?page=${page}&limit=10&search=${encodeURIComponent(search)}`);
+
+            const res = await fetch('/api/admin/users?page=' + page + '&limit=10&search=' + encodeURIComponent(search));
             const data = await res.json();
-            
+
             this.users = (data.users || []).filter(u => u.role !== 'admin');
             this.renderUsers(this.users, data.page, data.pages);
             this.renderApiOverview(this.users);
             this.updateUserFilters(this.users);
-            
+
         } catch (error) {
             console.error('加载用户失败:', error);
             PicAPI.UI.showToast('加载用户失败', 'error');
         }
     },
-    
+
     /**
-     * 渲染用户表格
+     * 渲染用户表格（7列：ID、分类名称、账号状态、自适应、安全模式、创建时间、操作）
      */
     renderUsers(users, currentPage, totalPages) {
         const tbody = document.querySelector('#users-table tbody');
         if (!tbody) return;
-        
+
         tbody.innerHTML = users.map(u => {
             const canDelete = u.id !== PicAPI.State.currentUserId;
-            
+            const uid = parseInt(u.id, 10);
+
+            // Password display for first-login accounts
             let passwordDisplay = '';
-            // 当没有第一次登陆并修改密码，则在分类列表的分类名称右侧增加密码显示“密码：xxx”
             if (u.first_login_reset_required == 1 && u.temp_password) {
-                passwordDisplay = ` <span style="color:#d32f2f; font-weight:bold; font-size:12px; margin-left:8px; background:#ffebee; padding:2px 6px; border-radius:4px;">密码：${this.escapeHtml(u.temp_password)}</span>`;
+                passwordDisplay = ' <span style="color:#d32f2f;font-weight:bold;font-size:12px;margin-left:8px;background:#ffebee;padding:2px 6px;border-radius:4px;">密码：' + this.escapeHtml(u.temp_password) + '</span>';
             }
 
-            return `
-                <tr>
-                    <td>${u.id}</td>
-                    <td>${this.escapeHtml(u.username)}${passwordDisplay}</td>
-                    <td class="mobile-hide">${u.created_at || '-'}</td>
-                    <td>
-                        <div style="display: flex; gap: 8px;">
-                            <button class="btn btn-sm" onclick="PicAPI.UserManager.openEditModal(${u.id}, '${this.escapeHtml(u.username)}')">重命名</button>
-                            ${canDelete ? `<button class="btn btn-sm btn-danger" onclick="PicAPI.UserManager.deleteUser(${u.id})">删除</button>` : '<span style="color: var(--md-primary); font-size: 12px;">当前账号</span>'}
-                        </div>
-                    </td>
-                </tr>
-            `;
+            // Account status badge
+            const accountBadge = u.is_account
+                ? '<span class="badge-account">账号</span>'
+                : '<span class="badge-category-only">仅分类</span>';
+
+            // Adaptive toggle
+            const adaptiveChecked = u.adaptive_enabled == 1 ? ' checked' : '';
+            const adaptiveToggle = '<label class="toggle-switch">' +
+                '<input type="checkbox" data-toggle="adaptive" data-user-id="' + uid + '"' + adaptiveChecked + '>' +
+                '<span class="toggle-slider"></span></label>';
+
+            // Secure mode toggle
+            const secureChecked = u.secure_mode == 1 ? ' checked' : '';
+            const secureToggle = '<label class="toggle-switch">' +
+                '<input type="checkbox" data-toggle="secure-mode" data-user-id="' + uid + '"' + secureChecked + '>' +
+                '<span class="toggle-slider"></span></label>';
+
+            // Action buttons
+            let actions = '<button class="btn btn-sm" onclick="PicAPI.UserManager.openEditModal(' + uid + ', \'' + this.escapeHtml(u.username) + '\')">重命名</button>';
+            if (u.is_account) {
+                actions += '<button class="btn btn-sm" onclick="PicAPI.UserManager.resetUserPassword(' + uid + ')">重置密码</button>';
+            }
+            if (canDelete) {
+                actions += '<button class="btn btn-sm btn-danger" onclick="PicAPI.UserManager.deleteUser(' + uid + ')">删除</button>';
+            } else {
+                actions += '<span style="color:var(--md-primary);font-size:12px;">当前账号</span>';
+            }
+
+            return '<tr>' +
+                '<td>' + uid + '</td>' +
+                '<td>' + this.escapeHtml(u.username) + passwordDisplay + '</td>' +
+                '<td>' + accountBadge + '</td>' +
+                '<td>' + adaptiveToggle + '</td>' +
+                '<td>' + secureToggle + '</td>' +
+                '<td class="mobile-hide">' + (u.created_at || '-') + '</td>' +
+                '<td><div style="display:flex;gap:8px;">' + actions + '</div></td>' +
+                '</tr>';
         }).join('');
-        
-        // 渲染分页
+
+        // Bind toggle events via event delegation
+        this._bindToggleEvents(tbody);
+
+        // Render pagination
         const pagination = document.getElementById('users-pagination');
         if (pagination && totalPages > 1) {
             let html = '';
             for (let i = 1; i <= totalPages; i++) {
-                html += `<button class="page-item ${i === currentPage ? 'active' : ''}" onclick="PicAPI.UserManager.loadUsers(${i})">${i}</button>`;
+                html += '<button class="page-item ' + (i === currentPage ? 'active' : '') + '" onclick="PicAPI.UserManager.loadUsers(' + i + ')">' + i + '</button>';
             }
             pagination.innerHTML = html;
         } else if (pagination) {
             pagination.innerHTML = '';
         }
     },
-    
+
+    /**
+     * Bind toggle switch events via event delegation
+     * @private
+     */
+    _bindToggleEvents(tbody) {
+        if (!tbody) return;
+        tbody.addEventListener('change', (e) => {
+            const input = e.target;
+            if (!input || input.tagName !== 'INPUT' || input.type !== 'checkbox') return;
+
+            const toggleType = input.dataset.toggle;
+            const userId = parseInt(input.dataset.userId, 10);
+            if (!toggleType || isNaN(userId)) return;
+
+            if (toggleType === 'adaptive') {
+                this.toggleAdaptive(userId, input.checked);
+            } else if (toggleType === 'secure-mode') {
+                this.toggleSecureMode(userId, input.checked);
+            }
+        });
+    },
+
+    /**
+     * Toggle adaptive mode for a user
+     */
+    async toggleAdaptive(userId, enabled) {
+        if (!userId || isNaN(userId)) {
+            console.error('toggleAdaptive: invalid userId');
+            return;
+        }
+
+        try {
+            const res = await fetch('/api/admin/users/adaptive', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
+                body: JSON.stringify({ id: userId, adaptive_enabled: enabled ? 1 : 0 })
+            });
+
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
+
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('自适应模式已更新', 'success');
+                this.loadUsers(this.currentPage);
+            } else {
+                PicAPI.UI.showToast(data.error || '更新失败', 'error');
+                this._revertToggle('adaptive', userId, !enabled);
+            }
+        } catch (error) {
+            console.error('toggleAdaptive failed:', error);
+            PicAPI.UI.showToast('网络错误', 'error');
+            this._revertToggle('adaptive', userId, !enabled);
+        }
+    },
+
+    /**
+     * Toggle secure mode for a user
+     */
+    async toggleSecureMode(userId, enabled) {
+        if (!userId || isNaN(userId)) {
+            console.error('toggleSecureMode: invalid userId');
+            return;
+        }
+
+        try {
+            const res = await fetch('/api/admin/users/secure-mode', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
+                body: JSON.stringify({ id: userId, secure_mode: enabled ? 1 : 0 })
+            });
+
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
+
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('安全模式已更新', 'success');
+                this.loadUsers(this.currentPage);
+            } else {
+                PicAPI.UI.showToast(data.error || '更新失败', 'error');
+                this._revertToggle('secure-mode', userId, !enabled);
+            }
+        } catch (error) {
+            console.error('toggleSecureMode failed:', error);
+            PicAPI.UI.showToast('网络错误', 'error');
+            this._revertToggle('secure-mode', userId, !enabled);
+        }
+    },
+
+    /**
+     * Revert a toggle checkbox to previous state on failure
+     * @private
+     */
+    _revertToggle(toggleType, userId, revertValue) {
+        const checkbox = document.querySelector(
+            'input[data-toggle="' + toggleType + '"][data-user-id="' + userId + '"]'
+        );
+        if (checkbox) {
+            checkbox.checked = revertValue;
+        }
+    },
+
+    /**
+     * Reset user password
+     */
+    async resetUserPassword(userId) {
+        if (!userId || isNaN(userId)) {
+            console.error('resetUserPassword: invalid userId');
+            return;
+        }
+
+        if (!confirm('确定要重置该分类的密码吗？')) return;
+
+        try {
+            const res = await fetch('/api/admin/users/reset-password', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
+                body: JSON.stringify({ id: userId })
+            });
+
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
+
+            const data = await res.json();
+            if (data.success) {
+                const msg = data.new_password
+                    ? '密码已重置，新密码：' + data.new_password
+                    : '密码重置成功';
+                PicAPI.UI.showToast(msg, 'success');
+                this.loadUsers(this.currentPage);
+            } else {
+                PicAPI.UI.showToast(data.error || '重置失败', 'error');
+            }
+        } catch (error) {
+            console.error('resetUserPassword failed:', error);
+            PicAPI.UI.showToast('网络错误', 'error');
+        }
+    },
+
     /**
      * 渲染API概览（带搜索/筛选）
      */
@@ -141,7 +321,7 @@ PicAPI.UserManager = {
         const stamp = forceRefresh ? Date.now() : null;
         grid.innerHTML = filtered.map(item => {
             if (stamp) {
-                item.previewUrl = `/imgadmin/preview/${item.encodedUsername}/${item.type}?t=${stamp}`;
+                item.previewUrl = '/imgadmin/preview/' + item.encodedUsername + '/' + item.type + '?t=' + stamp;
             }
             return this.renderApiCard(item);
         }).join('');
@@ -158,8 +338,8 @@ PicAPI.UserManager = {
             const username = u?.username || '';
             const encodedUsername = encodeURIComponent(username);
             types.forEach(type => {
-                const path = `/${encodedUsername}/${type}`;
-                const title = `随机图片 · ${username} · ${type.toUpperCase()}`;
+                const path = '/' + encodedUsername + '/' + type;
+                const title = '随机图片 · ' + username + ' · ' + type.toUpperCase();
                 items.push({
                     username,
                     encodedUsername,
@@ -167,7 +347,7 @@ PicAPI.UserManager = {
                     path,
                     title,
                     titleEncoded: encodeURIComponent(title),
-                    previewUrl: `/imgadmin/preview/${encodedUsername}/${type}?t=${stamp}`
+                    previewUrl: '/imgadmin/preview/' + encodedUsername + '/' + type + '?t=' + stamp
                 });
             });
         });
@@ -175,30 +355,25 @@ PicAPI.UserManager = {
     },
 
     renderApiCard(item) {
-        return `
-            <div class="api-card">
-                <div class="api-preview">
-                    <img data-src="${item.previewUrl}" 
-                         src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" 
-                         loading="lazy" decoding="async"
-                         onclick="PicAPI.UserManager.refreshApiPreview(this, '${item.encodedUsername}', '${item.type}')"
-                         title="点击刷新"
-                         style="cursor: pointer;">
-                </div>
-                <div class="api-info">
-                    <div class="api-title">${this.escapeHtml(item.title)}</div>
-                    <div class="api-code">GET ${item.path}</div>
-                    <div class="api-actions">
-                        <button class="btn btn-sm" onclick="PicAPI.UserManager.copyApiEndpoint('${item.path}')">复制接口</button>
-                        <button class="btn btn-sm" onclick="PicAPI.UserManager.copyApiUrl('${item.path}')">复制完整</button>
-                        <button class="btn btn-sm" onclick="PicAPI.UserManager.copyApiMarkdown('${item.path}', '${item.titleEncoded}')">复制Markdown</button>
-                        <button class="btn btn-sm" onclick="PicAPI.UserManager.copyApiHtml('${item.path}', '${item.titleEncoded}')">复制HTML</button>
-                        <button class="btn btn-sm" onclick="PicAPI.UserManager.copyApiCurl('${item.path}')">复制CURL</button>
-                        <button class="btn btn-sm" onclick="PicAPI.UserManager.openApiEndpoint('${item.path}')">打开</button>
-                    </div>
-                </div>
-            </div>
-        `;
+        return '<div class="api-card">' +
+            '<div class="api-preview">' +
+            '<img data-src="' + item.previewUrl + '" ' +
+            'src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" ' +
+            'loading="lazy" decoding="async" ' +
+            'onclick="PicAPI.UserManager.refreshApiPreview(this, \'' + item.encodedUsername + '\', \'' + item.type + '\')" ' +
+            'title="点击刷新" style="cursor:pointer;">' +
+            '</div>' +
+            '<div class="api-info">' +
+            '<div class="api-title">' + this.escapeHtml(item.title) + '</div>' +
+            '<div class="api-code">GET ' + item.path + '</div>' +
+            '<div class="api-actions">' +
+            '<button class="btn btn-sm" onclick="PicAPI.UserManager.copyApiEndpoint(\'' + item.path + '\')">复制接口</button>' +
+            '<button class="btn btn-sm" onclick="PicAPI.UserManager.copyApiUrl(\'' + item.path + '\')">复制完整</button>' +
+            '<button class="btn btn-sm" onclick="PicAPI.UserManager.copyApiMarkdown(\'' + item.path + '\', \'' + item.titleEncoded + '\')">复制Markdown</button>' +
+            '<button class="btn btn-sm" onclick="PicAPI.UserManager.copyApiHtml(\'' + item.path + '\', \'' + item.titleEncoded + '\')">复制HTML</button>' +
+            '<button class="btn btn-sm" onclick="PicAPI.UserManager.copyApiCurl(\'' + item.path + '\')">复制CURL</button>' +
+            '<button class="btn btn-sm" onclick="PicAPI.UserManager.openApiEndpoint(\'' + item.path + '\')">打开</button>' +
+            '</div></div></div>';
     },
 
     initApiPreviewLazyLoad() {
@@ -239,7 +414,7 @@ PicAPI.UserManager = {
 
     refreshApiPreview(img, username, type) {
         if (!img) return;
-        const src = `/imgadmin/preview/${username}/${type}?t=${Date.now()}`;
+        const src = '/imgadmin/preview/' + username + '/' + type + '?t=' + Date.now();
         const preview = img.closest('.api-preview');
         if (preview) preview.classList.remove('loaded');
         img.onload = () => {
@@ -266,7 +441,7 @@ PicAPI.UserManager = {
         if (!PicAPI.Utils?.copyToClipboard) return;
         const title = decodeURIComponent(titleEncoded || '');
         const url = this.getApiUrl(path);
-        const text = `![${title}](${url})`;
+        const text = '![' + title + '](' + url + ')';
         const ok = await PicAPI.Utils.copyToClipboard(text);
         PicAPI.UI.showToast(ok ? '已复制Markdown' : '复制失败', ok ? 'success' : 'error');
     },
@@ -275,7 +450,7 @@ PicAPI.UserManager = {
         if (!PicAPI.Utils?.copyToClipboard) return;
         const title = decodeURIComponent(titleEncoded || '');
         const url = this.getApiUrl(path);
-        const text = `<img src="${url}" alt="${this.escapeHtml(title)}">`;
+        const text = '<img src="' + url + '" alt="' + this.escapeHtml(title) + '">';
         const ok = await PicAPI.Utils.copyToClipboard(text);
         PicAPI.UI.showToast(ok ? '已复制HTML' : '复制失败', ok ? 'success' : 'error');
     },
@@ -283,7 +458,7 @@ PicAPI.UserManager = {
     async copyApiCurl(path) {
         if (!PicAPI.Utils?.copyToClipboard) return;
         const url = this.getApiUrl(path);
-        const text = `curl -L "${url}"`;
+        const text = 'curl -L "' + url + '"';
         const ok = await PicAPI.Utils.copyToClipboard(text);
         PicAPI.UI.showToast(ok ? '已复制CURL' : '复制失败', ok ? 'success' : 'error');
     },
@@ -294,9 +469,9 @@ PicAPI.UserManager = {
     },
 
     getApiUrl(path) {
-        return `${window.location.origin}${path}`;
+        return window.location.origin + path;
     },
-    
+
     /**
      * 更新用户筛选下拉框
      */
@@ -305,18 +480,18 @@ PicAPI.UserManager = {
         const imageUserFilter = document.getElementById('image-user-filter');
         if (imageUserFilter) {
             const savedUser = localStorage.getItem('imageUser');
-            imageUserFilter.innerHTML = '<option value="">选择分类</option>' + 
-                users.map(u => `<option value="${u.username}" ${u.username === savedUser ? 'selected' : ''}>${u.username}</option>`).join('');
+            imageUserFilter.innerHTML = '<option value="">选择分类</option>' +
+                users.map(u => '<option value="' + u.username + '"' + (u.username === savedUser ? ' selected' : '') + '>' + u.username + '</option>').join('');
         }
-        
+
         // 上传模态框的用户选择
         const uploadUserId = document.getElementById('upload-user-id');
         if (uploadUserId) {
-            uploadUserId.innerHTML = '<option value="">-- 请选择分类 --</option>' + 
-                users.map(u => `<option value="${u.id}">${u.username}</option>`).join('');
+            uploadUserId.innerHTML = '<option value="">-- 请选择分类 --</option>' +
+                users.map(u => '<option value="' + u.id + '">' + u.username + '</option>').join('');
         }
     },
-    
+
     /**
      * 打开新增分类模态框
      */
@@ -324,7 +499,7 @@ PicAPI.UserManager = {
         document.getElementById('new-username').value = '';
         PicAPI.UI.showModal('userModal');
     },
-    
+
     /**
      * 创建分类
      */
@@ -337,40 +512,44 @@ PicAPI.UserManager = {
             PicAPI.UI.showToast('请输入分类名称', 'error');
             return;
         }
-        
+
         try {
             const res = await fetch('/api/admin/users/create', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ 
+                body: JSON.stringify({
                     username,
                     is_account: isAccount,
                     password: password
                 })
             });
             const data = await res.json();
-            
+
             if (data.success) {
                 if (data.generated_password) {
-                     alert(`用户创建成功！\n随机生成的密码：${data.generated_password}\n请务必记录，因为首次登录需要使用它。`);
+                    alert('用户创建成功！\n随机生成的密码：' + data.generated_password + '\n请务必记录，因为首次登录需要使用它。');
                 } else {
-                     PicAPI.UI.showToast('分类创建成功', 'success');
+                    PicAPI.UI.showToast('分类创建成功', 'success');
                 }
                 PicAPI.UI.closeModal('userModal');
                 this.loadUsers(1);
-                
+
                 // Reset form
-                if(document.getElementById('new-username')) document.getElementById('new-username').value = '';
-                if(document.getElementById('new-password')) document.getElementById('new-password').value = '';
-                if(document.getElementById('new-is-account')) document.getElementById('new-is-account').checked = true;
+                const nameEl = document.getElementById('new-username');
+                if (nameEl) nameEl.value = '';
+                const pwdEl = document.getElementById('new-password');
+                if (pwdEl) pwdEl.value = '';
+                const accEl = document.getElementById('new-is-account');
+                if (accEl) accEl.checked = true;
             } else {
                 PicAPI.UI.showToast(data.error || '创建失败', 'error');
             }
         } catch (error) {
+            console.error('createUser failed:', error);
             PicAPI.UI.showToast('网络错误', 'error');
         }
     },
-    
+
     /**
      * 打开编辑分类模态框
      */
@@ -379,19 +558,19 @@ PicAPI.UserManager = {
         document.getElementById('edit-username').value = username;
         PicAPI.UI.showModal('editUserModal');
     },
-    
+
     /**
      * 保存编辑
      */
     async saveEdit() {
         const id = parseInt(document.getElementById('edit-user-id')?.value);
         const username = document.getElementById('edit-username')?.value.trim();
-        
+
         if (!username) {
             PicAPI.UI.showToast('请输入分类名称', 'error');
             return;
         }
-        
+
         try {
             const res = await fetch('/api/admin/users/update', {
                 method: 'POST',
@@ -399,7 +578,7 @@ PicAPI.UserManager = {
                 body: JSON.stringify({ id, username })
             });
             const data = await res.json();
-            
+
             if (data.success) {
                 PicAPI.UI.showToast('分类重命名成功', 'success');
                 PicAPI.UI.closeModal('editUserModal');
@@ -408,16 +587,17 @@ PicAPI.UserManager = {
                 PicAPI.UI.showToast(data.error || '更新失败', 'error');
             }
         } catch (error) {
+            console.error('saveEdit failed:', error);
             PicAPI.UI.showToast('网络错误', 'error');
         }
     },
-    
+
     /**
      * 删除分类
      */
     async deleteUser(id) {
         if (!confirm('确定要删除该分类吗？该操作不可恢复！')) return;
-        
+
         try {
             const res = await fetch('/api/admin/users/delete', {
                 method: 'POST',
@@ -425,7 +605,7 @@ PicAPI.UserManager = {
                 body: JSON.stringify({ id })
             });
             const data = await res.json();
-            
+
             if (data.success) {
                 PicAPI.UI.showToast('分类删除成功', 'success');
                 this.loadUsers(1);
@@ -433,10 +613,11 @@ PicAPI.UserManager = {
                 PicAPI.UI.showToast(data.error || '删除失败', 'error');
             }
         } catch (error) {
+            console.error('deleteUser failed:', error);
             PicAPI.UI.showToast('网络错误', 'error');
         }
     },
-    
+
     /**
      * HTML转义
      */
