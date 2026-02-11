@@ -1558,7 +1558,6 @@ select {
 .fw-cfg-row {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
 	gap: 12px;
 	padding: 8px 0;
 	min-height: 40px;
@@ -1568,7 +1567,7 @@ select {
 	font-size: 14px;
 	color: var(--md-on-surface);
 	flex-shrink: 0;
-	min-width: 120px;
+	width: 130px;
 }
 
 .fw-cfg-input-wrap {
