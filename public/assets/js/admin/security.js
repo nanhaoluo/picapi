@@ -14,62 +14,252 @@ PicAPI.Security = {
 	_encryptionSeed: 0,
 	_charMap: null,
 	_reverseCharMap: null,
+	_certInfo: null,
+	_fingerprint: '',
+	_accessControlInitialized: false,
 
 	// Token renewal constants
 	RENEWAL_CHECK_INTERVAL: 1000,
 	RENEWAL_THRESHOLD: 5000,
 
 	/**
-	 * Initialize access control view
+	 * Initialize access control view - full SSL handshake flow (matching V1)
+	 * Steps: revoke old token -> fingerprint -> cert info -> client encrypt -> request token -> show UI
 	 */
 	async initAccessControl() {
 		const container = document.getElementById('access-control-content');
 		if (!container) return;
 
-		// Show skeleton loading
-		container.innerHTML = '<div class="glass-card" style="text-align:center;padding:40px;"><div class="skeleton" style="width:200px;height:16px;margin:0 auto;border-radius:var(--radius-sm);"></div></div>';
+		// Initialize encrypted storage
+		if (PicAPI.EncryptedStorage) {
+			await PicAPI.EncryptedStorage.init();
+		}
 
-		try {
-			// Initialize encrypted storage
-			if (PicAPI.EncryptedStorage) {
-				await PicAPI.EncryptedStorage.init();
-			}
+		// Revoke old token from previous session (matching V1 flow)
+		await this._revokeOldToken();
 
-			// Request security token first
-			let tokenOk = false;
-			try {
-				const tokenRes = await PicAPI.API.post('/api/admin/security/token', {});
-				if (tokenRes && tokenRes.token_id) {
-					tokenOk = true;
-					this._applyTokenResponse(tokenRes);
-				} else {
-					console.error('Token response missing token_id:', tokenRes);
+		// If already initialized and token still valid, just refresh data
+		if (this._accessControlInitialized && PicAPI.State.securityToken) {
+			const expTime = PicAPI.State.tokenExpirationTime;
+			if (expTime && expTime > Date.now()) {
+				try {
+					await this._loadFirewallConfig(container);
+					this.loadAdmins();
+				} catch (e) {
+					console.error('Data refresh failed:', e);
 				}
-			} catch (tokenErr) {
-				console.error('Security token request failed:', tokenErr);
-			}
-
-			if (!tokenOk) {
-				// Token failed but still try to show the page
-				console.warn('initAccessControl: proceeding without security token');
-			}
-
-			// Load firewall configuration
-			await this._loadFirewallConfig(container);
-
-			// Load admin users list
-			this.loadAdmins();
-
-			// Apply copy protection to access control area
-			this._applyCopyProtection(container);
-		} catch (error) {
-			console.error('Access control init failed:', error);
-			container.innerHTML = '<div class="glass-card" style="text-align:center;padding:40px;"><p style="color:var(--md-error);">加载访问控制失败</p><button class="btn btn-primary" id="access-control-retry-btn" style="margin-top:16px;">重试</button></div>';
-			const retryBtn = document.getElementById('access-control-retry-btn');
-			if (retryBtn) {
-				retryBtn.addEventListener('click', () => PicAPI.Security.initAccessControl());
+				return;
 			}
 		}
+
+		// Show SSL handshake stage UI
+		this._showSSLHandshakeStage(container);
+
+		try {
+			// Step 1: Generate client fingerprint
+			this._updateHandshakeStatus('正在生成客户端指纹...');
+			const fingerprint = (PicAPI.Crypto && PicAPI.Crypto._initialized)
+				? await PicAPI.Crypto.getFingerprint()
+				: '';
+
+			// Step 2: Collect HTTPS certificate info
+			this._updateHandshakeStatus('正在获取HTTPS证书信息...');
+			const certInfo = await this._getHTTPSCertificateInfo();
+
+			// Step 3: Prepare and encrypt request data
+			this._updateHandshakeStatus('正在加密请求数据...');
+			const requestData = {
+				fingerprint: fingerprint,
+				device_info: {
+					screen: screen.width + 'x' + screen.height,
+					timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+					language: navigator.language || ''
+				}
+			};
+
+			// Add cert info only in HTTPS environment
+			if (certInfo && certInfo.isSecure) {
+				requestData.cert_info = certInfo;
+			}
+
+			// Step 4: Client-side AES-GCM encryption (double encryption layer)
+			let body = requestData;
+			const headers = {
+				'Content-Type': 'application/json',
+				'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+			};
+
+			if (PicAPI.API && PicAPI.API._clientEncrypt) {
+				const encrypted = await PicAPI.API._clientEncrypt(requestData);
+				if (encrypted) {
+					body = encrypted;
+					headers['X-Client-Encrypted'] = '1';
+				} else {
+					headers['X-Client-Encrypted'] = '0';
+				}
+			}
+
+			// Step 5: Request SSL token
+			this._updateHandshakeStatus('正在请求SSL证书...');
+			const res = await fetch('/api/admin/security/token', {
+				method: 'POST',
+				headers: headers,
+				body: JSON.stringify(body)
+			});
+
+			const data = await res.json();
+			if (!data.success && !data.token_id) {
+				throw new Error(data.error || 'SSL握手失败');
+			}
+
+			this._updateHandshakeStatus('SSL证书验证成功，正在加载页面...');
+
+			// Apply token response (state, watermark, renewal, etc.)
+			this._applyTokenResponse(data);
+
+			// Store cert info for renewal use
+			this._certInfo = certInfo;
+			this._fingerprint = fingerprint;
+
+			// Load firewall configuration and admin list
+			await this._loadFirewallConfig(container);
+			this.loadAdmins();
+
+			// Apply copy protection
+			this._applyCopyProtection(container);
+
+			this._accessControlInitialized = true;
+
+		} catch (error) {
+			console.error('SSL握手失败:', error);
+			this._showSSLHandshakeError(container, error.message || '连接失败');
+		}
+	},
+
+	/**
+	 * Revoke old token from encrypted storage before requesting new one (matching V1)
+	 * @private
+	 */
+	async _revokeOldToken() {
+		if (!PicAPI.EncryptedStorage) return;
+
+		try {
+			const savedTokenId = await PicAPI.EncryptedStorage.getItem('sec_token_id');
+			if (savedTokenId) {
+				// Notify server to revoke old token via sendBeacon (fire-and-forget)
+				try {
+					const payload = JSON.stringify({ token_id: savedTokenId });
+					navigator.sendBeacon(
+						'/api/admin/security/token/revoke',
+						new Blob([payload], { type: 'application/json' })
+					);
+				} catch (e) {
+					// Ignore beacon failure
+				}
+			}
+		} catch (e) {
+			console.warn('Failed to load old token for revocation:', e);
+		}
+
+		// Clear stored token data
+		PicAPI.EncryptedStorage.removeItem('sec_token_id');
+		PicAPI.EncryptedStorage.removeItem('sec_token');
+	},
+
+	/**
+	 * Show SSL handshake progress stage UI
+	 * @param {HTMLElement} container
+	 * @private
+	 */
+	_showSSLHandshakeStage(container) {
+		if (!container) return;
+		container.innerHTML =
+			'<div id="ssl-handshake-stage" class="glass-card" style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:60px 24px;gap:16px;">' +
+			'<div class="skeleton" style="width:40px;height:40px;border-radius:50%;animation:pulse 1.5s infinite;"></div>' +
+			'<div id="ssl-handshake-status" style="font-size:14px;color:var(--md-on-surface-variant);">正在初始化安全连接...</div>' +
+			'</div>';
+	},
+
+	/**
+	 * Update SSL handshake status text
+	 * @param {string} text
+	 * @private
+	 */
+	_updateHandshakeStatus(text) {
+		const el = document.getElementById('ssl-handshake-status');
+		if (el) el.textContent = text;
+	},
+
+	/**
+	 * Show SSL handshake error with retry button
+	 * @param {HTMLElement} container
+	 * @param {string} message
+	 * @private
+	 */
+	_showSSLHandshakeError(container, message) {
+		if (!container) return;
+		container.innerHTML =
+			'<div class="glass-card" style="text-align:center;padding:48px 24px;">' +
+			'<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--md-error)" stroke-width="2" style="margin-bottom:16px;">' +
+			'<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>' +
+			'<h3 style="color:var(--md-error);margin:0 0 8px;">SSL握手失败</h3>' +
+			'<p style="color:var(--on-surface-variant);margin:0 0 24px;">' + PicAPI.Utils.escapeHtml(message) + '</p>' +
+			'<button class="btn btn-primary" id="ssl-handshake-retry-btn">重试</button>' +
+			'</div>';
+
+		const retryBtn = document.getElementById('ssl-handshake-retry-btn');
+		if (retryBtn) {
+			retryBtn.addEventListener('click', function() {
+				PicAPI.Security.initAccessControl();
+			});
+		}
+	},
+
+	/**
+	 * Collect HTTPS certificate and connection info (matching V1 getHTTPSCertificateInfo)
+	 * @returns {Promise<Object>} certificate info object
+	 * @private
+	 */
+	async _getHTTPSCertificateInfo() {
+		const certInfo = {
+			protocol: window.location.protocol,
+			isSecure: window.location.protocol === 'https:',
+			host: window.location.host,
+			port: window.location.port || (window.location.protocol === 'https:' ? '443' : '80')
+		};
+
+		try {
+			// TLS info via Performance API
+			if (typeof performance !== 'undefined' && performance.getEntriesByType) {
+				const perfEntries = performance.getEntriesByType('navigation');
+				if (perfEntries && perfEntries.length > 0) {
+					certInfo.nextHopProtocol = perfEntries[0].nextHopProtocol || '';
+				}
+			}
+
+			// CSP meta tag
+			const cspMeta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+			certInfo.csp = cspMeta ? cspMeta.content : '';
+
+			// Generate random certificate fingerprint
+			const randomBytes = new Uint8Array(32);
+			crypto.getRandomValues(randomBytes);
+
+			const uniqueStr = Date.now().toString() + Math.random().toString() + Array.from(randomBytes).join('');
+
+			if (window.crypto && window.crypto.subtle) {
+				const encoded = new TextEncoder().encode(uniqueStr);
+				const hashBuffer = await crypto.subtle.digest('SHA-256', encoded);
+				const hashArray = Array.from(new Uint8Array(hashBuffer));
+				certInfo.fingerprint = hashArray.map(function(b) { return b.toString(16).padStart(2, '0'); }).join('');
+			} else {
+				certInfo.fingerprint = Array.from(randomBytes).map(function(b) { return b.toString(16).padStart(2, '0'); }).join('');
+			}
+		} catch (e) {
+			certInfo.fingerprint = '';
+		}
+
+		return certInfo;
 	},
 
 	/**
@@ -1681,6 +1871,7 @@ PicAPI.Security = {
 
 	/**
 	 * Check token expiration and renew if needed
+	 * Uses client encryption and cert info (matching V1 setupTokenRenewal)
 	 * @private
 	 */
 	async _checkAndRenewToken() {
@@ -1695,7 +1886,8 @@ PicAPI.Security = {
 		if (remaining <= 0) {
 			this._stopTokenRenewal();
 			this._clearTokenState();
-			this._showTokenExpiredPrompt();
+			this._accessControlInitialized = false;
+			this._showSSLExpiredPrompt();
 			return;
 		}
 
@@ -1705,9 +1897,10 @@ PicAPI.Security = {
 		this._renewalBusy = true;
 
 		try {
-			const fingerprint = (PicAPI.Crypto && PicAPI.Crypto._initialized)
-				? await PicAPI.Crypto.getFingerprint()
-				: '';
+			const fingerprint = this._fingerprint
+				|| ((PicAPI.Crypto && PicAPI.Crypto._initialized)
+					? await PicAPI.Crypto.getFingerprint()
+					: '');
 
 			const token = PicAPI.State?.securityToken || '';
 			if (!token) {
@@ -1715,7 +1908,48 @@ PicAPI.Security = {
 				return;
 			}
 
-			const data = await PicAPI.API.renewSecurityToken(token, fingerprint);
+			// Prepare renewal request data (matching V1)
+			const requestData = {
+				token: token,
+				fingerprint: fingerprint
+			};
+
+			// Add cert info in HTTPS environment
+			const certInfo = this._certInfo || await this._getHTTPSCertificateInfo();
+			if (certInfo && certInfo.isSecure) {
+				requestData.cert_info = certInfo;
+			}
+
+			// Client-side AES-GCM encryption (matching V1 clientEncrypt)
+			let body = requestData;
+			const headers = {
+				'Content-Type': 'application/json',
+				'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+			};
+
+			if (PicAPI.API && PicAPI.API._clientEncrypt) {
+				const encrypted = await PicAPI.API._clientEncrypt(requestData);
+				if (encrypted) {
+					body = encrypted;
+					headers['X-Client-Encrypted'] = '1';
+				} else {
+					headers['X-Client-Encrypted'] = '0';
+				}
+			}
+
+			// Attach security token header
+			const secToken = PicAPI.State?.securityToken;
+			if (secToken) {
+				headers['X-Security-Token'] = secToken;
+			}
+
+			const res = await fetch('/api/admin/security/token/renew', {
+				method: 'POST',
+				headers: headers,
+				body: JSON.stringify(body)
+			});
+
+			const data = await res.json();
 
 			if (data && data.success) {
 				// Update token state
@@ -1769,23 +2003,30 @@ PicAPI.Security = {
 	},
 
 	/**
-	 * Show token expired prompt overlay
+	 * Show SSL expired prompt - full page overlay (matching V1 showSSLExpiredPrompt)
+	 * Replaces entire access control content with re-auth prompt
 	 * @private
 	 */
-	_showTokenExpiredPrompt() {
+	_showSSLExpiredPrompt() {
+		// Hide watermark
+		if (PicAPI.SecurityWatermark) {
+			PicAPI.SecurityWatermark.hide();
+		}
+
 		const container = document.getElementById('access-control-content');
 		if (!container) return;
 
 		container.innerHTML =
-			'<div class="glass-card" style="text-align:center;padding:48px 24px;">' +
-			'<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--md-error)" stroke-width="2" style="margin-bottom:16px;">' +
-			'<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>' +
-			'<h3 style="color:var(--md-error);margin:0 0 8px;">安全令牌已过期</h3>' +
-			'<p style="color:var(--on-surface-variant);margin:0 0 24px;">请重新获取令牌以继续操作</p>' +
-			'<button class="btn btn-primary" id="token-expired-retry-btn">重新获取</button>' +
+			'<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:300px;gap:20px;padding:40px;">' +
+			'<div style="font-size:48px;color:var(--md-error);font-weight:bold;">[!]</div>' +
+			'<div style="font-size:20px;font-weight:bold;color:var(--md-on-surface);">SSL证书已过期</div>' +
+			'<div style="font-size:14px;color:var(--md-on-surface-variant);text-align:center;max-width:400px;">' +
+			'您的SSL证书已过期，未保存的设置已丢弃。<br>请点击下方按钮重新获取SSL证书。' +
+			'</div>' +
+			'<button class="btn btn-primary" id="ssl-expired-retry-btn" style="margin-top:20px;">重新获取SSL证书</button>' +
 			'</div>';
 
-		const retryBtn = document.getElementById('token-expired-retry-btn');
+		const retryBtn = document.getElementById('ssl-expired-retry-btn');
 		if (retryBtn) {
 			retryBtn.addEventListener('click', function() {
 				PicAPI.Security.initAccessControl();
