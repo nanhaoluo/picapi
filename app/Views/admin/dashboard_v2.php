@@ -382,7 +382,7 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 					<button class="btn btn-sm btn-primary" onclick="PicAPI.UI.showModal('adminUserModal')">新增管理员</button>
 				</div>
 			</div>
-			<div style="padding:0 20px 20px;">
+			<div style="padding:0 24px 24px;">
 				<div id="access-control-content">
 					<div class="glass-card" style="text-align:center;padding:40px;">
 						<div class="skeleton" style="width:120px;height:16px;margin:0 auto;border-radius:var(--radius-sm);"></div>
