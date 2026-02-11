@@ -359,9 +359,29 @@ PicAPI.init = function(config = {}) {
     // 页面卸载时清理
     window.addEventListener('beforeunload', () => {
         if (this.State.currentView === 'access-control' && this.State.securityTokenId) {
-            const data = JSON.stringify({ token_id: this.State.securityTokenId });
-            navigator.sendBeacon('/api/admin/security/token/revoke', 
-                new Blob([data], { type: 'application/json' }));
+            const tokenId = this.State.securityTokenId;
+            const csrfToken = this.State.csrfToken || '';
+            const data = JSON.stringify({ token_id: tokenId });
+            // Use fetch with keepalive to support CSRF header (v1 parity)
+            try {
+                fetch('/api/admin/security/token/revoke', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': csrfToken
+                    },
+                    body: data,
+                    keepalive: true
+                });
+            } catch (e) {
+                // Fallback to sendBeacon
+                try {
+                    navigator.sendBeacon('/api/admin/security/token/revoke',
+                        new Blob([data], { type: 'application/json' }));
+                } catch (e2) {
+                    // Silent fail on page unload
+                }
+            }
         }
     });
     

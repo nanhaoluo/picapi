@@ -1279,7 +1279,7 @@ PicAPI.Security = {
 	},
 
 	/**
-	 * Create admin user
+	 * Create admin user (double-layer encryption)
 	 */
 	async createAdminUser() {
 		const username = (document.getElementById('admin-new-username')?.value || '').trim();
@@ -1296,47 +1296,61 @@ PicAPI.Security = {
 			return;
 		}
 
-		if (!password || password.length < 6) {
-			PicAPI.UI.showToast('密码长度至少 6 位', 'error');
-			return;
-		}
-
 		if (password !== confirm) {
 			PicAPI.UI.showToast('两次密码不一致', 'error');
 			return;
 		}
 
-		const strength = this.checkPasswordStrength(password);
-		if (strength.score < 2) {
-			PicAPI.UI.showToast('密码强度不足，请包含数字和大小写字母', 'error');
+		// Unified password policy: min 8 chars + digit + special char
+		if (typeof AdminSecurity !== 'undefined' && AdminSecurity.validatePassword) {
+			const validation = AdminSecurity.validatePassword(password);
+			if (!validation.valid) {
+				PicAPI.UI.showToast(validation.errors.join('; '), 'error');
+				return;
+			}
+		} else if (!password || password.length < 8) {
+			PicAPI.UI.showToast('密码长度至少 8 位', 'error');
 			return;
 		}
 
 		try {
-			let encryptedPwd = password;
-			if (PicAPI.Crypto && PicAPI.Crypto.encrypt) {
-				encryptedPwd = await PicAPI.Crypto.encrypt(password);
-			}
+			PicAPI.UI.showToast('正在加密密码...', 'info');
 
-			const res = await fetch('/api/admin/users/create', {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json',
-					'X-CSRF-Token': PicAPI.State?.csrfToken || ''
-				},
-				body: JSON.stringify({ username: username, password: encryptedPwd, is_account: true, role: 'admin' })
-			});
-			const data = await res.json();
-			if (data.success) {
-				PicAPI.UI.showToast('管理员创建成功', 'success');
-				PicAPI.UI.closeModal('adminUserModal');
-				this.loadAdmins();
+			// Double-layer encryption via AdminSecurity
+			if (typeof AdminSecurity !== 'undefined' && AdminSecurity.encryptAdminPassword) {
+				const encrypted = await AdminSecurity.encryptAdminPassword(password, 'create_admin');
+				const sslToken = AdminSecurity.getSSLToken() || '';
+
+				const res = await fetch('/api/admin/users/create', {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						'X-CSRF-Token': PicAPI.State?.csrfToken || '',
+						'X-Security-Token': sslToken
+					},
+					body: JSON.stringify({
+						username: username,
+						is_account: true,
+						role: 'admin',
+						operation_token_id: encrypted.operation_token_id,
+						encrypted_password: encrypted.encrypted_password
+					})
+				});
+				const data = await res.json();
+				if (data.success) {
+					PicAPI.UI.showToast('管理员创建成功', 'success');
+					PicAPI.UI.closeModal('adminUserModal');
+					this.loadAdmins();
+				} else {
+					PicAPI.UI.showToast(data.error || '创建失败', 'error');
+				}
 			} else {
-				PicAPI.UI.showToast(data.error || '创建失败', 'error');
+				console.error('AdminSecurity module not available');
+				PicAPI.UI.showToast('安全模块未加载，请刷新页面', 'error');
 			}
 		} catch (e) {
 			console.error('createAdminUser failed:', e);
-			PicAPI.UI.showToast('网络错误', 'error');
+			PicAPI.UI.showToast('操作失败: ' + (e.message || '网络错误'), 'error');
 		}
 	},
 
@@ -1386,53 +1400,64 @@ PicAPI.Security = {
 	},
 
 	/**
-	 * Submit reset admin password
+	 * Submit reset admin password (double-layer encryption)
 	 */
 	async submitResetAdminPassword() {
 		const adminId = document.getElementById('reset-admin-id')?.value;
 		const password = document.getElementById('reset-admin-password')?.value || '';
 		const confirm = document.getElementById('reset-admin-password-confirm')?.value || '';
 
-		if (!password || password.length < 6) {
-			PicAPI.UI.showToast('密码长度至少 6 位', 'error');
-			return;
-		}
-
 		if (password !== confirm) {
 			PicAPI.UI.showToast('两次密码不一致', 'error');
 			return;
 		}
 
-		const strength = this.checkPasswordStrength(password);
-		if (strength.score < 2) {
-			PicAPI.UI.showToast('密码强度不足', 'error');
+		// Unified password policy
+		if (typeof AdminSecurity !== 'undefined' && AdminSecurity.validatePassword) {
+			const validation = AdminSecurity.validatePassword(password);
+			if (!validation.valid) {
+				PicAPI.UI.showToast(validation.errors.join('; '), 'error');
+				return;
+			}
+		} else if (!password || password.length < 8) {
+			PicAPI.UI.showToast('密码长度至少 8 位', 'error');
 			return;
 		}
 
 		try {
-			let encryptedPwd = password;
-			if (PicAPI.Crypto && PicAPI.Crypto.encrypt) {
-				encryptedPwd = await PicAPI.Crypto.encrypt(password);
-			}
+			PicAPI.UI.showToast('正在加密密码...', 'info');
 
-			const res = await fetch('/api/admin/access-control/reset-admin-password', {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json',
-					'X-CSRF-Token': PicAPI.State?.csrfToken || ''
-				},
-				body: JSON.stringify({ id: parseInt(adminId, 10), password: encryptedPwd })
-			});
-			const data = await res.json();
-			if (data.success) {
-				PicAPI.UI.showToast('密码已重置', 'success');
-				PicAPI.UI.closeModal('resetAdminPwdModal');
+			if (typeof AdminSecurity !== 'undefined' && AdminSecurity.encryptAdminPassword) {
+				const encrypted = await AdminSecurity.encryptAdminPassword(password, 'reset_admin_password');
+				const sslToken = AdminSecurity.getSSLToken() || '';
+
+				const res = await fetch('/api/admin/access-control/reset-admin-password', {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						'X-CSRF-Token': PicAPI.State?.csrfToken || '',
+						'X-Security-Token': sslToken
+					},
+					body: JSON.stringify({
+						id: parseInt(adminId, 10),
+						operation_token_id: encrypted.operation_token_id,
+						encrypted_password: encrypted.encrypted_password
+					})
+				});
+				const data = await res.json();
+				if (data.success) {
+					PicAPI.UI.showToast('密码已重置', 'success');
+					PicAPI.UI.closeModal('resetAdminPwdModal');
+				} else {
+					PicAPI.UI.showToast(data.error || '重置失败', 'error');
+				}
 			} else {
-				PicAPI.UI.showToast(data.error || '重置失败', 'error');
+				console.error('AdminSecurity module not available');
+				PicAPI.UI.showToast('安全模块未加载，请刷新页面', 'error');
 			}
 		} catch (e) {
 			console.error('submitResetAdminPassword failed:', e);
-			PicAPI.UI.showToast('网络错误', 'error');
+			PicAPI.UI.showToast('操作失败: ' + (e.message || '网络错误'), 'error');
 		}
 	},
 
@@ -1450,7 +1475,7 @@ PicAPI.Security = {
 	},
 
 	/**
-	 * Confirm delete admin
+	 * Confirm delete admin (double-layer encryption)
 	 */
 	async confirmDeleteAdmin() {
 		const adminId = document.getElementById('delete-admin-id')?.value;
@@ -1462,30 +1487,40 @@ PicAPI.Security = {
 		}
 
 		try {
-			let encryptedPwd = currentPwd;
-			if (PicAPI.Crypto && PicAPI.Crypto.encrypt) {
-				encryptedPwd = await PicAPI.Crypto.encrypt(currentPwd);
-			}
+			PicAPI.UI.showToast('正在加密密码...', 'info');
 
-			const res = await fetch('/api/admin/access-control/delete-admin', {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json',
-					'X-CSRF-Token': PicAPI.State?.csrfToken || ''
-				},
-				body: JSON.stringify({ id: parseInt(adminId, 10), current_password: encryptedPwd })
-			});
-			const data = await res.json();
-			if (data.success) {
-				PicAPI.UI.showToast('管理员已删除', 'success');
-				PicAPI.UI.closeModal('deleteAdminModal');
-				this.loadAdmins();
+			if (typeof AdminSecurity !== 'undefined' && AdminSecurity.encryptAdminPassword) {
+				const encrypted = await AdminSecurity.encryptAdminPassword(currentPwd, 'delete_admin');
+				const sslToken = AdminSecurity.getSSLToken() || '';
+
+				const res = await fetch('/api/admin/access-control/delete-admin', {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						'X-CSRF-Token': PicAPI.State?.csrfToken || '',
+						'X-Security-Token': sslToken
+					},
+					body: JSON.stringify({
+						id: parseInt(adminId, 10),
+						operation_token_id: encrypted.operation_token_id,
+						encrypted_password: encrypted.encrypted_password
+					})
+				});
+				const data = await res.json();
+				if (data.success) {
+					PicAPI.UI.showToast('管理员已删除', 'success');
+					PicAPI.UI.closeModal('deleteAdminModal');
+					this.loadAdmins();
+				} else {
+					PicAPI.UI.showToast(data.error || '删除失败', 'error');
+				}
 			} else {
-				PicAPI.UI.showToast(data.error || '删除失败', 'error');
+				console.error('AdminSecurity module not available');
+				PicAPI.UI.showToast('安全模块未加载，请刷新页面', 'error');
 			}
 		} catch (e) {
 			console.error('confirmDeleteAdmin failed:', e);
-			PicAPI.UI.showToast('网络错误', 'error');
+			PicAPI.UI.showToast('操作失败: ' + (e.message || '网络错误'), 'error');
 		}
 	},
 

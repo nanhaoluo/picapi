@@ -678,6 +678,7 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 	<script nonce="<?= $csp_nonce ?>" src="/assets/js/admin/image-compress.js"></script>
 	<script nonce="<?= $csp_nonce ?>" src="/assets/js/admin/upload.js"></script>
 	<script nonce="<?= $csp_nonce ?>" src="/assets/js/admin/security.js"></script>
+	<script nonce="<?= $csp_nonce ?>" src="/assets/js/admin-security.js"></script>
 	<script nonce="<?= $csp_nonce ?>" src="/assets/js/admin/stats.js"></script>
 
 	<!-- Initialization -->

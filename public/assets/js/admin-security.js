@@ -1,36 +1,41 @@
 /**
  * 管理员操作双层加密工具
+ * V1/V2 统一版本 - 兼容 PicAPI 模块化架构
  */
 
+'use strict';
+
 const AdminSecurity = {
-	// RSA 密钥缓存
+	// RSA key cache
 	rsaKeyCache: new Map(),
-	
-	// 操作令牌有效期（60秒）
+
+	// Operation token validity (60 seconds)
 	TOKEN_VALIDITY: 60000,
-	
+
+	// Password policy constants
+	MIN_PASSWORD_LENGTH: 8,
+	ALLOWED_OPERATIONS: ['create_admin', 'delete_admin', 'reset_admin_password'],
+
 	/**
-	 * 生成 RSA 操作令牌
-	 * @param {string} operation 操作类型 (create_admin|delete_admin|reset_admin_password)
+	 * Generate RSA operation token from server
+	 * @param {string} operation - operation type
 	 * @returns {Promise<{tokenId: string, publicKey: string, expiresAt: number}>}
 	 */
 	async generateOperationToken(operation) {
-		if (!operation) {
+		if (!operation || typeof operation !== 'string') {
 			throw new Error('操作类型不能为空');
 		}
-		
-		const allowedOps = ['create_admin', 'delete_admin', 'reset_admin_password'];
-		if (!allowedOps.includes(operation)) {
-			throw new Error('无效的操作类型');
+
+		if (this.ALLOWED_OPERATIONS.indexOf(operation) === -1) {
+			throw new Error('无效的操作类型: ' + operation);
 		}
-		
+
 		try {
-			// 获取 SSL 令牌
 			const sslToken = this.getSSLToken();
 			if (!sslToken) {
 				throw new Error('SSL令牌未初始化，请刷新页面');
 			}
-			
+
 			const response = await fetch('/api/admin/security/operation-token', {
 				method: 'POST',
 				headers: {
@@ -38,30 +43,36 @@ const AdminSecurity = {
 					'X-Security-Token': sslToken,
 					'X-CSRF-Token': this.getCSRFToken()
 				},
-				body: JSON.stringify({ operation })
+				body: JSON.stringify({ operation: operation })
 			});
-			
+
 			if (!response.ok) {
-				throw new Error(`HTTP ${response.status}`);
+				const errData = await response.json().catch(() => ({}));
+				throw new Error(errData.error || 'HTTP ' + response.status);
 			}
-			
+
 			const data = await response.json();
 			if (!data.success) {
 				throw new Error(data.error || '令牌生成失败');
 			}
-			
-			// 缓存公钥
+
+			if (!data.token_id || !data.public_key) {
+				throw new Error('服务器返回数据不完整');
+			}
+
+			// Cache public key
 			this.rsaKeyCache.set(data.token_id, {
 				publicKey: data.public_key,
 				expiresAt: data.expires_at * 1000,
 				operation: operation
 			});
-			
-			// 60秒后自动清理缓存
+
+			// Auto-cleanup after validity period
+			const tokenId = data.token_id;
 			setTimeout(() => {
-				this.rsaKeyCache.delete(data.token_id);
+				this.rsaKeyCache.delete(tokenId);
 			}, this.TOKEN_VALIDITY);
-			
+
 			return {
 				tokenId: data.token_id,
 				publicKey: data.public_key,
@@ -72,95 +83,98 @@ const AdminSecurity = {
 			throw error;
 		}
 	},
-	
+
 	/**
-	 * RSA 加密密码
-	 * @param {string} password 明文密码
-	 * @param {string} publicKeyPem PEM格式公钥
-	 * @returns {Promise<string>} Base64编码的密文
+	 * RSA-OAEP encrypt password with public key
+	 * @param {string} password - plaintext password
+	 * @param {string} publicKeyPem - PEM format public key
+	 * @returns {Promise<string>} Base64 encoded ciphertext
 	 */
 	async rsaEncrypt(password, publicKeyPem) {
-		if (!password) {
+		if (!password || typeof password !== 'string') {
 			throw new Error('密码不能为空');
 		}
-		
-		if (!publicKeyPem) {
+
+		if (!publicKeyPem || typeof publicKeyPem !== 'string') {
 			throw new Error('公钥不能为空');
 		}
-		
+
+		if (!window.crypto || !window.crypto.subtle) {
+			throw new Error('浏览器不支持 Web Crypto API');
+		}
+
 		try {
-			// 导入公钥
 			const publicKey = await this.importPublicKey(publicKeyPem);
-			
-			// 将密码转换为 ArrayBuffer
 			const encoder = new TextEncoder();
 			const data = encoder.encode(password);
-			
-			// RSA-OAEP 加密
+
 			const encrypted = await crypto.subtle.encrypt(
-				{
-					name: 'RSA-OAEP'
-				},
+				{ name: 'RSA-OAEP' },
 				publicKey,
 				data
 			);
-			
-			// 转换为 Base64
+
 			return this.arrayBufferToBase64(encrypted);
 		} catch (error) {
 			console.error('RSA加密失败:', error);
 			throw new Error('密码加密失败');
 		}
 	},
-	
+
 	/**
-	 * 导入 PEM 格式的公钥
-	 * @param {string} pem PEM格式公钥
+	 * Import PEM format public key
+	 * @param {string} pem - PEM public key string
 	 * @returns {Promise<CryptoKey>}
 	 */
 	async importPublicKey(pem) {
-		// 移除 PEM 头尾和换行符
-		const pemHeader = '-----BEGIN PUBLIC KEY-----';
-		const pemFooter = '-----END PUBLIC KEY-----';
+		if (!pem || typeof pem !== 'string') {
+			throw new Error('PEM公钥格式无效');
+		}
+
 		const pemContents = pem
-			.replace(pemHeader, '')
-			.replace(pemFooter, '')
+			.replace('-----BEGIN PUBLIC KEY-----', '')
+			.replace('-----END PUBLIC KEY-----', '')
 			.replace(/\s/g, '');
-		
-		// Base64 解码
+
+		if (pemContents.length === 0) {
+			throw new Error('PEM公钥内容为空');
+		}
+
 		const binaryDer = this.base64ToArrayBuffer(pemContents);
-		
-		// 导入公钥
-		return await crypto.subtle.importKey(
+
+		return crypto.subtle.importKey(
 			'spki',
 			binaryDer,
-			{
-				name: 'RSA-OAEP',
-				hash: 'SHA-256'
-			},
+			{ name: 'RSA-OAEP', hash: 'SHA-256' },
 			true,
 			['encrypt']
 		);
 	},
-	
+
 	/**
-	 * 双层加密管理员操作密码
-	 * @param {string} password 明文密码
-	 * @param {string} operation 操作类型
+	 * Double-layer encrypt admin operation password
+	 * Layer 1: SSL security token (access control)
+	 * Layer 2: RSA operation token (per-operation)
+	 * @param {string} password - plaintext password
+	 * @param {string} operation - operation type
 	 * @returns {Promise<{operation_token_id: string, encrypted_password: string}>}
 	 */
 	async encryptAdminPassword(password, operation) {
-		if (!password) {
+		if (!password || typeof password !== 'string') {
 			throw new Error('密码不能为空');
 		}
-		
+
+		if (!operation || typeof operation !== 'string') {
+			throw new Error('操作类型不能为空');
+		}
+
 		try {
-			// 第一步：生成 RSA 操作令牌
+			// Step 1: Generate RSA operation token
 			const token = await this.generateOperationToken(operation);
-			
-			// 第二步：使用公钥加密密码
+
+			// Step 2: Encrypt password with RSA public key
 			const encryptedPassword = await this.rsaEncrypt(password, token.publicKey);
-			
+
 			return {
 				operation_token_id: token.tokenId,
 				encrypted_password: encryptedPassword
@@ -170,37 +184,89 @@ const AdminSecurity = {
 			throw error;
 		}
 	},
-	
+
 	/**
-	 * 获取 SSL 令牌
+	 * Get SSL security token - compatible with both V1 and V2
 	 * @returns {string|null}
 	 */
 	getSSLToken() {
-		// 从全局变量获取（dashboard_v1.php 中定义）
-		return window.securityToken || null;
+		// V2: PicAPI.State
+		if (typeof PicAPI !== 'undefined' && PicAPI.State && PicAPI.State.securityToken) {
+			return PicAPI.State.securityToken;
+		}
+
+		// V1: global variable
+		if (typeof window.securityToken !== 'undefined' && window.securityToken) {
+			return window.securityToken;
+		}
+
+		return null;
 	},
-	
+
 	/**
-	 * 获取 CSRF 令牌
+	 * Get CSRF token - compatible with both V1 and V2
 	 * @returns {string}
 	 */
 	getCSRFToken() {
-		// 从页面中获取
+		// V2: PicAPI.State
+		if (typeof PicAPI !== 'undefined' && PicAPI.State && PicAPI.State.csrfToken) {
+			return PicAPI.State.csrfToken;
+		}
+
+		// V1: global variable
+		if (typeof window.csrfToken !== 'undefined' && window.csrfToken) {
+			return window.csrfToken;
+		}
+
+		// Fallback: meta tag
 		const meta = document.querySelector('meta[name="csrf-token"]');
 		if (meta) {
-			return meta.getAttribute('content');
+			return meta.getAttribute('content') || '';
 		}
-		
-		// 从全局变量获取
-		return window.csrfToken || '';
+
+		return '';
 	},
-	
+
 	/**
-	 * Base64 转 ArrayBuffer
+	 * Validate password strength (unified policy)
+	 * @param {string} password
+	 * @returns {{valid: boolean, errors: string[]}}
+	 */
+	validatePassword(password) {
+		const errors = [];
+
+		if (!password || typeof password !== 'string') {
+			errors.push('密码不能为空');
+			return { valid: false, errors: errors };
+		}
+
+		if (password.length < this.MIN_PASSWORD_LENGTH) {
+			errors.push('密码长度至少为' + this.MIN_PASSWORD_LENGTH + '个字符');
+		}
+
+		if (!/\d/.test(password)) {
+			errors.push('密码必须包含数字');
+		}
+
+		if (!/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
+			errors.push('密码必须包含特殊字符');
+		}
+
+		return {
+			valid: errors.length === 0,
+			errors: errors
+		};
+	},
+
+	/**
+	 * Base64 to ArrayBuffer
 	 * @param {string} base64
 	 * @returns {ArrayBuffer}
 	 */
 	base64ToArrayBuffer(base64) {
+		if (!base64 || typeof base64 !== 'string') {
+			return new ArrayBuffer(0);
+		}
 		const binaryString = atob(base64);
 		const bytes = new Uint8Array(binaryString.length);
 		for (let i = 0; i < binaryString.length; i++) {
@@ -208,13 +274,14 @@ const AdminSecurity = {
 		}
 		return bytes.buffer;
 	},
-	
+
 	/**
-	 * ArrayBuffer 转 Base64
+	 * ArrayBuffer to Base64
 	 * @param {ArrayBuffer} buffer
 	 * @returns {string}
 	 */
 	arrayBufferToBase64(buffer) {
+		if (!buffer) return '';
 		const bytes = new Uint8Array(buffer);
 		let binary = '';
 		for (let i = 0; i < bytes.byteLength; i++) {
@@ -222,40 +289,9 @@ const AdminSecurity = {
 		}
 		return btoa(binary);
 	},
-	
+
 	/**
-	 * 验证密码强度
-	 * @param {string} password
-	 * @returns {{valid: boolean, errors: string[]}}
-	 */
-	validatePassword(password) {
-		const errors = [];
-		
-		if (!password) {
-			errors.push('密码不能为空');
-			return { valid: false, errors };
-		}
-		
-		if (password.length < 8) {
-			errors.push('密码长度至少为8个字符');
-		}
-		
-		if (!/\d/.test(password)) {
-			errors.push('密码必须包含数字');
-		}
-		
-		if (!/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
-			errors.push('密码必须包含特殊字符');
-		}
-		
-		return {
-			valid: errors.length === 0,
-			errors
-		};
-	},
-	
-	/**
-	 * 清理过期的令牌缓存
+	 * Cleanup expired token cache entries
 	 */
 	cleanupExpiredTokens() {
 		const now = Date.now();
@@ -267,10 +303,10 @@ const AdminSecurity = {
 	}
 };
 
-// 每30秒清理一次过期令牌
+// Periodic cleanup of expired tokens
 setInterval(() => {
 	AdminSecurity.cleanupExpiredTokens();
 }, 30000);
 
-// 导出到全局
+// Export to global scope
 window.AdminSecurity = AdminSecurity;
