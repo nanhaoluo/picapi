@@ -13,9 +13,8 @@ PicAPI.Stats = {
     async load(force = false) {
         if (!force && document.hidden) return;
         try {
-            const res = await fetch('/api/admin/stats');
-            const data = await res.json();
-            this.render(data);
+            const data = await PicAPI.AdminAPI.get('/api/admin/stats');
+            if (data) this.render(data);
         } catch (error) {
             console.error('加载统计失败:', error);
         }
@@ -167,9 +166,8 @@ PicAPI.Queue = {
         listEl.innerHTML = '<div style="text-align:center;padding:20px;"><div class="spinner" style="margin:0 auto;"></div></div>';
 
         try {
-            const res = await fetch('/api/admin/queue/tasks');
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            const data = await res.json();
+            const data = await PicAPI.AdminAPI.get('/api/admin/queue/tasks');
+            if (!data) throw new Error('Empty response');
             const items = Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : []);
             this.renderList(items, summaryEl, listEl);
         } catch (e) {
@@ -432,9 +430,8 @@ PicAPI.AccessStats = {
 			let url = '/api/admin/access-stats?period=' + encodeURIComponent(period);
 			if (category) url += '&category=' + encodeURIComponent(category);
 
-			const res = await fetch(url);
-			if (!res.ok) throw new Error('HTTP ' + res.status);
-			const data = await res.json();
+			const data = await PicAPI.AdminAPI.get(url);
+			if (!data) throw new Error('Empty response');
 
 			this.renderStats(data);
 			this.renderEndpoints(data.by_endpoint || []);
@@ -672,9 +669,8 @@ PicAPI.AccessStats = {
 				'&period=' + encodeURIComponent(period);
 			if (category) url += '&category=' + encodeURIComponent(category);
 
-			const res = await fetch(url);
-			if (!res.ok) throw new Error('HTTP ' + res.status);
-			const data = await res.json();
+			const data = await PicAPI.AdminAPI.get(url);
+			if (!data) throw new Error('Empty response');
 			const logs = Array.isArray(data.logs) ? data.logs : (Array.isArray(data) ? data : []);
 
 			tbody.innerHTML = '';
@@ -731,20 +727,9 @@ PicAPI.AccessStats = {
 		if (!confirm('确定清理30天前的访问日志？')) return;
 
 		try {
-			const res = await fetch('/api/admin/access-logs/cleanup', {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json',
-					'X-CSRF-Token': PicAPI.State?.csrfToken || ''
-				}
-			});
+			const data = await PicAPI.AdminAPI.post('/api/admin/access-logs/cleanup', {});
 
-			if (!res.ok) {
-				throw new Error('HTTP ' + res.status);
-			}
-
-			const data = await res.json();
-			if (data.success) {
+			if (data && data.success) {
 				PicAPI.UI.showToast('已清理 ' + (data.deleted || 0) + ' 条过期日志', 'success');
 				this.loadStats();
 			} else {
@@ -763,9 +748,8 @@ PicAPI.AccessStats = {
 		el.innerHTML = '<div class="spinner" style="margin:8px 0;"></div>';
 
 		try {
-			const res = await fetch('/api/admin/health');
-			if (!res.ok) throw new Error('HTTP ' + res.status);
-			const data = await res.json();
+			const data = await PicAPI.AdminAPI.get('/api/admin/health');
+			if (!data) throw new Error('Empty response');
 
 			el.innerHTML = '';
 			const items = Array.isArray(data.checks) ? data.checks : (Array.isArray(data) ? data : [data]);
