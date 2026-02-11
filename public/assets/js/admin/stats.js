@@ -750,20 +750,51 @@ PicAPI.AccessStats = {
 			if (!data) throw new Error('Empty response');
 
 			el.innerHTML = '';
-			const items = Array.isArray(data.checks) ? data.checks : (Array.isArray(data) ? data : [data]);
-			items.forEach(function(item) {
+
+			// Overall status banner
+			const overallStatus = data.status || 'unknown';
+			const overallOk = overallStatus === 'healthy';
+			const banner = document.createElement('div');
+			banner.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 12px;margin-bottom:8px;border-radius:8px;font-size:13px;font-weight:600;' +
+				'background:' + (overallOk ? 'var(--md-success-container, #e8f5e9)' : 'var(--md-error-container, #ffebee)') + ';' +
+				'color:' + (overallOk ? 'var(--md-on-success-container, #2e7d32)' : 'var(--md-on-error-container, #d32f2f)') + ';';
+			banner.textContent = overallOk ? '系统状态正常' : '系统存在异常';
+			el.appendChild(banner);
+
+			// Render each check item from checks object
+			const checks = data.checks || {};
+			const checkNames = {
+				database: '数据库',
+				storage: '磁盘存储',
+				directories: '目录权限',
+				extensions: 'PHP 扩展',
+				queue: '任务队列',
+				php: 'PHP 配置'
+			};
+
+			const keys = Object.keys(checks);
+			for (let i = 0; i < keys.length; i++) {
+				const key = keys[i];
+				const item = checks[key];
+				if (!item || typeof item !== 'object') continue;
+
 				const row = document.createElement('div');
-				row.style.cssText = 'display:flex;justify-content:space-between;padding:6px 0;font-size:13px;border-bottom:1px solid var(--md-outline-variant);';
-				const name = document.createElement('span');
-				name.textContent = item.name || item.check || '-';
-				row.appendChild(name);
-				const status = document.createElement('span');
-				const ok = item.status === 'ok' || item.ok === true;
-				status.style.cssText = 'font-weight:600;color:' + (ok ? 'var(--md-success)' : 'var(--md-error)') + ';';
-				status.textContent = ok ? '正常' : (item.message || '异常');
-				row.appendChild(status);
+				row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:8px 0;font-size:13px;border-bottom:1px solid var(--md-outline-variant);';
+
+				const nameEl = document.createElement('span');
+				nameEl.textContent = checkNames[key] || key;
+				row.appendChild(nameEl);
+
+				const statusEl = document.createElement('span');
+				const itemOk = item.status === 'healthy';
+				const itemWarn = item.status === 'warning';
+				statusEl.style.cssText = 'font-weight:600;color:' +
+					(itemOk ? 'var(--md-success, #2e7d32)' : (itemWarn ? 'var(--md-warning, #f57c00)' : 'var(--md-error, #d32f2f)')) + ';';
+				statusEl.textContent = itemOk ? '正常' : (item.message || (itemWarn ? '警告' : '异常'));
+				row.appendChild(statusEl);
+
 				el.appendChild(row);
-			});
+			}
 
 			const refreshBtn = document.createElement('button');
 			refreshBtn.className = 'btn btn-sm';
