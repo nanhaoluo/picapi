@@ -773,10 +773,18 @@ window.PicAPI.Images = {
         this.previewState = { scale: 1, pX: 0, pY: 0, isDragging: false, startX: 0, startY: 0 };
         this.currentPreviewResolution = '';
 
-        // Show modal with loading spinner
-        container.innerHTML = '<div class="spinner" style="width:40px;height:40px;border-width:3px;"></div>';
+        // Show modal with loading state
+        container.classList.remove('active', 'closing');
+        container.innerHTML = '<div class="preview-loading">' +
+            '<div class="spinner"></div>' +
+            '<span>加载中...</span>' +
+            '</div>';
         if (metaEl) metaEl.textContent = '';
         modal.classList.add('active');
+        // Make loading spinner visible immediately
+        requestAnimationFrame(() => {
+            container.classList.add('active');
+        });
 
         const isRedirect = (img.mime_type === 'application/x-url-redirect') || img.is_redirect;
         const url = isRedirect
@@ -802,12 +810,13 @@ window.PicAPI.Images = {
 
         imgEl.onload = () => {
             if (this.currentPreviewId !== previewId) return;
+            // Brief fade for smooth transition from loading to image
+            container.classList.remove('active');
             container.innerHTML = '';
             container.appendChild(imgEl);
             this.currentPreviewResolution = imgEl.naturalWidth + 'x' + imgEl.naturalHeight;
             this.setupPreviewInteractions(imgEl);
             this._renderPreviewMeta(metaEl, img);
-            // Trigger entrance animation
             requestAnimationFrame(() => {
                 container.classList.add('active');
             });
@@ -834,12 +843,12 @@ window.PicAPI.Images = {
 
         imgEl.onload = () => {
             if (this.currentPreviewId !== previewId) return;
+            container.classList.remove('active');
             container.innerHTML = '';
             container.appendChild(imgEl);
             this.currentPreviewResolution = imgEl.naturalWidth + 'x' + imgEl.naturalHeight;
             this.setupPreviewInteractions(imgEl);
             this._renderPreviewMeta(metaEl, img);
-            // Trigger entrance animation
             requestAnimationFrame(() => {
                 container.classList.add('active');
             });
