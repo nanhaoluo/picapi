@@ -36,53 +36,22 @@ PicAPI.Security = {
 			}
 
 			// Request security token first
-			const tokenRes = await PicAPI.API.post('/api/admin/security/token', {});
-			if (tokenRes && tokenRes.token_id) {
-				this.currentTokenId = tokenRes.token_id;
-				PicAPI.State.securityTokenId = tokenRes.token_id;
-				PicAPI.State.securityToken = tokenRes.token || '';
-
-				// Store token encrypted
-				if (PicAPI.EncryptedStorage) {
-					await PicAPI.EncryptedStorage.setItem('sec_token_id', tokenRes.token_id);
-					await PicAPI.EncryptedStorage.setItem('sec_token', tokenRes.token || '');
+			let tokenOk = false;
+			try {
+				const tokenRes = await PicAPI.API.post('/api/admin/security/token', {});
+				if (tokenRes && tokenRes.token_id) {
+					tokenOk = true;
+					this._applyTokenResponse(tokenRes);
+				} else {
+					console.error('Token response missing token_id:', tokenRes);
 				}
+			} catch (tokenErr) {
+				console.error('Security token request failed:', tokenErr);
+			}
 
-				// Update token detail panel
-				if (PicAPI.TokenDetail) {
-					// expires_at is Unix timestamp in seconds, convert to milliseconds
-					const expTime = tokenRes.expires_at
-						? tokenRes.expires_at * 1000
-						: Date.now() + 3600000;
-					const issuedTime = tokenRes.issued_at
-						? tokenRes.issued_at * 1000
-						: Date.now();
-					PicAPI.State.tokenExpirationTime = expTime;
-					PicAPI.TokenDetail.update({
-						tokenId: tokenRes.token_id,
-						issuedTime: issuedTime,
-						expirationTime: expTime
-					});
-				}
-
-				// Show and protect watermark
-				if (PicAPI.SecurityWatermark) {
-					PicAPI.SecurityWatermark.generate(tokenRes.token_id);
-					PicAPI.SecurityWatermark.show();
-					PicAPI.SecurityWatermark.protect();
-					PicAPI.SecurityWatermark.setupResize(tokenRes.token_id);
-				}
-
-				// Start token auto-renewal
-				this._setupTokenRenewal();
-
-				// Initialize anti-copy encryption seed
-				this._initEncryptionSeed();
-
-				// Decrypt server-side char map if provided
-				if (tokenRes.char_map) {
-					this._decryptCharMap(tokenRes.char_map, tokenRes.token || '');
-				}
+			if (!tokenOk) {
+				// Token failed but still try to show the page
+				console.warn('initAccessControl: proceeding without security token');
 			}
 
 			// Load firewall configuration
@@ -104,6 +73,60 @@ PicAPI.Security = {
 	},
 
 	/**
+	 * Apply token response data to state, UI, and start renewal
+	 * @param {Object} tokenRes - server token response
+	 * @private
+	 */
+	_applyTokenResponse(tokenRes) {
+		if (!tokenRes || !tokenRes.token_id) return;
+
+		this.currentTokenId = tokenRes.token_id;
+		PicAPI.State.securityTokenId = tokenRes.token_id;
+		PicAPI.State.securityToken = tokenRes.token || '';
+
+		// Store token encrypted
+		if (PicAPI.EncryptedStorage) {
+			PicAPI.EncryptedStorage.setItem('sec_token_id', tokenRes.token_id);
+			PicAPI.EncryptedStorage.setItem('sec_token', tokenRes.token || '');
+		}
+
+		// Update token detail panel
+		if (PicAPI.TokenDetail) {
+			const expTime = tokenRes.expires_at
+				? tokenRes.expires_at * 1000
+				: Date.now() + 3600000;
+			const issuedTime = tokenRes.issued_at
+				? tokenRes.issued_at * 1000
+				: Date.now();
+			PicAPI.State.tokenExpirationTime = expTime;
+			PicAPI.TokenDetail.update({
+				tokenId: tokenRes.token_id,
+				issuedTime: issuedTime,
+				expirationTime: expTime
+			});
+		}
+
+		// Show and protect watermark
+		if (PicAPI.SecurityWatermark) {
+			PicAPI.SecurityWatermark.generate(tokenRes.token_id);
+			PicAPI.SecurityWatermark.show();
+			PicAPI.SecurityWatermark.protect();
+			PicAPI.SecurityWatermark.setupResize(tokenRes.token_id);
+		}
+
+		// Start token auto-renewal
+		this._setupTokenRenewal();
+
+		// Initialize anti-copy encryption seed
+		this._initEncryptionSeed();
+
+		// Decrypt server-side char map if provided
+		if (tokenRes.char_map) {
+			this._decryptCharMap(tokenRes.char_map, tokenRes.token || '');
+		}
+	},
+
+	/**
 	 * Load and render firewall configuration
 	 * Fetches banned IPs and firewall config from separate endpoints
 	 * @private
@@ -111,8 +134,14 @@ PicAPI.Security = {
 	async _loadFirewallConfig(container) {
 		try {
 			const [bannedRes, configRes, lbRes, siteRes] = await Promise.all([
-				PicAPI.API.get('/api/admin/firewall/banned'),
-				PicAPI.API.get('/api/admin/firewall/config'),
+				PicAPI.API.get('/api/admin/firewall/banned').catch((e) => {
+					console.error('Load banned IPs failed:', e);
+					return null;
+				}),
+				PicAPI.API.get('/api/admin/firewall/config').catch((e) => {
+					console.error('Load firewall config failed:', e);
+					return null;
+				}),
 				PicAPI.API.get('/api/admin/load-balancer').catch(() => null),
 				PicAPI.API.get('/api/admin/site-config').catch(() => null)
 			]);
@@ -127,7 +156,11 @@ PicAPI.Security = {
 			this._renderAccessControl(container, data);
 		} catch (error) {
 			console.error('Load firewall config failed:', error);
-			container.innerHTML = '<div class="glass-card" style="padding:24px;"><p style="color:var(--md-error);">无法加载防火墙配置</p></div>';
+			container.innerHTML = '<div class="glass-card" style="padding:24px;"><p style="color:var(--md-error);">无法加载防火墙配置</p><button class="btn btn-primary" id="fw-retry-btn" style="margin-top:12px;">重试</button></div>';
+			const retryBtn = document.getElementById('fw-retry-btn');
+			if (retryBtn) {
+				retryBtn.addEventListener('click', () => this._loadFirewallConfig(container));
+			}
 		}
 	},
 

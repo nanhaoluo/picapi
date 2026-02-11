@@ -3169,14 +3169,20 @@ class AdminApiController extends Controller
                 return;
             }
             
-            // CSRF验证
-            if (!$this->verifyCsrfToken()) {
-                Logger::warning("CSRF token verification failed for token generation from IP: $ip");
-                $this->json(['error' => 'CSRF验证失败'], 403);
+            // CSRF already verified in constructor for POST requests
+            
+            $rawBody = file_get_contents('php://input');
+            if ($rawBody === false) {
+                Logger::error('generateSecurityToken: failed to read request body');
+                $this->json(['error' => '无法读取请求体'], 400);
                 return;
             }
+            $rawData = json_decode($rawBody, true);
             
-            $rawData = json_decode(file_get_contents('php://input'), true);
+            // Ensure rawData is a valid array
+            if (!is_array($rawData)) {
+                $rawData = [];
+            }
             
             // 检查是否使用客户端加密
             $isClientEncrypted = ($_SERVER['HTTP_X_CLIENT_ENCRYPTED'] ?? '0') === '1';
@@ -3188,11 +3194,15 @@ class AdminApiController extends Controller
                 $decrypted = $tokenService->decryptClientData($rawData);
                 
                 if ($decrypted === null) {
+                    Logger::warning('generateSecurityToken: client data decryption failed, IP: ' . $ip);
                     $this->json(['error' => '客户端数据解密失败'], 400);
                     return;
                 }
                 
                 $data = $decrypted;
+            } elseif ($isClientEncrypted) {
+                // Header says encrypted but payload missing required fields
+                Logger::warning('generateSecurityToken: X-Client-Encrypted set but missing key/iv/data fields');
             }
             
             $clientInfo = [
@@ -3263,14 +3273,20 @@ class AdminApiController extends Controller
             return;
         }
         
-        // CSRF验证
-        if (!$this->verifyCsrfToken()) {
-            Logger::warning("CSRF token verification failed for token renewal from IP: $ip");
-            $this->json(['error' => 'CSRF验证失败'], 403);
+        // CSRF already verified in constructor for POST requests
+        
+        $rawBody = file_get_contents('php://input');
+        if ($rawBody === false) {
+            Logger::error('renewSecurityToken: failed to read request body');
+            $this->json(['error' => '无法读取请求体'], 400);
             return;
         }
+        $rawData = json_decode($rawBody, true);
         
-        $rawData = json_decode(file_get_contents('php://input'), true);
+        // Ensure rawData is a valid array
+        if (!is_array($rawData)) {
+            $rawData = [];
+        }
         
         // 检查是否使用客户端加密
         $isClientEncrypted = ($_SERVER['HTTP_X_CLIENT_ENCRYPTED'] ?? '0') === '1';
@@ -3282,11 +3298,14 @@ class AdminApiController extends Controller
             $decrypted = $tokenService->decryptClientData($rawData);
             
             if ($decrypted === null) {
+                Logger::warning('renewSecurityToken: client data decryption failed, IP: ' . $ip);
                 $this->json(['error' => '客户端数据解密失败'], 400);
                 return;
             }
             
             $data = $decrypted;
+        } elseif ($isClientEncrypted) {
+            Logger::warning('renewSecurityToken: X-Client-Encrypted set but missing key/iv/data fields');
         }
         
         $oldToken = $data['token'] ?? '';

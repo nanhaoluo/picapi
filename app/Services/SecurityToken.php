@@ -573,15 +573,35 @@ class SecurityToken
     {
         try {
             if (!isset($encryptedPackage['key'], $encryptedPackage['iv'], $encryptedPackage['data'])) {
+                Logger::warning('decryptClientData: missing required fields (key/iv/data)');
                 return null;
             }
             
             // 解析十六进制字符串
-            $key = hex2bin($encryptedPackage['key']);
-            $iv = hex2bin($encryptedPackage['iv']);
-            $ciphertext = hex2bin($encryptedPackage['data']);
+            $key = @hex2bin($encryptedPackage['key']);
+            $iv = @hex2bin($encryptedPackage['iv']);
+            $ciphertext = @hex2bin($encryptedPackage['data']);
             
             if ($key === false || $iv === false || $ciphertext === false) {
+                Logger::warning('decryptClientData: hex2bin failed for key/iv/data');
+                return null;
+            }
+            
+            // Validate key length (32 bytes for AES-256)
+            if (strlen($key) !== 32) {
+                Logger::warning('decryptClientData: invalid key length: ' . strlen($key));
+                return null;
+            }
+            
+            // Validate IV length (12 bytes for AES-GCM)
+            if (strlen($iv) !== 12) {
+                Logger::warning('decryptClientData: invalid IV length: ' . strlen($iv));
+                return null;
+            }
+            
+            // Minimum ciphertext length: at least 16 bytes for GCM tag
+            if (strlen($ciphertext) < 16) {
+                Logger::warning('decryptClientData: ciphertext too short: ' . strlen($ciphertext));
                 return null;
             }
             
@@ -600,15 +620,20 @@ class SecurityToken
             );
             
             if ($decrypted === false) {
-                Logger::warning("Client data decryption failed: " . openssl_error_string());
+                Logger::warning('decryptClientData: openssl_decrypt failed: ' . openssl_error_string());
                 return null;
             }
             
             $data = json_decode($decrypted, true);
-            return is_array($data) ? $data : null;
+            if (!is_array($data)) {
+                Logger::warning('decryptClientData: json_decode failed or non-array result');
+                return null;
+            }
+            
+            return $data;
             
         } catch (\Throwable $e) {
-            Logger::error("Client decryption error: " . $e->getMessage());
+            Logger::error('decryptClientData error: ' . $e->getMessage());
             return null;
         }
     }
