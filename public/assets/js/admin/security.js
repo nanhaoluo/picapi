@@ -532,7 +532,9 @@ PicAPI.Security = {
 					</div>
 				</div>
 				<div class="ban-ip-inline">
-					<input type="text" id="ban-ip-input" class="md-input" placeholder="输入 IP 地址">
+					<input type="text" id="ban-ip-input" class="md-input" placeholder="IP 地址" style="flex:2;">
+					<input type="number" id="ban-ip-duration" class="md-input" placeholder="时长(秒)" value="3600" min="1" max="2592000" style="flex:1;">
+					<input type="text" id="ban-ip-reason" class="md-input" placeholder="封禁原因(可选)" style="flex:2;">
 					<button class="btn btn-primary" id="ban-ip-btn">封禁</button>
 				</div>
 
@@ -978,25 +980,70 @@ PicAPI.Security = {
 	},
 
 	/**
-	 * Ban an IP address
+	 * Ban an IP address from inline form
+	 * Validates IP format, duration range, and sends to API
 	 */
 	async banIp() {
-		const input = document.getElementById('ban-ip-input');
-		if (!input) return;
+		const ipInput = document.getElementById('ban-ip-input');
+		const durInput = document.getElementById('ban-ip-duration');
+		const reasonInput = document.getElementById('ban-ip-reason');
+		if (!ipInput) return;
 
-		const ip = input.value.trim();
+		const ip = ipInput.value.trim();
 		if (!ip) {
 			PicAPI.UI.showToast('请输入 IP 地址', 'error');
 			return;
 		}
 
+		// Validate IP format
+		const IPV4_RE = /^(\d{1,3}\.){3}\d{1,3}$/;
+		const IPV6_RE = /^([0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}$/;
+		if (!IPV4_RE.test(ip) && !IPV6_RE.test(ip)) {
+			PicAPI.UI.showToast('IP 地址格式无效', 'error');
+			return;
+		}
+
+		// Validate IPv4 octets
+		if (IPV4_RE.test(ip)) {
+			const octets = ip.split('.');
+			for (let i = 0; i < octets.length; i++) {
+				const val = parseInt(octets[i], 10);
+				if (val < 0 || val > 255) {
+					PicAPI.UI.showToast('IP 地址格式无效', 'error');
+					return;
+				}
+			}
+		}
+
+		// Parse and validate duration
+		const MAX_BAN_DURATION = 2592000; // 30 days
+		const duration = parseInt(durInput?.value || '3600', 10);
+		if (isNaN(duration) || duration < 1 || duration > MAX_BAN_DURATION) {
+			PicAPI.UI.showToast('封禁时长需在 1 - ' + MAX_BAN_DURATION + ' 秒之间', 'error');
+			if (durInput) durInput.focus();
+			return;
+		}
+
+		const reason = (reasonInput?.value || '').trim();
+
 		try {
-			await PicAPI.API.post('/api/admin/firewall/ban', { ip: ip });
-			PicAPI.UI.showToast('IP 已封禁', 'success');
-			input.value = '';
-			this.initAccessControl();
+			const payload = { ip: ip, duration: duration };
+			if (reason) {
+				payload.reason = reason;
+			}
+
+			const data = await PicAPI.API.post('/api/admin/firewall/ban', payload);
+			if (data.success || data.message) {
+				PicAPI.UI.showToast(data.message || 'IP 已封禁', 'success');
+				ipInput.value = '';
+				if (reasonInput) reasonInput.value = '';
+				this.initAccessControl();
+			} else {
+				PicAPI.UI.showToast(data.error || '封禁失败', 'error');
+			}
 		} catch (error) {
-			PicAPI.UI.showToast('封禁失败: ' + error.message, 'error');
+			console.error('banIp failed:', error);
+			PicAPI.UI.showToast('封禁失败: ' + (error?.message || '网络错误'), 'error');
 		}
 	},
 
