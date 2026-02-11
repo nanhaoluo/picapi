@@ -246,11 +246,30 @@
 			try {
 				const components = [
 					screen.width + 'x' + screen.height,
+					screen.availWidth + 'x' + screen.availHeight,
+					screen.colorDepth || 0,
+					window.devicePixelRatio || 1,
 					Intl.DateTimeFormat().resolvedOptions().timeZone || '',
 					navigator.language || '',
+					navigator.languages ? navigator.languages.join(',') : '',
 					navigator.platform || '',
-					screen.colorDepth || 0,
+					navigator.hardwareConcurrency || 'unknown',
+					navigator.deviceMemory || 'unknown',
+					navigator.maxTouchPoints || 0,
+					navigator.vendor || '',
 				];
+
+				// Canvas fingerprint
+				components.push(this._canvasFingerprint());
+
+				// WebGL fingerprint
+				components.push(this._webglFingerprint());
+
+				// Audio fingerprint
+				components.push(this._audioFingerprint());
+
+				// Font detection
+				components.push(this._fontFingerprint());
 
 				const raw = components.join('|');
 				const encoded = new TextEncoder().encode(raw);
@@ -259,6 +278,107 @@
 			} catch (err) {
 				console.error('Crypto.getFingerprint failed:', err);
 				return '';
+			}
+		},
+
+		/**
+		 * Canvas fingerprint component
+		 * @returns {string}
+		 * @private
+		 */
+		_canvasFingerprint() {
+			try {
+				const c = document.createElement('canvas');
+				const ctx = c.getContext('2d');
+				if (!ctx) return 'canvas-no-ctx';
+				c.width = 200;
+				c.height = 50;
+				ctx.textBaseline = 'top';
+				ctx.font = '14px Arial';
+				ctx.fillStyle = '#f60';
+				ctx.fillRect(125, 1, 62, 20);
+				ctx.fillStyle = '#069';
+				ctx.fillText('PicAPI FP', 2, 15);
+				ctx.fillStyle = 'rgba(102,204,0,0.7)';
+				ctx.fillText('PicAPI FP', 4, 17);
+				return c.toDataURL();
+			} catch (e) {
+				return 'canvas-error';
+			}
+		},
+
+		/**
+		 * WebGL fingerprint component
+		 * @returns {string}
+		 * @private
+		 */
+		_webglFingerprint() {
+			try {
+				const c = document.createElement('canvas');
+				const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+				if (!gl) return 'webgl-none';
+				const parts = [];
+				const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+				if (dbg) {
+					parts.push(gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) || '');
+					parts.push(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+				}
+				parts.push(gl.getParameter(gl.VERSION) || '');
+				return parts.join(',');
+			} catch (e) {
+				return 'webgl-error';
+			}
+		},
+
+		/**
+		 * Audio fingerprint component
+		 * @returns {string}
+		 * @private
+		 */
+		_audioFingerprint() {
+			try {
+				const AC = window.AudioContext || window.webkitAudioContext;
+				if (!AC) return 'audio-none';
+				const ctx = new AC();
+				const analyser = ctx.createAnalyser();
+				const result = String(analyser.frequencyBinCount);
+				ctx.close();
+				return result;
+			} catch (e) {
+				return 'audio-error';
+			}
+		},
+
+		/**
+		 * Font detection fingerprint component
+		 * @returns {string}
+		 * @private
+		 */
+		_fontFingerprint() {
+			try {
+				const baseFonts = ['monospace', 'sans-serif', 'serif'];
+				const testFonts = ['Arial', 'Verdana', 'Times New Roman', 'Courier New', 'SimSun', 'SimHei'];
+				const testStr = 'mmmmmmmmmmlli';
+				const c = document.createElement('canvas');
+				const ctx = c.getContext('2d');
+				if (!ctx) return 'font-no-ctx';
+				const baseW = {};
+				baseFonts.forEach(function(f) {
+					ctx.font = '72px ' + f;
+					baseW[f] = ctx.measureText(testStr).width;
+				});
+				const detected = [];
+				testFonts.forEach(function(font) {
+					baseFonts.forEach(function(base) {
+						ctx.font = '72px ' + font + ',' + base;
+						if (ctx.measureText(testStr).width !== baseW[base]) {
+							detected.push(font);
+						}
+					});
+				});
+				return detected.join(',');
+			} catch (e) {
+				return 'font-error';
 			}
 		},
 
