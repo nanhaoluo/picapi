@@ -48,11 +48,17 @@ PicAPI.Security = {
 
 				// Update token detail panel
 				if (PicAPI.TokenDetail) {
-					const expTime = tokenRes.expires_at || (Date.now() + 3600000);
+					// expires_at is Unix timestamp in seconds, convert to milliseconds
+					const expTime = tokenRes.expires_at
+						? tokenRes.expires_at * 1000
+						: Date.now() + 3600000;
+					const issuedTime = tokenRes.issued_at
+						? tokenRes.issued_at * 1000
+						: Date.now();
 					PicAPI.State.tokenExpirationTime = expTime;
 					PicAPI.TokenDetail.update({
 						tokenId: tokenRes.token_id,
-						issuedTime: Date.now(),
+						issuedTime: issuedTime,
 						expirationTime: expTime
 					});
 				}
