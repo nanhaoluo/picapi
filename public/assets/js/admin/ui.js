@@ -12,13 +12,12 @@ PicAPI.UI = {
         if (modal) {
             modal.classList.add('active');
 
-            // Spring-physics scale-up entrance
+            // Quick spring entrance
             const content = modal.querySelector('.modal-content');
             if (content && !document.body.classList.contains('power-save')) {
-                content.style.transform = 'scale(0.85)';
+                content.style.transform = 'scale(0.9)';
                 content.style.opacity = '0';
-                content.style.transition = 'transform 0.4s var(--anim-bounce, cubic-bezier(0.34, 1.56, 0.64, 1)), opacity 0.25s var(--anim-easing)';
-                // Force reflow
+                content.style.transition = 'transform 0.25s cubic-bezier(0.34, 1.4, 0.64, 1), opacity 0.18s ease-out';
                 void content.offsetHeight;
                 content.style.transform = 'scale(1)';
                 content.style.opacity = '1';
@@ -30,31 +29,35 @@ PicAPI.UI = {
     
     closeModal(id) {
         const modal = document.getElementById(id);
-        if (modal) {
-            // Scale-down exit animation
-            const content = modal.querySelector('.modal-content');
-            if (content && !document.body.classList.contains('power-save')) {
-                content.style.transition = 'transform 0.2s var(--anim-easing-accel, ease-in), opacity 0.2s var(--anim-easing-accel)';
-                content.style.transform = 'scale(0.9)';
-                content.style.opacity = '0';
-                setTimeout(() => {
-                    modal.classList.remove('active');
-                    // Reset for next open
-                    content.style.transform = '';
-                    content.style.opacity = '';
-                    content.style.transition = '';
-                }, 200);
-            } else {
+        if (!modal) return;
+
+        const content = modal.querySelector('.modal-content');
+        if (content && !document.body.classList.contains('power-save')) {
+            content.style.transition = 'transform 0.15s ease-in, opacity 0.12s ease-in';
+            content.style.transform = 'scale(0.92)';
+            content.style.opacity = '0';
+
+            const cleanup = () => {
+                content.removeEventListener('transitionend', cleanup);
                 modal.classList.remove('active');
-            }
-            
-            if (id === 'uploadModal') {
-                const totalContainer = document.getElementById('total-progress-container');
-                if (totalContainer) totalContainer.style.display = 'none';
-            }
-            
-            modal.dispatchEvent(new CustomEvent('modal:close'));
+                content.style.transform = '';
+                content.style.opacity = '';
+                content.style.transition = '';
+            };
+            content.addEventListener('transitionend', cleanup, { once: true });
+
+            // Safety fallback in case transitionend doesn't fire
+            setTimeout(cleanup, 180);
+        } else {
+            modal.classList.remove('active');
         }
+        
+        if (id === 'uploadModal') {
+            const totalContainer = document.getElementById('total-progress-container');
+            if (totalContainer) totalContainer.style.display = 'none';
+        }
+        
+        modal.dispatchEvent(new CustomEvent('modal:close'));
     },
     
     // ==================== Toast通知 ====================

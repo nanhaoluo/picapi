@@ -1541,20 +1541,10 @@ window.PicAPI.Images = {
         this.currentPreviewId++;
 
         const container = document.getElementById('previewContainer');
-        const EXIT_DURATION = 200;
 
-        // Use CSS closing class for smooth exit animation
-        if (container) {
-            container.classList.remove('active');
-            container.classList.add('closing');
-        }
-
-        // Wait for exit animation to complete, then clean up
-        setTimeout(() => {
-            // Remove modal active class
-            modal.classList.remove('active');
-
+        const cleanup = () => {
             if (container) {
+                container.removeEventListener('transitionend', onEnd);
                 container.classList.remove('closing');
 
                 // Revoke any Object URLs
@@ -1564,20 +1554,44 @@ window.PicAPI.Images = {
                     if (src.startsWith('blob:')) {
                         URL.revokeObjectURL(src);
                     }
-                    // Clean up event listeners
                     if (imgs[i]._previewCleanup) {
                         imgs[i]._previewCleanup();
                     }
                 }
                 container.innerHTML = '';
             }
+
+            modal.classList.remove('active');
+
             const metaEl = document.getElementById('previewMeta');
             if (metaEl) metaEl.innerHTML = '';
 
-            // Reset state
             this.previewState = { scale: 1, pX: 0, pY: 0, isDragging: false, startX: 0, startY: 0 };
             this.currentPreviewResolution = '';
-        }, EXIT_DURATION);
+        };
+
+        let cleaned = false;
+        const onEnd = (e) => {
+            if (e.propertyName !== 'opacity') return;
+            if (cleaned) return;
+            cleaned = true;
+            cleanup();
+        };
+
+        // Trigger closing transition
+        if (container) {
+            container.classList.remove('active');
+            container.addEventListener('transitionend', onEnd);
+            container.classList.add('closing');
+        }
+
+        // Safety fallback
+        setTimeout(() => {
+            if (!cleaned) {
+                cleaned = true;
+                cleanup();
+            }
+        }, 160);
     },
 
     setupPreviewInteractions(el) {
