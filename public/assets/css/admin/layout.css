@@ -89,14 +89,14 @@ textarea,
 	opacity: 0.85;
 }
 
-/* Nav item - pill highlight + state layer */
+/* Nav item - M3 pill highlight + state layer */
 .nav-item {
 	display: flex;
 	align-items: center;
 	gap: 12px;
 	padding: 12px 16px;
-	margin-bottom: 4px;
-	border-radius: var(--radius-lg);
+	margin-bottom: 2px;
+	border-radius: var(--radius-xl, 28px);
 	cursor: pointer;
 	transition: background var(--anim-duration-fast) var(--anim-easing),
 		color var(--anim-duration-fast) var(--anim-easing);
@@ -104,6 +104,7 @@ textarea,
 	font-size: 14px;
 	font-weight: 500;
 	position: relative;
+	letter-spacing: 0.1px;
 }
 
 .nav-item svg {
@@ -118,18 +119,19 @@ textarea,
 
 .nav-item.active {
 	background: var(--md-primary-container);
-	color: var(--md-primary);
+	color: var(--md-on-primary-container);
+	font-weight: 600;
 }
 
 .nav-item.active svg {
-	color: var(--md-primary);
+	color: var(--md-on-primary-container);
 }
 
 /* Sidebar footer area */
 .sidebar-footer {
 	margin-top: auto;
 	padding-top: 16px;
-	border-top: 1px solid var(--md-outline-variant);
+	border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 60%, transparent);
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
@@ -142,7 +144,7 @@ textarea,
 	font-size: 13px;
 	font-weight: 500;
 	padding: 10px 16px;
-	border-radius: var(--radius-lg);
+	border-radius: var(--radius-xl, 28px);
 	cursor: pointer;
 	text-align: left;
 	transition: background var(--anim-duration-fast) var(--anim-easing),
@@ -290,10 +292,11 @@ textarea,
 }
 
 .view-header h2 {
-	font-size: 20px;
+	font-size: 22px;
 	font-weight: 600;
 	flex: 1;
 	min-width: 0;
+	letter-spacing: -0.2px;
 }
 
 .view-header-actions {

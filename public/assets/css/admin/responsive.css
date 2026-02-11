@@ -376,13 +376,13 @@
    ======================================== */
 @media (max-width: 768px) {
 	.stat-icon {
-		width: 32px;
-		height: 32px;
+		width: 36px;
+		height: 36px;
 	}
 
 	.stat-icon svg {
-		width: 16px;
-		height: 16px;
+		width: 18px;
+		height: 18px;
 	}
 
 	.image-grid.large-view {

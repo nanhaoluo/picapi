@@ -7,11 +7,23 @@
 'use strict';
 
 (function() {
-	const PARTICLE_DENSITY = 0.00004; // particles per square pixel
-	const PARTICLE_MIN = 30;
-	const PARTICLE_MAX = 120;
-	const PARTICLE_SPEED = 0.3;
-	const CONNECTION_DISTANCE = 150;
+	// Particle system constants
+	const PARTICLE_DENSITY = 0.000035;
+	const PARTICLE_MIN = 25;
+	const PARTICLE_MAX = 100;
+	const PARTICLE_BASE_SPEED = 0.15;
+	const PARTICLE_DRIFT_RANGE = 0.4;
+	const CONNECTION_DISTANCE = 180;
+	const ATTRACTION_STRENGTH = 0.0003;
+	const ATTRACTION_RANGE = 160;
+	const PARTICLE_MIN_RADIUS = 0.8;
+	const PARTICLE_MAX_RADIUS = 2.5;
+	const SPAWN_CHANCE = 0.003;
+	const DESPAWN_CHANCE = 0.002;
+	const FADE_SPEED = 0.015;
+	const MAX_SPEED = 0.6;
+
+	// UI animation constants
 	const TILT_MAX_DEG = 8;
 	const COUNT_UP_DEFAULT_DURATION = 1200;
 	const STAGGER_DELAY = 60;
@@ -21,13 +33,13 @@
 		particleCanvas: null,
 		animationFrameId: null,
 		_particles: [],
+		_targetCount: 0,
 		_resizeHandler: null,
 		_scrollObserver: null,
 		_tiltCards: new WeakSet(),
 
 		/**
 		 * Initialize animation engine
-		 * Sets up particle background if canvas exists
 		 */
 		init() {
 			const canvas = document.getElementById('particle-canvas');
@@ -44,19 +56,38 @@
 				cancelAnimationFrame(this.animationFrameId);
 				this.animationFrameId = null;
 			}
-
 			if (this._resizeHandler) {
 				window.removeEventListener('resize', this._resizeHandler);
 				this._resizeHandler = null;
 			}
-
 			if (this._scrollObserver) {
 				this._scrollObserver.disconnect();
 				this._scrollObserver = null;
 			}
-
 			this._particles = [];
 			this.particleCanvas = null;
+		},
+
+		/**
+		 * Create a single particle with random properties
+		 * @param {number} w - canvas width
+		 * @param {number} h - canvas height
+		 * @returns {Object} particle object
+		 * @private
+		 */
+		_createParticle(w, h) {
+			const angle = Math.random() * Math.PI * 2;
+			const speed = PARTICLE_BASE_SPEED + Math.random() * PARTICLE_DRIFT_RANGE;
+			return {
+				x: Math.random() * w,
+				y: Math.random() * h,
+				vx: Math.cos(angle) * speed,
+				vy: Math.sin(angle) * speed,
+				radius: PARTICLE_MIN_RADIUS + Math.random() * (PARTICLE_MAX_RADIUS - PARTICLE_MIN_RADIUS),
+				opacity: 0,
+				targetOpacity: 0.3 + Math.random() * 0.4,
+				alive: true
+			};
 		},
 
 		/**
@@ -76,97 +107,196 @@
 				return;
 			}
 
-			const resize = () => {
+			const self = this;
+
+			const resize = function() {
 				canvas.width = canvas.offsetWidth;
 				canvas.height = canvas.offsetHeight;
-				// Adjust particle count on resize
-				const newArea = canvas.width * canvas.height;
-				const target = Math.max(PARTICLE_MIN, Math.min(PARTICLE_MAX, Math.round(newArea * PARTICLE_DENSITY)));
-				while (this._particles.length < target) {
-					this._particles.push({
-						x: Math.random() * canvas.width,
-						y: Math.random() * canvas.height,
-						vx: (Math.random() - 0.5) * PARTICLE_SPEED,
-						vy: (Math.random() - 0.5) * PARTICLE_SPEED,
-						radius: Math.random() * 2 + 1
-					});
-				}
-				if (this._particles.length > target) {
-					this._particles.length = target;
-				}
+				self._targetCount = Math.max(
+					PARTICLE_MIN,
+					Math.min(PARTICLE_MAX, Math.round(canvas.width * canvas.height * PARTICLE_DENSITY))
+				);
 			};
 			resize();
 
 			this._resizeHandler = PicAPI.Utils.debounce(resize, 200);
 			window.addEventListener('resize', this._resizeHandler);
 
-			// Create particles based on screen area
-			const area = canvas.width * canvas.height;
-			const count = Math.max(PARTICLE_MIN, Math.min(PARTICLE_MAX, Math.round(area * PARTICLE_DENSITY)));
+			// Seed initial particles (all start fading in)
 			this._particles = [];
-			for (let i = 0; i < count; i++) {
-				this._particles.push({
-					x: Math.random() * canvas.width,
-					y: Math.random() * canvas.height,
-					vx: (Math.random() - 0.5) * PARTICLE_SPEED,
-					vy: (Math.random() - 0.5) * PARTICLE_SPEED,
-					radius: Math.random() * 2 + 1
-				});
+			for (let i = 0; i < this._targetCount; i++) {
+				this._particles.push(this._createParticle(canvas.width, canvas.height));
 			}
 
-			const animate = () => {
-				if (this._isPowerSave()) {
-					this.animationFrameId = null;
+			const isDark = function() {
+				return document.documentElement.getAttribute('data-theme') === 'dark';
+			};
+
+			const animate = function() {
+				if (self._isPowerSave()) {
+					self.animationFrameId = null;
 					return;
 				}
 
-				ctx.clearRect(0, 0, canvas.width, canvas.height);
 				const w = canvas.width;
 				const h = canvas.height;
+				if (w === 0 || h === 0) {
+					self.animationFrameId = requestAnimationFrame(animate);
+					return;
+				}
 
-				// Update and draw particles
-				for (let i = 0; i < this._particles.length; i++) {
-					const p = this._particles[i];
+				ctx.clearRect(0, 0, w, h);
+
+				const dark = isDark();
+				const baseR = dark ? 77 : 0;
+				const baseG = dark ? 182 : 137;
+				const baseB = dark ? 172 : 123;
+
+				// Spawn / despawn to maintain target count
+				self._manageParticleLifecycle(w, h);
+
+				const particles = self._particles;
+				const len = particles.length;
+
+				// Update positions with attraction and boundary wrap
+				for (let i = 0; i < len; i++) {
+					const p = particles[i];
+
+					// Fade in / fade out
+					if (p.alive && p.opacity < p.targetOpacity) {
+						p.opacity = Math.min(p.opacity + FADE_SPEED, p.targetOpacity);
+					} else if (!p.alive) {
+						p.opacity = Math.max(p.opacity - FADE_SPEED, 0);
+					}
+
+					// Apply gentle attraction to nearby particles
+					for (let j = i + 1; j < len; j++) {
+						const q = particles[j];
+						const dx = q.x - p.x;
+						const dy = q.y - p.y;
+						const distSq = dx * dx + dy * dy;
+
+						if (distSq < ATTRACTION_RANGE * ATTRACTION_RANGE && distSq > 1) {
+							const dist = Math.sqrt(distSq);
+							const force = ATTRACTION_STRENGTH * (1 - dist / ATTRACTION_RANGE);
+							const fx = (dx / dist) * force;
+							const fy = (dy / dist) * force;
+							p.vx += fx;
+							p.vy += fy;
+							q.vx -= fx;
+							q.vy -= fy;
+						}
+					}
+
+					// Clamp speed
+					const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+					if (speed > MAX_SPEED) {
+						const scale = MAX_SPEED / speed;
+						p.vx *= scale;
+						p.vy *= scale;
+					}
+
 					p.x += p.vx;
 					p.y += p.vy;
 
-					// Wrap around edges
-					if (p.x < 0) p.x = w;
-					if (p.x > w) p.x = 0;
-					if (p.y < 0) p.y = h;
-					if (p.y > h) p.y = 0;
+					// Soft wrap around edges with margin
+					const margin = 20;
+					if (p.x < -margin) p.x = w + margin;
+					if (p.x > w + margin) p.x = -margin;
+					if (p.y < -margin) p.y = h + margin;
+					if (p.y > h + margin) p.y = -margin;
 
-					ctx.beginPath();
-					ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-					ctx.fillStyle = 'rgba(0, 137, 123, 0.4)';
-					ctx.fill();
+					// Draw particle
+					if (p.opacity > 0.01) {
+						ctx.beginPath();
+						ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+						ctx.fillStyle = 'rgba(' + baseR + ',' + baseG + ',' + baseB + ',' + (p.opacity * 0.7) + ')';
+						ctx.fill();
+					}
 				}
 
-				// Draw connections
-				for (let i = 0; i < this._particles.length; i++) {
-					for (let j = i + 1; j < this._particles.length; j++) {
-						const a = this._particles[i];
-						const b = this._particles[j];
+				// Draw connections between nearby visible particles
+				for (let i = 0; i < len; i++) {
+					const a = particles[i];
+					if (a.opacity < 0.05) continue;
+
+					for (let j = i + 1; j < len; j++) {
+						const b = particles[j];
+						if (b.opacity < 0.05) continue;
+
 						const dx = a.x - b.x;
 						const dy = a.y - b.y;
-						const dist = Math.sqrt(dx * dx + dy * dy);
+						const distSq = dx * dx + dy * dy;
 
-						if (dist < CONNECTION_DISTANCE) {
-							const opacity = (1 - dist / CONNECTION_DISTANCE) * 0.3;
-							ctx.beginPath();
-							ctx.moveTo(a.x, a.y);
-							ctx.lineTo(b.x, b.y);
-							ctx.strokeStyle = 'rgba(0, 137, 123, ' + opacity + ')';
-							ctx.lineWidth = 0.5;
-							ctx.stroke();
+						if (distSq < CONNECTION_DISTANCE * CONNECTION_DISTANCE) {
+							const dist = Math.sqrt(distSq);
+							const lineOpacity = (1 - dist / CONNECTION_DISTANCE) * 0.25 * Math.min(a.opacity, b.opacity);
+							if (lineOpacity > 0.005) {
+								ctx.beginPath();
+								ctx.moveTo(a.x, a.y);
+								ctx.lineTo(b.x, b.y);
+								ctx.strokeStyle = 'rgba(' + baseR + ',' + baseG + ',' + baseB + ',' + lineOpacity + ')';
+								ctx.lineWidth = 0.6;
+								ctx.stroke();
+							}
 						}
 					}
 				}
 
-				this.animationFrameId = requestAnimationFrame(animate);
+				// Remove fully faded-out particles
+				self._particles = particles.filter(function(p) {
+					return p.alive || p.opacity > 0.01;
+				});
+
+				self.animationFrameId = requestAnimationFrame(animate);
 			};
 
 			this.animationFrameId = requestAnimationFrame(animate);
+		},
+
+		/**
+		 * Manage particle spawn/despawn lifecycle
+		 * @param {number} w - canvas width
+		 * @param {number} h - canvas height
+		 * @private
+		 */
+		_manageParticleLifecycle(w, h) {
+			const current = this._particles.filter(function(p) { return p.alive; }).length;
+			const target = this._targetCount;
+
+			// Spawn new particles if below target
+			if (current < target && Math.random() < SPAWN_CHANCE * (target - current)) {
+				const p = this._createParticle(w, h);
+				// Spawn at random edge for natural entry
+				const edge = Math.floor(Math.random() * 4);
+				if (edge === 0) { p.x = -10; p.y = Math.random() * h; }
+				else if (edge === 1) { p.x = w + 10; p.y = Math.random() * h; }
+				else if (edge === 2) { p.y = -10; p.x = Math.random() * w; }
+				else { p.y = h + 10; p.x = Math.random() * w; }
+				this._particles.push(p);
+			}
+
+			// Mark random particles for despawn if above target
+			if (current > target) {
+				for (let i = 0; i < this._particles.length; i++) {
+					if (this._particles[i].alive && Math.random() < DESPAWN_CHANCE) {
+						this._particles[i].alive = false;
+						break;
+					}
+				}
+			}
+
+			// Occasional random despawn/respawn for organic feel
+			if (current >= target - 2 && current <= target + 2) {
+				if (Math.random() < 0.001) {
+					for (let i = 0; i < this._particles.length; i++) {
+						if (this._particles[i].alive) {
+							this._particles[i].alive = false;
+							break;
+						}
+					}
+				}
+			}
 		},
 
 		/**

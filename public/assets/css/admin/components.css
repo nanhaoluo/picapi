@@ -14,20 +14,15 @@
 	-webkit-backdrop-filter: var(--glass-blur);
 	border-radius: var(--radius-md, 16px);
 	padding: 20px;
-	box-shadow: var(--shadow-sm, var(--shadow-1)),
-		0 0 0 1px rgba(255, 255, 255, 0.05);
+	box-shadow: var(--shadow-1);
 	border: var(--glass-border);
 	margin-bottom: var(--spacing-card, 16px);
-	transition: transform var(--transition-normal, 0.25s ease),
-		box-shadow var(--transition-normal, 0.25s ease);
-	will-change: transform;
+	transition: box-shadow var(--anim-duration) var(--anim-easing);
 }
 
 .card:hover,
 .glass-card:hover {
-	transform: translate3d(0, -2px, 0);
-	box-shadow: var(--shadow-md, var(--shadow-2)),
-		0 0 0 1px rgba(255, 255, 255, 0.08);
+	box-shadow: var(--shadow-2);
 }
 
 /* Stat card number */
@@ -36,12 +31,14 @@
 	font-weight: 700;
 	color: var(--md-primary);
 	line-height: 1.2;
+	letter-spacing: -0.5px;
 }
 
 .stat-label {
 	font-size: 13px;
 	color: var(--md-on-surface-variant);
-	margin-top: 0;
+	margin-top: 2px;
+	letter-spacing: 0.1px;
 }
 
 /* Stat cards with subtle gradient */
@@ -64,7 +61,6 @@
 }
 
 .stat-card:hover {
-	transform: none;
 	box-shadow: var(--shadow-1);
 }
 
@@ -72,28 +68,33 @@
    Buttons
    ======================================== */
 .btn {
-	padding: 10px 20px;
+	padding: 0 20px;
+	height: 40px;
 	border: none;
-	border-radius: var(--radius-sm, 8px);
+	border-radius: var(--radius-xl, 28px);
 	cursor: pointer;
 	font-size: 14px;
 	font-weight: 500;
-	transition: background var(--transition-fast, 0.15s ease),
-		box-shadow var(--transition-fast, 0.15s ease),
-		transform 0.1s ease;
+	letter-spacing: 0.1px;
+	transition: background var(--anim-duration-fast) var(--anim-easing),
+		box-shadow var(--anim-duration-fast) var(--anim-easing);
 	position: relative;
 	overflow: hidden;
 	background: var(--md-surface-variant);
 	color: var(--md-on-surface);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	white-space: nowrap;
 }
 
 .btn:hover {
 	background: var(--md-outline-variant);
-	box-shadow: var(--shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.1));
+	box-shadow: var(--shadow-1);
 }
 
 .btn:active {
-	transform: scale(0.97);
 	box-shadow: none;
 }
 
@@ -129,9 +130,10 @@
 }
 
 .btn-sm {
-	padding: 6px 12px;
+	padding: 0 12px;
 	font-size: 12px;
 	height: 32px;
+	border-radius: var(--radius-md, 16px);
 }
 
 .btn:disabled {
@@ -207,20 +209,20 @@ textarea {
 	font-size: 14px;
 	background: var(--md-surface);
 	color: var(--md-on-surface);
-	transition: border-color var(--transition-normal, 0.25s ease),
-		box-shadow var(--transition-normal, 0.25s ease);
+	transition: border-color var(--anim-duration) var(--anim-easing),
+		box-shadow var(--anim-duration) var(--anim-easing);
 }
 
 input:focus,
 textarea:focus {
 	border-color: var(--md-primary);
 	outline: none;
-	box-shadow: 0 0 0 3px rgba(0, 137, 123, 0.15);
+	box-shadow: var(--focus-ring);
 }
 
 [data-theme="dark"] input:focus,
 [data-theme="dark"] textarea:focus {
-	box-shadow: 0 0 0 3px rgba(77, 182, 172, 0.2);
+	box-shadow: var(--focus-ring);
 }
 
 /* Select */
@@ -272,17 +274,15 @@ select {
 	position: relative;
 	background: var(--md-surface);
 	padding: 24px;
-	border-radius: var(--radius-md, 16px);
+	border-radius: var(--radius-xl, 28px);
 	width: 90%;
 	max-width: 480px;
 	transform: translate3d(0, 8px, 0) scale(0.95);
 	opacity: 0;
-	transition: transform 0.25s cubic-bezier(0.34, 1.4, 0.64, 1),
+	transition: transform 0.25s var(--anim-spring),
 		opacity 0.18s ease-out;
-	box-shadow: 0 8px 32px rgba(0, 0, 0, 0.24);
+	box-shadow: var(--shadow-3);
 	will-change: transform, opacity;
-	backdrop-filter: blur(20px);
-	-webkit-backdrop-filter: blur(20px);
 }
 
 .modal.active .modal-content {
@@ -407,8 +407,8 @@ select {
 	background: var(--toast-bg);
 	color: var(--toast-color);
 	padding: 14px 24px;
-	border-radius: var(--radius);
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+	border-radius: var(--radius-sm, 8px);
+	box-shadow: var(--shadow-2);
 	margin-bottom: 8px;
 	font-size: 14px;
 	animation: toastIn var(--anim-duration) var(--anim-spring);
@@ -421,11 +421,10 @@ select {
 	border: 2px dashed var(--md-outline-variant);
 	padding: 32px;
 	text-align: center;
-	border-radius: var(--radius-lg);
+	border-radius: var(--radius-md, 16px);
 	cursor: pointer;
-	transition: border-color 0.2s var(--anim-easing),
-		background 0.2s var(--anim-easing),
-		transform 0.25s var(--anim-spring);
+	transition: border-color var(--anim-duration) var(--anim-easing),
+		background var(--anim-duration) var(--anim-easing);
 	background: var(--state-hover);
 }
 
@@ -435,7 +434,6 @@ select {
 }
 
 .upload-area.drag-active {
-	transform: scale(1.015);
 	background: var(--state-dragged);
 	border-color: var(--md-primary);
 }
@@ -476,13 +474,17 @@ select {
 }
 
 .page-item {
-	padding: 8px 14px;
+	padding: 0 14px;
+	height: 36px;
 	border: none;
-	border-radius: var(--radius-sm);
+	border-radius: var(--radius-full, 9999px);
 	cursor: pointer;
 	background: transparent;
 	color: var(--md-on-surface);
 	font-size: 13px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
 	transition: background var(--anim-duration-fast) var(--anim-easing),
 		color var(--anim-duration-fast);
 }
@@ -514,20 +516,17 @@ select {
    ======================================== */
 .image-item {
 	position: relative;
-	border-radius: var(--radius-sm);
+	border-radius: var(--radius, 12px);
 	overflow: hidden;
 	aspect-ratio: 1;
 	cursor: pointer;
-	transition: transform 0.2s var(--anim-easing),
-		box-shadow 0.25s var(--anim-easing);
-	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-	will-change: transform;
+	transition: box-shadow var(--anim-duration) var(--anim-easing);
+	box-shadow: var(--shadow-1);
 	background: var(--md-surface-variant);
 }
 
 .image-item:hover {
-	transform: translate3d(0, -3px, 0);
-	box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1);
+	box-shadow: var(--shadow-3);
 }
 
 .image-item img {
@@ -694,16 +693,14 @@ select {
    ======================================== */
 .api-card {
 	background: var(--md-surface);
-	border-radius: var(--radius);
+	border-radius: var(--radius-md, 16px);
 	overflow: hidden;
-	transition: transform 0.25s var(--anim-easing),
-		box-shadow 0.25s var(--anim-easing);
+	transition: box-shadow var(--anim-duration) var(--anim-easing);
+	box-shadow: var(--shadow-1);
 	cursor: pointer;
-	will-change: transform;
 }
 
 .api-card:hover {
-	transform: translate3d(0, -4px, 0);
 	box-shadow: var(--shadow-3);
 }
 
@@ -770,8 +767,8 @@ select {
 .context-menu {
 	position: fixed;
 	background: var(--menu-bg);
-	border-radius: var(--radius-sm);
-	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+	border-radius: var(--radius, 12px);
+	box-shadow: var(--shadow-3);
 	padding: 4px 0;
 	min-width: 140px;
 	z-index: 2000;
@@ -1074,8 +1071,8 @@ select {
 
 .queue-item-status {
 	font-size: 12px;
-	padding: 2px 8px;
-	border-radius: var(--radius-xs);
+	padding: 2px 10px;
+	border-radius: var(--radius-full, 9999px);
 	font-weight: 500;
 }
 
@@ -1166,7 +1163,7 @@ select {
 	gap: 4px;
 	margin-bottom: 16px;
 	background: var(--md-surface-variant);
-	border-radius: var(--radius);
+	border-radius: var(--radius-full, 9999px);
 	padding: 4px;
 }
 
@@ -1174,14 +1171,14 @@ select {
 	flex: 1;
 	padding: 8px 12px;
 	border: none;
-	border-radius: var(--radius-sm);
+	border-radius: var(--radius-full, 9999px);
 	background: transparent;
 	color: var(--md-on-surface-variant);
 	font-size: 13px;
 	font-weight: 500;
 	cursor: pointer;
-	transition: background 0.2s var(--anim-easing),
-		color 0.2s var(--anim-easing);
+	transition: background var(--anim-duration) var(--anim-easing),
+		color var(--anim-duration) var(--anim-easing);
 }
 
 .upload-tab-btn:hover {
@@ -1292,14 +1289,14 @@ select {
 }
 
 .stat-icon {
-	width: 36px;
-	height: 36px;
-	border-radius: var(--radius-sm, 8px);
+	width: 40px;
+	height: 40px;
+	border-radius: var(--radius, 12px);
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	flex-shrink: 0;
-	transition: transform var(--transition-fast, 0.15s ease);
+	transition: transform var(--anim-duration-fast) var(--anim-easing);
 }
 
 .stat-icon:hover {
@@ -1307,8 +1304,8 @@ select {
 }
 
 .stat-icon svg {
-	width: 18px;
-	height: 18px;
+	width: 20px;
+	height: 20px;
 }
 
 .stat-icon-primary {
@@ -1375,25 +1372,27 @@ select {
 	justify-content: space-between;
 	margin-bottom: 16px;
 	padding-bottom: 12px;
-	border-bottom: 1px solid var(--md-outline-variant);
+	border-bottom: 1px solid color-mix(in srgb, var(--md-outline-variant) 60%, transparent);
 }
 
 .section-card-title {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: 10px;
 	color: var(--md-on-surface);
 }
 
 .section-card-title svg {
 	color: var(--md-primary);
 	flex-shrink: 0;
+	opacity: 0.85;
 }
 
 .section-card-title h3 {
 	font-size: 16px;
 	font-weight: 600;
 	margin: 0;
+	letter-spacing: 0.15px;
 }
 
 /* ========================================
@@ -1806,8 +1805,8 @@ select {
 .toggle-switch {
 	position: relative;
 	display: inline-block;
-	width: 44px;
-	height: 24px;
+	width: 52px;
+	height: 32px;
 	cursor: pointer;
 	vertical-align: middle;
 }
@@ -1822,22 +1821,24 @@ select {
 .toggle-slider {
 	position: absolute;
 	inset: 0;
-	background: var(--md-outline-variant);
-	border-radius: 12px;
-	transition: background var(--transition-normal, 0.25s ease);
+	background: var(--md-outline);
+	border-radius: 16px;
+	transition: background var(--anim-duration) var(--anim-easing);
 }
 
 .toggle-slider::before {
 	content: '';
 	position: absolute;
-	width: 18px;
-	height: 18px;
-	left: 3px;
-	bottom: 3px;
-	background: #fff;
+	width: 16px;
+	height: 16px;
+	left: 8px;
+	top: 8px;
+	background: var(--md-surface);
 	border-radius: 50%;
-	transition: transform var(--transition-normal, 0.25s ease);
-	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+	transition: transform var(--anim-duration) var(--anim-easing),
+		width var(--anim-duration) var(--anim-easing),
+		height var(--anim-duration) var(--anim-easing);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
 .toggle-switch input:checked + .toggle-slider {
@@ -1846,10 +1847,15 @@ select {
 
 .toggle-switch input:checked + .toggle-slider::before {
 	transform: translateX(20px);
+	width: 24px;
+	height: 24px;
+	top: 4px;
+	left: 4px;
+	background: var(--md-on-primary);
 }
 
 .toggle-switch input:disabled + .toggle-slider {
-	opacity: 0.4;
+	opacity: 0.38;
 	cursor: not-allowed;
 }
 
@@ -1858,8 +1864,8 @@ select {
    ======================================== */
 .badge-account {
 	display: inline-block;
-	padding: 2px 8px;
-	border-radius: 10px;
+	padding: 2px 10px;
+	border-radius: var(--radius-full, 9999px);
 	font-size: 11px;
 	font-weight: 600;
 	background: rgba(0, 137, 123, 0.12);
@@ -1869,8 +1875,8 @@ select {
 
 .badge-category-only {
 	display: inline-block;
-	padding: 2px 8px;
-	border-radius: 10px;
+	padding: 2px 10px;
+	border-radius: var(--radius-full, 9999px);
 	font-size: 11px;
 	font-weight: 600;
 	background: var(--md-surface-variant);
@@ -1886,15 +1892,15 @@ select {
    Nav Rail Active Pill
    ======================================== */
 .nav-item {
-	transition: opacity var(--transition-normal, 0.25s ease),
-		background var(--transition-normal, 0.25s ease);
+	transition: opacity var(--anim-duration) var(--anim-easing),
+		background var(--anim-duration) var(--anim-easing);
 }
 
 .nav-item.active .nav-icon {
 	background: rgba(0, 137, 123, 0.12);
-	border-radius: var(--radius-xl, 28px);
-	transition: background var(--transition-normal, 0.25s ease),
-		border-radius var(--transition-normal, 0.25s ease);
+	border-radius: var(--radius-md, 16px);
+	padding: 2px;
+	transition: background var(--anim-duration) var(--anim-easing);
 }
 
 .nav-icon {
@@ -1907,7 +1913,7 @@ select {
 }
 
 [data-theme="dark"] .nav-item.active .nav-icon {
-	background: rgba(77, 182, 172, 0.15);
+	background: rgba(77, 182, 172, 0.18);
 }
 
 /* ========================================
@@ -1943,7 +1949,7 @@ select {
 .lb-status-badge {
 	font-size: 12px;
 	padding: 2px 10px;
-	border-radius: 12px;
+	border-radius: var(--radius-full, 9999px);
 	font-weight: 500;
 }
 

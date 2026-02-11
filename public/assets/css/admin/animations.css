@@ -206,7 +206,6 @@ body.power-save .card {
 
 body.power-save .api-card:hover,
 body.power-save .image-item:hover {
-	transform: none;
 	box-shadow: none;
 }
 
