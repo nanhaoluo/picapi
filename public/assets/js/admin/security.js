@@ -2346,15 +2346,7 @@ PicAPI.TokenDetail = {
 	 */
 	_createProtectedDiv(text) {
 		const div = document.createElement('div');
-		if (!text || text === '--') {
-			div.textContent = text || '--';
-			return div;
-		}
-		if (PicAPI.Security && typeof PicAPI.Security.applyEncryptedDisplay === 'function') {
-			PicAPI.Security.applyEncryptedDisplay(div, text);
-		} else {
-			div.textContent = text;
-		}
+		div.textContent = text || '--';
 		return div;
 	},
 
@@ -2369,10 +2361,6 @@ PicAPI.TokenDetail = {
 		container.innerHTML = '';
 		for (let i = 0; i < lines.length; i++) {
 			container.appendChild(this._createProtectedDiv(lines[i]));
-		}
-		// Flush accumulated CSS ::before rules after batch insert
-		if (PicAPI.Security && typeof PicAPI.Security._flushObfRules === 'function') {
-			PicAPI.Security._flushObfRules();
 		}
 	},
 
@@ -2493,12 +2481,7 @@ PicAPI.TokenDetail = {
 		if (!remainingDiv) return;
 
 		const newText = '剩余: ' + remaining;
-		if (PicAPI.Security && typeof PicAPI.Security.applyEncryptedDisplay === 'function' && PicAPI.Security._encryptionSeed) {
-			PicAPI.Security.applyEncryptedDisplay(remainingDiv, newText);
-			PicAPI.Security._flushObfRules();
-		} else {
-			remainingDiv.textContent = newText;
-		}
+		remainingDiv.textContent = newText;
 
 		// Stop timer if expired
 		if (remaining === '已过期') {
