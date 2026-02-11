@@ -223,8 +223,16 @@
 	}
 
 	.access-stats-cards-grid {
-		grid-template-columns: 1fr;
+		grid-template-columns: 1fr !important;
 		gap: 12px;
+	}
+
+	.as-trend-chart {
+		height: 100px;
+	}
+
+	.as-trend-label {
+		font-size: 9px;
 	}
 
 	#stats-view .view-header {
@@ -243,8 +251,8 @@
 		display: none !important;
 	}
 
-	#stats-view > div:last-child {
-		padding: 0 16px 16px;
+	#stats-view .view-scroll-no-pad {
+		padding: 0 12px 16px;
 	}
 }
 
