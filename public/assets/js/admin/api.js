@@ -223,7 +223,13 @@ PicAPI.API = {
     },
     
     async revokeSecurityToken(tokenId) {
-        return this.post('/api/admin/security/token/revoke', { token_id: tokenId });
+        if (!tokenId) return { success: true };
+        try {
+            return await this.post('/api/admin/security/token/revoke', { token_id: tokenId });
+        } catch (e) {
+            // Token already revoked or expired - not an error
+            return { success: true };
+        }
     },
     
     async getFirewallRules() {

@@ -195,8 +195,11 @@ PicAPI.ViewManager = {
     switchView(view) {
         // 离开访问控制页面时注销令牌
         if (PicAPI.State.currentView === 'access-control' && view !== 'access-control') {
-            if (PicAPI.State.securityTokenId && PicAPI.Security) {
-                PicAPI.Security.revokeToken(PicAPI.State.securityTokenId);
+            const tokenId = PicAPI.State.securityTokenId;
+            // Clear immediately to prevent duplicate revoke attempts
+            PicAPI.State.securityTokenId = null;
+            if (tokenId && PicAPI.Security) {
+                PicAPI.Security.revokeToken(tokenId).catch(function() { /* ignore */ });
             }
         }
         
