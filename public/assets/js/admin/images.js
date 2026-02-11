@@ -212,6 +212,42 @@ window.PicAPI.Images = {
         }
     },
 
+    _filtersReady: false,
+
+    async ensureFiltersReady() {
+        if (this._filtersReady) return;
+
+        const userSel = document.getElementById('image-user-filter');
+        if (!userSel) return;
+
+        // If select only has the default placeholder, fetch categories
+        if (userSel.options.length <= 1) {
+            try {
+                const res = await fetch('/api/admin/users?page=1&limit=999');
+                if (!res.ok) {
+                    console.error('Failed to load categories:', res.status);
+                    return;
+                }
+                const data = await res.json();
+                const users = (data.users || []).filter(function(u) {
+                    return u.role !== 'admin';
+                });
+                const savedUser = localStorage.getItem('imageUser') || '';
+                userSel.innerHTML = '<option value="">选择分类</option>' +
+                    users.map(function(u) {
+                        const sel = u.username === savedUser ? ' selected' : '';
+                        return '<option value="' + u.username + '"' + sel + '>' + u.username + '</option>';
+                    }).join('');
+            } catch (e) {
+                console.error('ensureFiltersReady failed:', e);
+                return;
+            }
+        }
+
+        this.initImageControls();
+        this._filtersReady = true;
+    },
+
     initImageControls() {
         const sizeSel = document.getElementById('image-page-size');
         const savedSize = localStorage.getItem('imagePageSize');

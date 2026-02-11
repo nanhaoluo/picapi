@@ -248,7 +248,11 @@ PicAPI.ViewManager = {
                 }
                 break;
             case 'images':
-                if (PicAPI.Images) PicAPI.Images.loadImages(1);
+                if (PicAPI.Images) {
+                    PicAPI.Images.ensureFiltersReady().then(function() {
+                        PicAPI.Images.loadImages(1);
+                    });
+                }
                 break;
             case 'users':
                 if (PicAPI.UserManager) PicAPI.UserManager.loadUsers();
