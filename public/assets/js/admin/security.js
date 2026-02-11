@@ -411,6 +411,23 @@ PicAPI.Security = {
 			toggleInput('fw-cfg-suspicious-detection-enabled', '可疑检测启用', c.suspicious_detection_enabled !== false) +
 			'</div></div>';
 
+		// Section: CDN 模式
+		const cdnIps = Array.isArray(c.trusted_cdn_ips) ? c.trusted_cdn_ips : [];
+		html += '<div class="fw-cfg-group">' +
+			'<div class="fw-cfg-group-title">CDN 模式</div>' +
+			'<div class="fw-cfg-group-body">' +
+			toggleInput('fw-cfg-cdn-mode', 'CDN 模式启用', c.cdn_mode === true) +
+			'<div class="fw-cfg-row" style="flex-direction:column;align-items:stretch;">' +
+			'<label class="fw-cfg-label" for="fw-cfg-cdn-ips">受信 CDN IP 段</label>' +
+			'<textarea id="fw-cfg-cdn-ips" class="md-input" rows="4" ' +
+			'placeholder="每行一个 CIDR，如：&#10;173.245.48.0/20&#10;103.21.244.0/22&#10;留空则信任所有代理头"' +
+			' style="font-family:monospace;font-size:13px;resize:vertical;">' +
+			esc(cdnIps.join('\n')) + '</textarea>' +
+			'<div class="fw-cfg-hint" style="font-size:12px;color:var(--on-surface-variant);margin-top:4px;">' +
+			'启用后，即使 REMOTE_ADDR 是公网 CDN IP，也会从代理头获取真实客户端 IP，防止误封 CDN 节点。' +
+			'</div></div>' +
+			'</div></div>';
+
 		// Token validity
 		html += '<div class="fw-cfg-group">' +
 			'<div class="fw-cfg-group-title">令牌设置</div>' +
@@ -1113,7 +1130,8 @@ PicAPI.Security = {
 			['fw-cfg-enabled', 'enabled'],
 			['fw-cfg-rate-limit-enabled', 'rate_limit_enabled'],
 			['fw-cfg-auto-ban-enabled', 'auto_ban_enabled'],
-			['fw-cfg-suspicious-detection-enabled', 'suspicious_detection_enabled']
+			['fw-cfg-suspicious-detection-enabled', 'suspicious_detection_enabled'],
+			['fw-cfg-cdn-mode', 'cdn_mode']
 		];
 
 		const config = {};
@@ -1145,6 +1163,19 @@ PicAPI.Security = {
 				continue;
 			}
 			config[key] = el.checked;
+		}
+
+		// Collect CDN trusted IPs from textarea
+		const cdnIpsEl = document.getElementById('fw-cfg-cdn-ips');
+		if (cdnIpsEl) {
+			const raw = cdnIpsEl.value.trim();
+			if (raw.length > 0) {
+				config.trusted_cdn_ips = raw.split('\n')
+					.map(function(line) { return line.trim(); })
+					.filter(function(line) { return line.length > 0; });
+			} else {
+				config.trusted_cdn_ips = [];
+			}
 		}
 
 		// Collect IP whitelist/blacklist from tags

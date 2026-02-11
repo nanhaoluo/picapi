@@ -353,7 +353,6 @@ PicAPI.AccessStats = {
 			this._summaryCardHTML('总请求', '0', 'stat-icon-primary', '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>') +
 			this._summaryCardHTML('独立 IP', '0', 'stat-icon-secondary', '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>') +
 			this._summaryCardHTML('独立图片', '0', 'stat-icon-tertiary', '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>') +
-			this._summaryCardHTML('平均响应', '-', 'stat-icon-primary', '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>') +
 			'</div>' +
 
 			// Charts row: Trend + Endpoints
@@ -455,8 +454,7 @@ PicAPI.AccessStats = {
 		const values = [
 			s.total_requests || s.total || 0,
 			s.unique_ips || 0,
-			s.unique_images || 0,
-			s.avg_response_ms ? (s.avg_response_ms + 'ms') : '-'
+			s.unique_images || 0
 		];
 
 		const valueEls = el.querySelectorAll('.stat-value');

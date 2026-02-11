@@ -455,6 +455,7 @@ class Firewall
 	/**
 	 * Get client IP with proxy spoofing protection.
 	 * Only trust proxy headers when REMOTE_ADDR is a trusted proxy.
+	 * CDN mode: also trust proxy headers when REMOTE_ADDR matches trusted CDN IP ranges.
 	 */
 	public function getClientIP(): string
 	{
@@ -463,7 +464,25 @@ class Firewall
 		// Trusted proxy ranges (loopback + private networks)
 		$trustedProxies = ['127.0.0.1', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
 		
-		if ($this->isInTrustedRange($remoteAddr, $trustedProxies)) {
+		$isTrusted = $this->isInTrustedRange($remoteAddr, $trustedProxies);
+		
+		// CDN mode: extend trust to CDN IP ranges
+		if (!$isTrusted) {
+			$config = $this->getConfig();
+			$cdnMode = $config->get('cdn_mode', false);
+			if ($cdnMode) {
+				$cdnRanges = $config->get('trusted_cdn_ips', []);
+				if (is_array($cdnRanges) && count($cdnRanges) > 0) {
+					// Trust only specified CDN IP ranges
+					$isTrusted = $this->isInTrustedRange($remoteAddr, $cdnRanges);
+				} else {
+					// No specific ranges: trust all proxy headers in CDN mode
+					$isTrusted = true;
+				}
+			}
+		}
+		
+		if ($isTrusted) {
 			$proxyHeaders = ['HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR'];
 			foreach ($proxyHeaders as $header) {
 				if (!empty($_SERVER[$header])) {
