@@ -355,7 +355,7 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 					<span id="token-status-indicator" style="font-size:12px;color:var(--md-on-surface-variant);cursor:pointer;"
 						onmouseenter="if(PicAPI.TokenDetail)PicAPI.TokenDetail.showPanel()"
 						onmouseleave="if(PicAPI.TokenDetail)PicAPI.TokenDetail.hidePanel()">
-						🔒 令牌
+						令牌: 未获取
 					</span>
 					<div id="token-detail-panel" style="display:none;position:absolute;top:100%;right:0;margin-top:8px;background:var(--glass-bg);backdrop-filter:var(--glass-blur);border-radius:8px;box-shadow:0 4px 20px rgba(0,0,0,0.15);padding:12px;min-width:300px;max-width:95vw;width:380px;z-index:100;font-size:11px;user-select:none;border:var(--glass-border);"
 						onmouseenter="if(PicAPI.TokenDetail)PicAPI.TokenDetail.showPanel()"

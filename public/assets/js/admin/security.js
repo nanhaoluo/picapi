@@ -1294,6 +1294,11 @@ PicAPI.Security = {
 		if (PicAPI.SecurityWatermark) {
 			PicAPI.SecurityWatermark.hide();
 		}
+		// Reset status indicator
+		const indicator = document.getElementById('token-status-indicator');
+		if (indicator) {
+			indicator.textContent = '令牌: 已失效';
+		}
 	},
 
 	/**
@@ -1772,6 +1777,40 @@ PicAPI.TokenDetail = {
 	_hideTimer: null,
 
 	/**
+	 * Create a protected div element with anti-copy encryption
+	 * @param {string} text - original text to display
+	 * @returns {HTMLDivElement}
+	 * @private
+	 */
+	_createProtectedDiv(text) {
+		const div = document.createElement('div');
+		if (!text || text === '--') {
+			div.textContent = text || '--';
+			return div;
+		}
+		if (PicAPI.Security && typeof PicAPI.Security.applyEncryptedDisplay === 'function') {
+			PicAPI.Security.applyEncryptedDisplay(div, text);
+		} else {
+			div.textContent = text;
+		}
+		return div;
+	},
+
+	/**
+	 * Populate a container element with protected lines
+	 * @param {HTMLElement} container
+	 * @param {string[]} lines
+	 * @private
+	 */
+	_fillProtectedLines(container, lines) {
+		if (!container || !Array.isArray(lines)) return;
+		container.innerHTML = '';
+		for (let i = 0; i < lines.length; i++) {
+			container.appendChild(this._createProtectedDiv(lines[i]));
+		}
+	},
+
+	/**
 	 * Update panel content with current token and environment data
 	 */
 	update(tokenData) {
@@ -1782,77 +1821,73 @@ PicAPI.TokenDetail = {
 		const sslContent = document.getElementById('token-detail-ssl-content');
 
 		if (infoEl && tokenData) {
-			const issued = tokenData.issuedTime ? new Date(tokenData.issuedTime).toLocaleString() : '--';
-			const expires = tokenData.expirationTime ? new Date(tokenData.expirationTime).toLocaleString() : '--';
+			const issued = tokenData.issuedTime
+				? new Date(tokenData.issuedTime).toLocaleString()
+				: '--';
+			const expires = tokenData.expirationTime
+				? new Date(tokenData.expirationTime).toLocaleString()
+				: '--';
 			const remaining = this._formatRemaining(tokenData.expirationTime);
-			infoEl.innerHTML = '';
-			const lines = [
+			this._fillProtectedLines(infoEl, [
 				'ID: ' + (tokenData.tokenId || '--'),
 				'签发: ' + issued,
 				'过期: ' + expires,
 				'剩余: ' + remaining
-			];
-			for (const line of lines) {
-				const div = document.createElement('div');
-				div.setAttribute('data-text', line);
-				div.textContent = line;
-				infoEl.appendChild(div);
-			}
+			]);
 		}
 
 		if (fpEl) {
-			fpEl.innerHTML = '';
-			const fpLines = [
-				'浏览器: ' + (navigator.userAgent.split(' ').pop() || navigator.userAgent.substring(0, 50)),
-				'分辨率: ' + screen.width + '×' + screen.height,
+			const ua = navigator.userAgent || '';
+			const browser = ua.split(' ').pop() || ua.substring(0, 50);
+			this._fillProtectedLines(fpEl, [
+				'浏览器: ' + browser,
+				'分辨率: ' + screen.width + 'x' + screen.height,
 				'语言: ' + (navigator.language || '--'),
 				'平台: ' + (navigator.platform || '--')
-			];
-			for (const line of fpLines) {
-				const div = document.createElement('div');
-				div.setAttribute('data-text', line);
-				div.textContent = line;
-				fpEl.appendChild(div);
-			}
+			]);
 		}
 
 		if (cryptoEl) {
-			cryptoEl.innerHTML = '';
-			const hasCrypto = typeof crypto !== 'undefined' && typeof crypto.subtle !== 'undefined';
-			const cryptoLines = [
+			const hasCrypto = typeof crypto !== 'undefined'
+				&& typeof crypto.subtle !== 'undefined';
+			this._fillProtectedLines(cryptoEl, [
 				'算法: ' + (hasCrypto ? 'AES-256-GCM' : 'XOR (降级)'),
 				'密钥交换: ' + (location.protocol === 'https:' ? 'TLS' : '无 (HTTP)')
-			];
-			for (const line of cryptoLines) {
-				const div = document.createElement('div');
-				div.setAttribute('data-text', line);
-				div.textContent = line;
-				cryptoEl.appendChild(div);
-			}
+			]);
 		}
 
 		// HTTPS certificate info
 		const certInfo = this.getHTTPSCertificateInfo();
 		if (sslEl && sslContent) {
 			if (certInfo) {
-				sslContent.innerHTML = '';
-				for (const line of certInfo) {
-					const div = document.createElement('div');
-					div.setAttribute('data-text', line);
-					div.textContent = line;
-					sslContent.appendChild(div);
-				}
+				this._fillProtectedLines(sslContent, certInfo);
 				sslEl.style.display = '';
 			} else {
 				sslEl.style.display = 'none';
 			}
 		}
 
-		// Update status indicator
+		// Update status indicator (no emoji)
+		this._updateStatusIndicator(tokenData);
+	},
+
+	/**
+	 * Update the token status indicator text
+	 * @param {Object} tokenData
+	 * @private
+	 */
+	_updateStatusIndicator(tokenData) {
 		const indicator = document.getElementById('token-status-indicator');
-		if (indicator && tokenData?.tokenId) {
-			indicator.textContent = '🔒 ' + tokenData.tokenId.substring(0, 8) + '...';
+		if (!indicator) return;
+
+		if (!tokenData?.tokenId) {
+			indicator.textContent = '令牌: 未获取';
+			return;
 		}
+
+		const shortId = tokenData.tokenId.substring(0, 8);
+		const remaining = this._formatRemaining(tokenData.expirationTime);
+		indicator.textContent = shortId + ' | ' + remaining;
 	},
 
 	/**
@@ -1909,10 +1944,13 @@ PicAPI.TokenDetail = {
 		const exp = new Date(expirationTime).getTime();
 		const diff = exp - now;
 		if (diff <= 0) return '已过期';
-		const minutes = Math.floor(diff / 60000);
+		const totalSeconds = Math.floor(diff / 1000);
+		const minutes = Math.floor(totalSeconds / 60);
+		const seconds = totalSeconds % 60;
 		const hours = Math.floor(minutes / 60);
 		if (hours > 0) return hours + '时' + (minutes % 60) + '分';
-		return minutes + '分';
+		if (minutes > 0) return minutes + '分' + seconds + '秒';
+		return seconds + '秒';
 	}
 };
 
