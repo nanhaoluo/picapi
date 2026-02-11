@@ -2071,6 +2071,10 @@ select {
 /* ========================================
    Anti-Copy Encrypted Display
    ======================================== */
+[data-text] {
+	color: transparent !important;
+}
+
 [data-text]::before {
 	content: attr(data-text);
 	position: absolute;
@@ -2082,4 +2086,14 @@ select {
 	pointer-events: none;
 	user-select: none;
 	-webkit-user-select: none;
+}
+
+[data-text]::selection {
+	color: transparent;
+	background: transparent;
+}
+
+/* Prevent copy/drag on obfuscated content */
+[data-enc] {
+	-webkit-user-drag: none;
 }

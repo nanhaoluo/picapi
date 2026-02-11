@@ -83,6 +83,9 @@ PicAPI.Security = {
 
 			// Load admin users list
 			this.loadAdmins();
+
+			// Apply copy protection to access control area
+			this._applyCopyProtection(container);
 		} catch (error) {
 			console.error('Access control init failed:', error);
 			container.innerHTML = '<div class="glass-card" style="text-align:center;padding:40px;"><p style="color:var(--md-error);">加载访问控制失败</p><button class="btn btn-primary" id="access-control-retry-btn" style="margin-top:16px;">重试</button></div>';
@@ -400,6 +403,9 @@ PicAPI.Security = {
 
 		// Bind load balancer events
 		this._bindLoadBalancerEvents();
+
+		// Obfuscate all rendered text in source
+		this.obfuscateAccessControlPage();
 	},
 
 	/**
@@ -1227,6 +1233,9 @@ PicAPI.Security = {
 		table.appendChild(tbody);
 		container.innerHTML = '';
 		container.appendChild(table);
+
+		// Obfuscate admin table text in source
+		this.obfuscateContainer(container);
 	},
 
 	/**
@@ -1818,13 +1827,122 @@ PicAPI.Security = {
 
 		// Use CSS ::before pseudo-element to show decrypted content
 		// textContent is garbled, but visually overridden by ::before
-		el.style.cssText =
-			'position:relative;' +
-			'color:transparent !important;' +
-			'display:block;' +
-			'word-break:break-all;' +
-			'white-space:normal;';
+		const display = el.style.display || '';
+		const isTableCell = el.nodeName === 'TD' || el.nodeName === 'TH';
+		el.style.position = 'relative';
+		el.style.color = 'transparent';
+		el.style.wordBreak = 'break-all';
+		el.style.whiteSpace = 'normal';
+		if (!isTableCell && !display) {
+			el.style.display = 'block';
+		}
 		el.setAttribute('data-text', originalText);
+	},
+
+	// Tags that should NOT be obfuscated
+	_SKIP_OBFUSCATE_TAGS: ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'SVG', 'CANVAS', 'SCRIPT', 'STYLE'],
+
+	/**
+	 * Obfuscate all visible text in the access control page
+	 * Skips interactive elements (inputs, buttons, selects)
+	 * Called after page render to make HTML source unreadable
+	 */
+	obfuscateAccessControlPage() {
+		if (!this._encryptionSeed) {
+			this._initEncryptionSeed();
+		}
+		if (!this._encryptionSeed) return;
+
+		const root = document.getElementById('access-control-content');
+		if (!root) return;
+
+		this._obfuscateNode(root);
+	},
+
+	/**
+	 * Recursively obfuscate text nodes within a DOM subtree
+	 * @param {HTMLElement} node
+	 * @private
+	 */
+	_obfuscateNode(node) {
+		if (!node) return;
+
+		// Skip already-obfuscated elements
+		if (node.hasAttribute && node.hasAttribute('data-enc')) return;
+
+		// Skip interactive and non-visual elements
+		if (this._SKIP_OBFUSCATE_TAGS.indexOf(node.nodeName) !== -1) return;
+
+		// Skip elements with specific roles
+		const role = node.getAttribute ? node.getAttribute('role') : null;
+		if (role === 'button' || role === 'textbox') return;
+
+		// If this is a leaf element with only text content (no child elements),
+		// apply obfuscation directly
+		if (node.nodeType === 1 && node.children.length === 0) {
+			const text = node.textContent;
+			if (text && text.trim().length > 0) {
+				this.applyEncryptedDisplay(node, text.trim());
+			}
+			return;
+		}
+
+		// Recurse into child nodes
+		const children = node.childNodes;
+		for (let i = 0; i < children.length; i++) {
+			const child = children[i];
+			if (child.nodeType === 1) {
+				// Element node - recurse
+				this._obfuscateNode(child);
+			} else if (child.nodeType === 3) {
+				// Text node with content - wrap in span and obfuscate
+				const text = child.textContent;
+				if (!text || !text.trim()) continue;
+				const span = document.createElement('span');
+				child.parentNode.replaceChild(span, child);
+				this.applyEncryptedDisplay(span, text.trim());
+			}
+		}
+	},
+
+	/**
+	 * Obfuscate a specific container (e.g. after dynamic content load)
+	 * @param {HTMLElement|string} container - element or ID
+	 */
+	obfuscateContainer(container) {
+		const el = typeof container === 'string'
+			? document.getElementById(container)
+			: container;
+		if (!el) return;
+		if (!this._encryptionSeed) return;
+		this._obfuscateNode(el);
+	},
+
+	/**
+	 * Apply copy/paste/drag protection to a container
+	 * Blocks clipboard, context menu, and keyboard shortcuts
+	 * @param {HTMLElement} container
+	 * @private
+	 */
+	_applyCopyProtection(container) {
+		if (!container) return;
+
+		const prevent = (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			return false;
+		};
+
+		container.addEventListener('copy', prevent);
+		container.addEventListener('cut', prevent);
+		container.addEventListener('contextmenu', prevent);
+		container.addEventListener('dragstart', prevent);
+		container.addEventListener('keydown', (e) => {
+			if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C' || e.key === 'a' || e.key === 'A')) {
+				e.preventDefault();
+				e.stopPropagation();
+			}
+		});
 	}
 };
 
