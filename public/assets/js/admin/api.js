@@ -13,6 +13,71 @@ PicAPI.API = {
         '/api/admin/firewall/',
     ],
 
+    // AES-GCM key length and IV length constants
+    _AES_KEY_BITS: 256,
+    _AES_IV_BYTES: 12,
+
+    /**
+     * Client-side AES-256-GCM encryption compatible with server decryptClientData
+     * Generates a temporary key, encrypts data, returns {key, iv, data} in hex
+     * @param {Object} data - plaintext object to encrypt
+     * @returns {Promise<Object|null>} {key: hex, iv: hex, data: hex} or null on failure
+     * @private
+     */
+    async _clientEncrypt(data) {
+        if (!window.crypto || !window.crypto.subtle) {
+            return null;
+        }
+
+        if (!data || typeof data !== 'object') {
+            console.error('_clientEncrypt: data must be an object');
+            return null;
+        }
+
+        try {
+            const key = await crypto.subtle.generateKey(
+                { name: 'AES-GCM', length: this._AES_KEY_BITS },
+                true,
+                ['encrypt']
+            );
+
+            const iv = crypto.getRandomValues(new Uint8Array(this._AES_IV_BYTES));
+            const encoded = new TextEncoder().encode(JSON.stringify(data));
+
+            const encrypted = await crypto.subtle.encrypt(
+                { name: 'AES-GCM', iv: iv },
+                key,
+                encoded
+            );
+
+            const exportedKey = await crypto.subtle.exportKey('raw', key);
+
+            return {
+                key: this._toHex(new Uint8Array(exportedKey)),
+                iv: this._toHex(iv),
+                data: this._toHex(new Uint8Array(encrypted))
+            };
+        } catch (e) {
+            console.error('_clientEncrypt failed:', e);
+            return null;
+        }
+    },
+
+    /**
+     * Convert Uint8Array to hex string
+     * @param {Uint8Array} bytes
+     * @returns {string}
+     * @private
+     */
+    _toHex(bytes) {
+        if (!bytes || bytes.length === 0) return '';
+        let hex = '';
+        for (let i = 0; i < bytes.length; i++) {
+            hex += bytes[i].toString(16).padStart(2, '0');
+        }
+        return hex;
+    },
+
     // Check if URL is a sensitive endpoint
     _isSensitive(url) {
         for (let i = 0; i < this._sensitivePatterns.length; i++) {
@@ -67,15 +132,18 @@ PicAPI.API = {
             }
         }
 
-        // Encrypt sensitive request bodies (skip if explicitly disabled)
+        // Encrypt sensitive request bodies using v1-compatible format
+        // Server expects {key, iv, data} in hex + X-Client-Encrypted header
         let bodyStr = mergedOptions.body || '';
         const skipEncrypt = options._skipEncrypt === true;
-        if (bodyStr && !skipEncrypt && this._isSensitive(url) && PicAPI.Crypto && PicAPI.Crypto._initialized) {
+        if (bodyStr && !skipEncrypt && this._isSensitive(url)) {
             try {
-                const encrypted = await PicAPI.Crypto.encrypt(bodyStr);
+                const plainObj = JSON.parse(bodyStr);
+                const encrypted = await this._clientEncrypt(plainObj);
                 if (encrypted) {
                     bodyStr = JSON.stringify(encrypted);
                     mergedOptions.body = bodyStr;
+                    mergedOptions.headers['X-Client-Encrypted'] = '1';
                 }
             } catch (e) {
                 console.warn('Request encryption failed, sending plaintext:', e);
@@ -224,12 +292,9 @@ PicAPI.API = {
     },
     
     async renewSecurityToken(token, fingerprint) {
-        // Bypass auto-encryption: token is already encrypted,
-        // and the renew endpoint needs plaintext field names
-        return this.request('/api/admin/security/token/renew', {
-            method: 'POST',
-            body: JSON.stringify({ token: token, fingerprint: fingerprint }),
-            _skipEncrypt: true
+        return this.post('/api/admin/security/token/renew', {
+            token: token,
+            fingerprint: fingerprint
         });
     },
 
