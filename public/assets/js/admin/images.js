@@ -1535,19 +1535,28 @@ window.PicAPI.Images = {
 
     closePreview() {
         const modal = document.getElementById('previewModal');
-        if (!modal) return;
+        if (!modal || !modal.classList.contains('active')) return;
 
-        // Increment ID to cancel any pending loads
         this.currentPreviewId++;
 
         const container = document.getElementById('previewContainer');
 
-        const cleanup = () => {
-            if (container) {
-                container.removeEventListener('transitionend', onEnd);
-                container.classList.remove('closing');
+        // Start ALL exit animations simultaneously
+        if (container) {
+            container.classList.remove('active');
+            container.classList.add('closing');
+        }
+        // Remove modal active immediately - backdrop fades in parallel
+        modal.classList.remove('active');
 
-                // Revoke any Object URLs
+        const metaEl = document.getElementById('previewMeta');
+        if (metaEl) metaEl.innerHTML = '';
+
+        // Deferred cleanup after animations complete
+        const self = this;
+        setTimeout(function() {
+            if (container) {
+                container.classList.remove('closing');
                 const imgs = container.querySelectorAll('img');
                 for (let i = 0; i < imgs.length; i++) {
                     const src = imgs[i].src || '';
@@ -1560,38 +1569,9 @@ window.PicAPI.Images = {
                 }
                 container.innerHTML = '';
             }
-
-            modal.classList.remove('active');
-
-            const metaEl = document.getElementById('previewMeta');
-            if (metaEl) metaEl.innerHTML = '';
-
-            this.previewState = { scale: 1, pX: 0, pY: 0, isDragging: false, startX: 0, startY: 0 };
-            this.currentPreviewResolution = '';
-        };
-
-        let cleaned = false;
-        const onEnd = (e) => {
-            if (e.propertyName !== 'opacity') return;
-            if (cleaned) return;
-            cleaned = true;
-            cleanup();
-        };
-
-        // Trigger closing transition
-        if (container) {
-            container.classList.remove('active');
-            container.addEventListener('transitionend', onEnd);
-            container.classList.add('closing');
-        }
-
-        // Safety fallback
-        setTimeout(() => {
-            if (!cleaned) {
-                cleaned = true;
-                cleanup();
-            }
-        }, 160);
+            self.previewState = { scale: 1, pX: 0, pY: 0, isDragging: false, startX: 0, startY: 0 };
+            self.currentPreviewResolution = '';
+        }, 150);
     },
 
     setupPreviewInteractions(el) {
