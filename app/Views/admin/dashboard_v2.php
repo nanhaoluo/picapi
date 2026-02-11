@@ -352,7 +352,32 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 					<span class="hamburger"><span></span><span></span><span></span></span>
 				</button>
 				<h2>访问控制</h2>
-				<div class="view-header-actions">
+				<div class="view-header-actions" style="position:relative;">
+					<span id="token-status-indicator" style="font-size:12px;color:var(--md-on-surface-variant);cursor:pointer;"
+						onmouseenter="if(PicAPI.TokenDetail)PicAPI.TokenDetail.showPanel()"
+						onmouseleave="if(PicAPI.TokenDetail)PicAPI.TokenDetail.hidePanel()">
+						🔒 令牌
+					</span>
+					<div id="token-detail-panel" style="display:none;position:absolute;top:100%;right:0;margin-top:8px;background:var(--glass-bg);backdrop-filter:var(--glass-blur);border-radius:8px;box-shadow:0 4px 20px rgba(0,0,0,0.15);padding:12px;min-width:300px;max-width:95vw;width:380px;z-index:100;font-size:11px;user-select:none;border:var(--glass-border);"
+						onmouseenter="if(PicAPI.TokenDetail)PicAPI.TokenDetail.showPanel()"
+						onmouseleave="if(PicAPI.TokenDetail)PicAPI.TokenDetail.hidePanel()">
+						<div id="token-detail-ssl" style="margin-bottom:8px;display:none;">
+							<div style="font-weight:600;margin-bottom:4px;color:var(--md-primary);">SSL 证书</div>
+							<div id="token-detail-ssl-content" style="line-height:1.6;"></div>
+						</div>
+						<div style="margin-bottom:8px;">
+							<div style="font-weight:600;margin-bottom:4px;color:var(--md-primary);">令牌信息</div>
+							<div id="token-detail-info" style="line-height:1.6;"></div>
+						</div>
+						<div style="margin-bottom:8px;">
+							<div style="font-weight:600;margin-bottom:4px;color:var(--md-primary);">客户端指纹</div>
+							<div id="token-detail-fingerprint" style="line-height:1.6;"></div>
+						</div>
+						<div>
+							<div style="font-weight:600;margin-bottom:4px;color:var(--md-primary);">加密详情</div>
+							<div id="token-detail-crypto" style="line-height:1.6;"></div>
+						</div>
+					</div>
 					<button class="btn btn-sm" onclick="PicAPI.Security.showBanIPModal()">手动封禁</button>
 					<button class="btn btn-sm btn-primary" onclick="PicAPI.UI.showModal('adminUserModal')">新增管理员</button>
 				</div>
@@ -579,13 +604,18 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 			<h3 style="margin-bottom:16px;">图片锐化</h3>
 			<div class="enhance-layout">
 				<div class="enhance-left">
-					<div class="enhance-thumb-wrap">
+					<div class="enhance-thumb-wrap" style="position:relative;">
 						<canvas id="enhance-thumb-canvas" style="width:100%;height:100%;object-fit:contain;"></canvas>
-						<div id="enhance-viewfinder" style="position:absolute;border:2px solid var(--md-primary);pointer-events:none;display:none;"></div>
+						<div id="enhanceViewfinder" style="position:absolute;border:2px solid var(--md-primary);background:rgba(0,150,136,0.15);pointer-events:none;display:none;box-sizing:border-box;"></div>
 					</div>
 					<div class="enhance-slider-group">
 						<label>锐化强度: <span id="enhance-value-display">0</span></label>
 						<input type="range" id="enhance-slider" min="0" max="100" value="0" oninput="PicAPI.Images.updateEnhancePreview()">
+					</div>
+					<div class="enhance-info-row" style="display:flex;gap:12px;font-size:12px;color:var(--md-on-surface-variant);margin-bottom:8px;">
+						<span>缩放: <span id="enhance-zoom-display">100%</span></span>
+						<span>尺寸: <span id="enhance-dim-display">--</span></span>
+						<button class="btn btn-sm" onclick="PicAPI.Images.resetEnhanceZoom()" style="font-size:11px;padding:2px 8px;">重置缩放</button>
 					</div>
 					<div class="enhance-actions">
 						<button class="btn" onclick="PicAPI.Images.resetEnhanceSettings()">重置</button>
@@ -739,5 +769,7 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 	});
 	</script>
 	<?php endif; ?>
+	<!-- Security Watermark Overlay -->
+	<div id="security-watermark" style="position:fixed;inset:0;pointer-events:none;z-index:99999;overflow:hidden;user-select:none;display:none;"></div>
 </body>
 </html>

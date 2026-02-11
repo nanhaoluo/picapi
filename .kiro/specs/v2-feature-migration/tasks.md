@@ -423,7 +423,7 @@
 - [x] 26. Final Checkpoint - 全面验证所有新增功能
   - 确保所有功能正常工作，所有测试通过，如有问题请询问用户。
 
-- [-] 27. 图片预览样式优化 - 对齐 V1 预览体验
+- [x] 27. 图片预览样式优化 - 对齐 V1 预览体验
   - [x] 27.1 在 `components.css` 中更新预览模态框样式
     - 预览容器添加入场动画：`transform: scale(0.95); opacity: 0` → `scale(1); opacity: 1`，使用 `cubic-bezier(0.16, 1, 0.3, 1)` 缓动
     - 元数据移至左上角：`position: fixed; top: 4px; left: 4px; background: rgba(0,0,0,0.7)`
@@ -449,11 +449,11 @@
     - 失败时使用数据库中的大小值
     - _Requirements: 24.7_
 
-- [ ] 28. Checkpoint - 确保预览样式优化正常
+- [x] 28. Checkpoint - 确保预览样式优化正常
   - 确保预览入场/退场动画流畅，元数据显示正确，如有问题请询问用户。
 
-- [ ] 29. 分片上传（断点续传）
-  - [ ] 29.1 在 `upload.js` 中实现 `PicAPI.ResumableUploader` 模块
+- [x] 29. 分片上传（断点续传）
+  - [x] 29.1 在 `upload.js` 中实现 `PicAPI.ResumableUploader` 模块
     - 常量定义：`CHUNK_SIZE = 2MB`、`CONCURRENCY = 3`、`MAX_RETRIES = 3`
     - `upload(file, userId, manualType, onProgress)`: 判断文件大小，超过阈值走分片流程
     - `initUpload()`: POST `/api/admin/upload/init` 获取 upload_id
@@ -463,16 +463,16 @@
     - 并发控制：最多 CONCURRENCY 个分片同时上传
     - 安全：upload_id 必须验证格式，分片索引必须在有效范围内
     - _Requirements: 18.1, 18.2, 18.3, 18.4, 18.7_
-  - [ ] 29.2 在 `upload.js` 中实现上传速度和 ETA 计算
+  - [x] 29.2 在 `upload.js` 中实现上传速度和 ETA 计算
     - `calculateSpeed(startTime, uploadedBytes)`: 返回格式化的速度字符串（KB/s 或 MB/s）
     - `calculateETA(speed, remainingBytes)`: 返回格式化的剩余时间字符串
     - 在上传进度回调中更新速度和 ETA 显示
     - _Requirements: 18.5_
-  - [ ] 29.3 在 `upload.js` 中修改 ZIP 上传逻辑
+  - [x] 29.3 在 `upload.js` 中修改 ZIP 上传逻辑
     - 移除 ZIP 上传的"开发中"提示
     - ZIP 文件使用相同的分片上传流程
     - _Requirements: 18.6_
-  - [ ] 29.4 在 `upload.js` 中集成分片上传到现有上传流程
+  - [x] 29.4 在 `upload.js` 中集成分片上传到现有上传流程
     - 修改 `startBatchUpload` 或 `uploadSingleFile`，文件大小 > 2MB 时调用 `ResumableUploader.upload()`
     - 初始化失败时降级为简单 XHR 上传
     - _Requirements: 18.1, 18.7_
@@ -485,8 +485,8 @@
     - **Property 19: Upload speed and ETA calculation**
     - **Validates: Requirements 18.5**
 
-- [ ] 30. 锐化编辑器取景框和缩放增强
-  - [ ] 30.1 在 `images.js` 中增强锐化模态框的取景框功能
+- [x] 30. 锐化编辑器取景框和缩放增强
+  - [x] 30.1 在 `images.js` 中增强锐化模态框的取景框功能
     - 添加 `enhanceZoom`、`enhanceViewOffset`、`enhanceDragging` 状态变量
     - 实现 `setupEnhanceInteractions()`: 预览区域的鼠标拖拽和滚轮缩放事件
     - 实现 `updateViewfinder()`: 根据缩放和偏移计算取景框在缩略图上的位置和大小
@@ -496,7 +496,7 @@
     - 最小缩放 = max(容器宽/图宽, 容器高/图高)，最大缩放 = 4x
     - 安全：缩放值和偏移量必须 clamp 到有效范围
     - _Requirements: 19.1, 19.2, 19.3, 19.4, 19.5, 19.6_
-  - [ ] 30.2 在 `dashboard_v2.php` 中更新锐化模态框 HTML
+  - [x] 30.2 在 `dashboard_v2.php` 中更新锐化模态框 HTML
     - 添加取景框元素 `#enhanceViewfinder`（半透明叠加在缩略图 canvas 上）
     - 添加缩放百分比显示和图片尺寸显示
     - 添加重置缩放按钮
@@ -510,8 +510,8 @@
     - **Property 21: Viewfinder position and size calculation**
     - **Validates: Requirements 19.1**
 
-- [ ] 31. 锐化客户端应用
-  - [ ] 31.1 在 `images.js` 中增强 `applyEnhancement()` 方法
+- [x] 31. 锐化客户端应用
+  - [x] 31.1 在 `images.js` 中增强 `applyEnhancement()` 方法
     - 在全分辨率 canvas 上绘制原图并应用卷积锐化
     - `canvas.toBlob('image/webp', 0.92)` 导出 WebP blob
     - 构建 FormData（image blob + hash + username + type）
@@ -520,7 +520,7 @@
     - 成功后关闭模态框并刷新图片列表
     - 安全：hash 必须验证格式，API 调用携带 CSRF token
     - _Requirements: 20.1, 20.2, 20.3, 20.4, 20.5_
-  - [ ] 31.2 在 `images.js` 中实现 `applySharpen(imageData, amount)` 纯函数
+  - [x] 31.2 在 `images.js` 中实现 `applySharpen(imageData, amount)` 纯函数
     - 3x3 卷积核：`[0, -a, 0, -a, 1+4a, -a, 0, -a, 0]`
     - 逐像素应用，边缘像素直接复制
     - 输出值 clamp 到 [0, 255]
@@ -530,15 +530,15 @@
     - **Property 22: Sharpen identity property**
     - **Validates: Requirements 20.1**
 
-- [ ] 32. Checkpoint - 确保分片上传和锐化增强功能正常
+- [x] 32. Checkpoint - 确保分片上传和锐化增强功能正常
   - 确保所有测试通过，如有问题请询问用户。
 
-- [ ] 33. 安全水印遮罩
-  - [ ] 33.1 在 `dashboard_v2.php` 中添加安全水印容器 HTML
+- [x] 33. 安全水印遮罩
+  - [x] 33.1 在 `dashboard_v2.php` 中添加安全水印容器 HTML
     - 在 body 内添加 `#security-watermark` 元素
     - `position: fixed; inset: 0; pointer-events: none; z-index: 99999; display: none`
     - _Requirements: 21.1, 21.3_
-  - [ ] 33.2 在 `security.js` 中实现 `PicAPI.SecurityWatermark` 模块
+  - [x] 33.2 在 `security.js` 中实现 `PicAPI.SecurityWatermark` 模块
     - `generate(tokenId)`: 计算网格（350px × 120px 间距），生成对角线旋转水印元素
     - `show()` / `hide()`: 显示/隐藏水印容器
     - `protect()`: 启动 MutationObserver 监听容器和 body 变化 + 定期完整性检查（每 3 秒）
@@ -553,13 +553,13 @@
     - **Property 23: Watermark generation completeness**
     - **Validates: Requirements 21.1, 21.2**
 
-- [ ] 34. 令牌详情面板
-  - [ ] 34.1 在 `dashboard_v2.php` 中添加令牌详情面板 HTML
+- [x] 34. 令牌详情面板
+  - [x] 34.1 在 `dashboard_v2.php` 中添加令牌详情面板 HTML
     - 在 `token-info-wrapper` 内添加 `#token-detail-panel` 元素
     - 包含 SSL 证书详情、令牌信息、客户端指纹、加密详情区域
     - 使用 `user-select: none` 和 `data-text` 属性防复制
     - _Requirements: 22.1, 22.6_
-  - [ ] 34.2 在 `security.js` 中实现 `PicAPI.TokenDetail` 模块
+  - [x] 34.2 在 `security.js` 中实现 `PicAPI.TokenDetail` 模块
     - `update()`: 填充令牌 ID、签发/过期时间、剩余有效期、客户端指纹、加密详情
     - `setupHover()`: mouseenter 显示面板、mouseleave 隐藏面板
     - `getHTTPSCertificateInfo()`: 获取协议、密钥交换等信息
@@ -571,8 +571,8 @@
     - **Property 24: Token detail panel rendering completeness**
     - **Validates: Requirements 22.2, 22.3, 22.4, 22.5**
 
-- [ ] 35. 访问控制加密存储
-  - [ ] 35.1 在 `crypto.js` 中实现 `PicAPI.EncryptedStorage` 模块
+- [x] 35. 访问控制加密存储
+  - [x] 35.1 在 `crypto.js` 中实现 `PicAPI.EncryptedStorage` 模块
     - `init()`: 生成浏览器指纹派生密钥
     - `generateKey()`: SHA-256 哈希浏览器指纹 → 导入为 AES-256-GCM 密钥
     - `getBrowserFingerprint()`: 收集 UA + 语言 + 屏幕分辨率 + 时区 + 平台
@@ -581,13 +581,13 @@
     - `removeItem(key)`: 删除条目
     - 安全：解密失败时返回 null 并清除损坏条目，密钥不可导出
     - _Requirements: 23.1, 23.2, 23.4, 23.5_
-  - [ ] 35.2 在 `crypto.js` 中实现 XOR fallback
+  - [x] 35.2 在 `crypto.js` 中实现 XOR fallback
     - `xorEncrypt(text, seed)`: XOR 混淆编码
     - `xorDecrypt(text, seed)`: XOR 解混淆
     - 当 `crypto.subtle` 不可用时（非 HTTPS）自动使用 XOR fallback
     - 存储格式：`v2_xor_{encoded}`
     - _Requirements: 23.3_
-  - [ ] 35.3 在 `security.js` 中集成加密存储到访问控制流程
+  - [x] 35.3 在 `security.js` 中集成加密存储到访问控制流程
     - 令牌获取后使用 `EncryptedStorage.setItem()` 存储
     - 令牌读取使用 `EncryptedStorage.getItem()`
     - 令牌吊销/过期时使用 `EncryptedStorage.removeItem()` 清除
@@ -601,7 +601,7 @@
     - **Property 26: XOR encryption round-trip**
     - **Validates: Requirements 23.3**
 
-- [ ] 36. Final Checkpoint - 全面验证所有 R18-R24 新增功能
+- [x] 36. Final Checkpoint - 全面验证所有 R18-R24 新增功能
   - 确保所有功能正常工作，所有测试通过，如有问题请询问用户。
 
 ## Notes

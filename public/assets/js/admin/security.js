@@ -21,12 +21,40 @@ PicAPI.Security = {
 		container.innerHTML = '<div class="glass-card" style="text-align:center;padding:40px;"><div class="skeleton" style="width:200px;height:16px;margin:0 auto;border-radius:var(--radius-sm);"></div></div>';
 
 		try {
+			// Initialize encrypted storage
+			if (PicAPI.EncryptedStorage) {
+				await PicAPI.EncryptedStorage.init();
+			}
+
 			// Request security token first
 			const tokenRes = await PicAPI.API.post('/api/admin/security/token', {});
 			if (tokenRes && tokenRes.token_id) {
 				this.currentTokenId = tokenRes.token_id;
 				PicAPI.State.securityTokenId = tokenRes.token_id;
 				PicAPI.State.securityToken = tokenRes.token || '';
+
+				// Store token encrypted
+				if (PicAPI.EncryptedStorage) {
+					await PicAPI.EncryptedStorage.setItem('sec_token_id', tokenRes.token_id);
+					await PicAPI.EncryptedStorage.setItem('sec_token', tokenRes.token || '');
+				}
+
+				// Update token detail panel
+				if (PicAPI.TokenDetail) {
+					PicAPI.TokenDetail.update({
+						tokenId: tokenRes.token_id,
+						issuedTime: Date.now(),
+						expirationTime: tokenRes.expires_at || (Date.now() + 3600000)
+					});
+				}
+
+				// Show and protect watermark
+				if (PicAPI.SecurityWatermark) {
+					PicAPI.SecurityWatermark.generate(tokenRes.token_id);
+					PicAPI.SecurityWatermark.show();
+					PicAPI.SecurityWatermark.protect();
+					PicAPI.SecurityWatermark.setupResize(tokenRes.token_id);
+				}
 			}
 
 			// Load firewall configuration
@@ -612,6 +640,13 @@ PicAPI.Security = {
 				this.currentTokenId = null;
 				PicAPI.State.securityTokenId = null;
 				PicAPI.State.securityToken = '';
+				if (PicAPI.EncryptedStorage) {
+					PicAPI.EncryptedStorage.removeItem('sec_token_id');
+					PicAPI.EncryptedStorage.removeItem('sec_token');
+				}
+				if (PicAPI.SecurityWatermark) {
+					PicAPI.SecurityWatermark.hide();
+				}
 				return;
 			}
 			if (PicAPI.API) {
@@ -620,6 +655,13 @@ PicAPI.Security = {
 			this.currentTokenId = null;
 			PicAPI.State.securityTokenId = null;
 			PicAPI.State.securityToken = '';
+			if (PicAPI.EncryptedStorage) {
+				PicAPI.EncryptedStorage.removeItem('sec_token_id');
+				PicAPI.EncryptedStorage.removeItem('sec_token');
+			}
+			if (PicAPI.SecurityWatermark) {
+				PicAPI.SecurityWatermark.hide();
+			}
 		} catch (error) {
 			console.error('Token revocation failed:', error);
 		}
@@ -628,3 +670,359 @@ PicAPI.Security = {
 
 window.PicAPI = window.PicAPI || {};
 window.PicAPI.Security = PicAPI.Security;
+
+/**
+ * PicAPI Admin - 安全水印遮罩模块
+ * 在访问控制页面覆盖动态水印防止截图泄露
+ */
+PicAPI.SecurityWatermark = {
+	updating: false,
+	resizeTimer: null,
+	tamperCount: 0,
+	tamperHandling: false,
+	observer: null,
+	bodyObserver: null,
+	checkInterval: null,
+	GRID_X: 350,
+	GRID_Y: 120,
+	CHECK_INTERVAL: 3000,
+	expectedCount: 0,
+
+	/**
+	 * Generate full-screen diagonal watermark
+	 */
+	generate(tokenId) {
+		const container = document.getElementById('security-watermark');
+		if (!container) return;
+
+		this.updating = true;
+
+		const vw = window.innerWidth || document.documentElement.clientWidth;
+		const vh = window.innerHeight || document.documentElement.clientHeight;
+		const cols = Math.ceil(vw / this.GRID_X) + 1;
+		const rows = Math.ceil(vh / this.GRID_Y) + 1;
+		const now = new Date();
+		const dateStr = now.getFullYear() + '-' +
+			String(now.getMonth() + 1).padStart(2, '0') + '-' +
+			String(now.getDate()).padStart(2, '0') + ' ' +
+			String(now.getHours()).padStart(2, '0') + ':' +
+			String(now.getMinutes()).padStart(2, '0');
+		const text = (tokenId || 'N/A') + ' · ' + dateStr;
+
+		let html = '';
+		for (let r = 0; r < rows; r++) {
+			for (let c = 0; c < cols; c++) {
+				const x = c * this.GRID_X;
+				const y = r * this.GRID_Y;
+				html += '<div style="position:absolute;left:' + x + 'px;top:' + y +
+					'px;transform:rotate(-35deg);color:rgba(0,0,0,0.04);font-size:12px;' +
+					'white-space:nowrap;user-select:none;pointer-events:none;">' +
+					text + '</div>';
+			}
+		}
+
+		container.innerHTML = html;
+		this.expectedCount = rows * cols;
+
+		this.updating = false;
+	},
+
+	/**
+	 * Show watermark container
+	 */
+	show() {
+		const el = document.getElementById('security-watermark');
+		if (el) el.style.display = 'block';
+	},
+
+	/**
+	 * Hide watermark container
+	 */
+	hide() {
+		const el = document.getElementById('security-watermark');
+		if (el) {
+			el.style.display = 'none';
+			el.innerHTML = '';
+		}
+		this.stopProtection();
+	},
+
+	/**
+	 * Start MutationObserver and periodic integrity check
+	 */
+	protect() {
+		this.stopProtection();
+		const container = document.getElementById('security-watermark');
+		if (!container) return;
+
+		const self = this;
+
+		// Watch watermark container for changes
+		this.observer = new MutationObserver((mutations) => {
+			if (self.updating || self.tamperHandling) return;
+			for (const m of mutations) {
+				if (m.type === 'childList' || m.type === 'attributes') {
+					self.onTampered('watermark_modified');
+					return;
+				}
+			}
+		});
+		this.observer.observe(container, { childList: true, attributes: true, subtree: true });
+
+		// Watch body for watermark container removal
+		this.bodyObserver = new MutationObserver((mutations) => {
+			if (self.updating || self.tamperHandling) return;
+			if (!document.getElementById('security-watermark')) {
+				self.onTampered('watermark_removed');
+			}
+		});
+		this.bodyObserver.observe(document.body, { childList: true });
+
+		// Periodic integrity check
+		this.checkInterval = setInterval(() => {
+			if (self.updating || self.tamperHandling) return;
+			const el = document.getElementById('security-watermark');
+			if (!el) {
+				self.onTampered('watermark_missing');
+				return;
+			}
+			const count = el.children.length;
+			if (self.expectedCount > 0 && count < self.expectedCount * 0.8) {
+				self.onTampered('watermark_partial_removal');
+			}
+		}, this.CHECK_INTERVAL);
+	},
+
+	/**
+	 * Stop all protection mechanisms
+	 */
+	stopProtection() {
+		if (this.observer) {
+			this.observer.disconnect();
+			this.observer = null;
+		}
+		if (this.bodyObserver) {
+			this.bodyObserver.disconnect();
+			this.bodyObserver = null;
+		}
+		if (this.checkInterval) {
+			clearInterval(this.checkInterval);
+			this.checkInterval = null;
+		}
+		if (this.resizeTimer) {
+			clearTimeout(this.resizeTimer);
+			this.resizeTimer = null;
+		}
+	},
+
+	/**
+	 * Handle tamper detection
+	 */
+	onTampered(reason) {
+		if (this.tamperHandling) return;
+		this.tamperHandling = true;
+		this.tamperCount++;
+		this.stopProtection();
+
+		console.error('Security watermark tampered:', reason);
+
+		// Revoke token
+		if (PicAPI.Security && typeof PicAPI.Security.revokeToken === 'function') {
+			try { PicAPI.Security.revokeToken(); } catch (e) { /* ignore */ }
+		}
+
+		this.showTamperWarning(reason, this.tamperCount);
+	},
+
+	/**
+	 * Show Material 3 style tamper warning
+	 */
+	showTamperWarning(reason, count) {
+		document.body.innerHTML = '';
+		document.body.style.cssText = 'margin:0;padding:0;background:#1a1a2e;display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:system-ui,sans-serif;';
+
+		const card = document.createElement('div');
+		card.style.cssText = 'background:#fff;border-radius:16px;padding:40px;max-width:420px;text-align:center;box-shadow:0 8px 32px rgba(0,0,0,0.3);';
+		card.innerHTML =
+			'<div style="width:64px;height:64px;margin:0 auto 16px;background:#f44336;border-radius:50%;display:flex;align-items:center;justify-content:center;">' +
+			'<svg width="32" height="32" viewBox="0 0 24 24" fill="white"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>' +
+			'</div>' +
+			'<h2 style="color:#f44336;margin:0 0 8px;font-size:20px;">安全违规</h2>' +
+			'<p style="color:#666;margin:0 0 16px;font-size:14px;">检测到页面安全组件被篡改，访问令牌已吊销。</p>' +
+			'<p style="color:#999;font-size:12px;">原因: ' + (reason || 'unknown') + ' · 次数: ' + (count || 1) + '</p>' +
+			'<button onclick="location.reload()" style="margin-top:20px;padding:10px 24px;background:#1a1a2e;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:14px;">重新加载</button>';
+
+		document.body.appendChild(card);
+	},
+
+	/**
+	 * Setup window resize handler with debounce
+	 */
+	setupResize(tokenId) {
+		const self = this;
+		window.addEventListener('resize', () => {
+			if (self.resizeTimer) clearTimeout(self.resizeTimer);
+			self.resizeTimer = setTimeout(() => {
+				if (document.getElementById('security-watermark')?.style.display !== 'none') {
+					self.generate(tokenId);
+				}
+			}, 300);
+		});
+	}
+};
+
+window.PicAPI.SecurityWatermark = PicAPI.SecurityWatermark;
+
+/**
+ * PicAPI Admin - 令牌详情面板模块
+ * 显示 SSL 证书、令牌信息、客户端指纹、加密详情
+ */
+PicAPI.TokenDetail = {
+	_hideTimer: null,
+
+	/**
+	 * Update panel content with current token and environment data
+	 */
+	update(tokenData) {
+		const infoEl = document.getElementById('token-detail-info');
+		const fpEl = document.getElementById('token-detail-fingerprint');
+		const cryptoEl = document.getElementById('token-detail-crypto');
+		const sslEl = document.getElementById('token-detail-ssl');
+		const sslContent = document.getElementById('token-detail-ssl-content');
+
+		if (infoEl && tokenData) {
+			const issued = tokenData.issuedTime ? new Date(tokenData.issuedTime).toLocaleString() : '--';
+			const expires = tokenData.expirationTime ? new Date(tokenData.expirationTime).toLocaleString() : '--';
+			const remaining = this._formatRemaining(tokenData.expirationTime);
+			infoEl.innerHTML = '';
+			const lines = [
+				'ID: ' + (tokenData.tokenId || '--'),
+				'签发: ' + issued,
+				'过期: ' + expires,
+				'剩余: ' + remaining
+			];
+			for (const line of lines) {
+				const div = document.createElement('div');
+				div.setAttribute('data-text', line);
+				div.textContent = line;
+				infoEl.appendChild(div);
+			}
+		}
+
+		if (fpEl) {
+			fpEl.innerHTML = '';
+			const fpLines = [
+				'浏览器: ' + (navigator.userAgent.split(' ').pop() || navigator.userAgent.substring(0, 50)),
+				'分辨率: ' + screen.width + '×' + screen.height,
+				'语言: ' + (navigator.language || '--'),
+				'平台: ' + (navigator.platform || '--')
+			];
+			for (const line of fpLines) {
+				const div = document.createElement('div');
+				div.setAttribute('data-text', line);
+				div.textContent = line;
+				fpEl.appendChild(div);
+			}
+		}
+
+		if (cryptoEl) {
+			cryptoEl.innerHTML = '';
+			const hasCrypto = typeof crypto !== 'undefined' && typeof crypto.subtle !== 'undefined';
+			const cryptoLines = [
+				'算法: ' + (hasCrypto ? 'AES-256-GCM' : 'XOR (降级)'),
+				'密钥交换: ' + (location.protocol === 'https:' ? 'TLS' : '无 (HTTP)')
+			];
+			for (const line of cryptoLines) {
+				const div = document.createElement('div');
+				div.setAttribute('data-text', line);
+				div.textContent = line;
+				cryptoEl.appendChild(div);
+			}
+		}
+
+		// HTTPS certificate info
+		const certInfo = this.getHTTPSCertificateInfo();
+		if (sslEl && sslContent) {
+			if (certInfo) {
+				sslContent.innerHTML = '';
+				for (const line of certInfo) {
+					const div = document.createElement('div');
+					div.setAttribute('data-text', line);
+					div.textContent = line;
+					sslContent.appendChild(div);
+				}
+				sslEl.style.display = '';
+			} else {
+				sslEl.style.display = 'none';
+			}
+		}
+
+		// Update status indicator
+		const indicator = document.getElementById('token-status-indicator');
+		if (indicator && tokenData?.tokenId) {
+			indicator.textContent = '🔒 ' + tokenData.tokenId.substring(0, 8) + '...';
+		}
+	},
+
+	/**
+	 * Show the detail panel
+	 */
+	showPanel() {
+		if (this._hideTimer) {
+			clearTimeout(this._hideTimer);
+			this._hideTimer = null;
+		}
+		const panel = document.getElementById('token-detail-panel');
+		if (panel) panel.style.display = 'block';
+	},
+
+	/**
+	 * Hide the detail panel with delay
+	 */
+	hidePanel() {
+		this._hideTimer = setTimeout(() => {
+			const panel = document.getElementById('token-detail-panel');
+			if (panel) panel.style.display = 'none';
+		}, 200);
+	},
+
+	/**
+	 * Get HTTPS certificate info if available
+	 */
+	getHTTPSCertificateInfo() {
+		if (location.protocol !== 'https:') return null;
+
+		const info = [];
+		info.push('协议: ' + (location.protocol === 'https:' ? 'HTTPS' : 'HTTP'));
+
+		// Performance API can give some TLS info
+		if (typeof performance !== 'undefined' && performance.getEntriesByType) {
+			const nav = performance.getEntriesByType('navigation');
+			if (nav && nav.length > 0) {
+				const entry = nav[0];
+				if (entry.secureConnectionStart > 0) {
+					info.push('TLS 握手: ' + Math.round(entry.connectEnd - entry.secureConnectionStart) + 'ms');
+				}
+			}
+		}
+
+		return info.length > 1 ? info : null;
+	},
+
+	/**
+	 * Format remaining time
+	 */
+	_formatRemaining(expirationTime) {
+		if (!expirationTime) return '--';
+		const now = Date.now();
+		const exp = new Date(expirationTime).getTime();
+		const diff = exp - now;
+		if (diff <= 0) return '已过期';
+		const minutes = Math.floor(diff / 60000);
+		const hours = Math.floor(minutes / 60);
+		if (hours > 0) return hours + '时' + (minutes % 60) + '分';
+		return minutes + '分';
+	}
+};
+
+window.PicAPI.TokenDetail = PicAPI.TokenDetail;

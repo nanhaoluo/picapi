@@ -440,6 +440,30 @@ PicAPI.Upload = {
         }
         
         this.updateItemStatus(item.id, 'uploading', '上传中...', 0, false);
+
+        // Large files use chunked upload
+        if (uploadFile.size > PicAPI.ResumableUploader.CHUNK_SIZE) {
+            const userId = document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId;
+            const manualType = document.getElementById('upload-type')?.value || 'pc';
+
+            const result = await PicAPI.ResumableUploader.upload(
+                uploadFile,
+                userId,
+                manualType,
+                item.compressed,
+                (progress) => {
+                    const msg = `上传中 ${progress.percent}% · ${progress.speed} · 剩余 ${progress.eta}`;
+                    this.updateItemStatus(item.id, 'uploading', msg, progress.percent, false);
+                    this.updateMiniIndicator(msg);
+                }
+            );
+
+            if (result !== false) {
+                this.updateItemStatus(item.id, 'success', '上传成功', 100, false);
+                return;
+            }
+            // Fallback to simple upload if chunked init failed
+        }
         
         const formData = new FormData();
         formData.append('upload_method', 'file');
@@ -532,12 +556,38 @@ PicAPI.Upload = {
     },
     
     /**
-     * 上传ZIP文件（内部方法）
+     * 上传ZIP文件（使用分片上传）
      */
     async _uploadZipFile(item) {
-        // ZIP上传逻辑（分片上传）
-        this.updateItemStatus(item.id, 'uploading', 'ZIP上传功能开发中...', 0, false);
-        throw new Error('ZIP上传功能开发中');
+        const userId = document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId;
+        const manualType = document.getElementById('upload-type')?.value || '';
+
+        this.updateItemStatus(item.id, 'uploading', '初始化分片上传...', 0, false);
+
+        const result = await PicAPI.ResumableUploader.upload(
+            item.file,
+            userId,
+            manualType,
+            false,
+            (progress) => {
+                const msg = `上传中 ${progress.percent}% · ${progress.speed} · 剩余 ${progress.eta}`;
+                this.updateItemStatus(item.id, 'uploading', msg, progress.percent, false);
+                this.updateMiniIndicator(msg);
+            }
+        );
+
+        if (result === false) {
+            // File too small for chunked upload or init failed, use simple upload
+            this.updateItemStatus(item.id, 'uploading', '上传中...', 0, false);
+            const formData = new FormData();
+            formData.append('upload_method', 'zip');
+            formData.append('manual_type', manualType);
+            formData.append('user_id', userId);
+            formData.append('file', item.file);
+            await this._uploadWithRetry(item, formData);
+        } else {
+            this.updateItemStatus(item.id, 'success', '上传成功', 100, false);
+        }
     },
     
     /**
@@ -657,5 +707,235 @@ PicAPI.Upload = {
     }
 };
 
+/**
+ * PicAPI Admin - 分片上传模块
+ * 支持大文件断点续传、并发上传、速度/ETA 计算
+ */
+PicAPI.ResumableUploader = {
+	CHUNK_SIZE: 2 * 1024 * 1024,
+	CONCURRENCY: 3,
+	MAX_RETRIES: 3,
+
+	/**
+	 * Upload a file using chunked upload if it exceeds CHUNK_SIZE,
+	 * otherwise return false to indicate fallback to simple upload.
+	 */
+	async upload(file, userId, manualType, clientCompressed, onProgress) {
+		if (!file || file.size <= this.CHUNK_SIZE) {
+			return false;
+		}
+
+		const totalChunks = Math.ceil(file.size / this.CHUNK_SIZE);
+		let uploadId = null;
+
+		try {
+			// 1. Init upload
+			uploadId = await this.initUpload(file, userId, manualType, clientCompressed, totalChunks);
+		} catch (e) {
+			console.warn('分片上传初始化失败，降级为普通上传:', e);
+			return false;
+		}
+
+		// 2. Query progress for resume
+		let receivedChunks = [];
+		try {
+			receivedChunks = await this.queryProgress(uploadId);
+		} catch (e) {
+			// Ignore - upload all chunks
+		}
+
+		// 3. Build list of chunks to upload
+		const remaining = [];
+		for (let i = 0; i < totalChunks; i++) {
+			if (receivedChunks.indexOf(i) === -1) {
+				remaining.push(i);
+			}
+		}
+
+		// 4. Upload chunks with concurrency control
+		const startTime = Date.now();
+		let uploadedBytes = receivedChunks.length * this.CHUNK_SIZE;
+		let completedCount = receivedChunks.length;
+
+		const uploadNext = async () => {
+			while (remaining.length > 0) {
+				const idx = remaining.shift();
+				const start = idx * this.CHUNK_SIZE;
+				const end = Math.min(start + this.CHUNK_SIZE, file.size);
+				const chunk = file.slice(start, end);
+
+				await this.uploadChunk(uploadId, idx, chunk);
+
+				completedCount++;
+				uploadedBytes += (end - start);
+
+				if (typeof onProgress === 'function') {
+					const pct = Math.floor((completedCount / totalChunks) * 100);
+					const elapsed = (Date.now() - startTime) / 1000;
+					const speed = elapsed > 0 ? uploadedBytes / elapsed : 0;
+					const remainingBytes = file.size - uploadedBytes;
+					const eta = speed > 0 ? remainingBytes / speed : 0;
+					onProgress({
+						percent: pct,
+						speed: this.formatSpeed(speed),
+						eta: this.formatETA(eta),
+						uploaded: completedCount,
+						total: totalChunks
+					});
+				}
+			}
+		};
+
+		const workers = [];
+		const concurrency = Math.min(this.CONCURRENCY, remaining.length);
+		for (let i = 0; i < concurrency; i++) {
+			workers.push(uploadNext());
+		}
+		await Promise.all(workers);
+
+		// 5. Complete upload
+		const result = await this.completeUpload(uploadId);
+		return result;
+	},
+
+	/**
+	 * POST /api/admin/uploads/init
+	 */
+	async initUpload(file, userId, manualType, clientCompressed, totalChunks) {
+		const res = await fetch('/api/admin/uploads/init', {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+			},
+			body: JSON.stringify({
+				original_name: file.name,
+				total_size: file.size,
+				chunk_size: this.CHUNK_SIZE,
+				total_chunks: totalChunks,
+				user_id: userId,
+				manual_type: manualType || null,
+				client_compressed: clientCompressed ? 1 : 0
+			})
+		});
+
+		if (!res.ok) {
+			const err = await res.json().catch(() => ({}));
+			throw new Error(err.error || '初始化失败');
+		}
+
+		const data = await res.json();
+		if (!data.upload_id) {
+			throw new Error('未返回 upload_id');
+		}
+		return data.upload_id;
+	},
+
+	/**
+	 * POST /api/admin/uploads/chunk with retry
+	 */
+	async uploadChunk(uploadId, chunkIndex, chunk) {
+		const delays = [1000, 2000, 4000];
+
+		for (let attempt = 0; attempt <= this.MAX_RETRIES; attempt++) {
+			try {
+				const formData = new FormData();
+				formData.append('upload_id', uploadId);
+				formData.append('chunk_index', chunkIndex);
+				formData.append('file', chunk);
+
+				const res = await fetch('/api/admin/uploads/chunk', {
+					method: 'POST',
+					headers: {
+						'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+					},
+					body: formData
+				});
+
+				if (!res.ok) {
+					const err = await res.json().catch(() => ({}));
+					throw new Error(err.error || 'HTTP ' + res.status);
+				}
+
+				return true;
+			} catch (e) {
+				if (attempt >= this.MAX_RETRIES) {
+					throw new Error('分片 ' + chunkIndex + ' 上传失败: ' + e.message);
+				}
+				const delay = delays[attempt] || 4000;
+				await new Promise(r => setTimeout(r, delay));
+			}
+		}
+	},
+
+	/**
+	 * POST /api/admin/uploads/complete
+	 */
+	async completeUpload(uploadId) {
+		const formData = new FormData();
+		formData.append('upload_id', uploadId);
+
+		const res = await fetch('/api/admin/uploads/complete', {
+			method: 'POST',
+			headers: {
+				'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+			},
+			body: formData
+		});
+
+		if (!res.ok) {
+			const err = await res.json().catch(() => ({}));
+			throw new Error(err.error || '完成上传失败');
+		}
+
+		return await res.json();
+	},
+
+	/**
+	 * GET /api/admin/uploads/status?upload_id=xxx
+	 */
+	async queryProgress(uploadId) {
+		const res = await fetch('/api/admin/uploads/status?upload_id=' + encodeURIComponent(uploadId), {
+			headers: {
+				'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+			}
+		});
+
+		if (!res.ok) {
+			return [];
+		}
+
+		const data = await res.json();
+		return Array.isArray(data.chunks_received) ? data.chunks_received : [];
+	},
+
+	/**
+	 * Format upload speed
+	 */
+	formatSpeed(bytesPerSec) {
+		if (bytesPerSec <= 0) return '0 KB/s';
+		const MB = 1024 * 1024;
+		if (bytesPerSec >= MB) {
+			return (bytesPerSec / MB).toFixed(1) + ' MB/s';
+		}
+		return (bytesPerSec / 1024).toFixed(0) + ' KB/s';
+	},
+
+	/**
+	 * Format ETA in seconds to human readable
+	 */
+	formatETA(seconds) {
+		if (seconds <= 0 || !isFinite(seconds)) return '--';
+		const s = Math.ceil(seconds);
+		if (s < 60) return s + '秒';
+		const m = Math.floor(s / 60);
+		const rem = s % 60;
+		if (m < 60) return m + '分' + (rem > 0 ? rem + '秒' : '');
+		const h = Math.floor(m / 60);
+		return h + '时' + (m % 60) + '分';
+	}
+};
+
 window.PicAPI = window.PicAPI || {};
 window.PicAPI.Upload = PicAPI.Upload;
+window.PicAPI.ResumableUploader = PicAPI.ResumableUploader;

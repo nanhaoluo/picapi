@@ -349,3 +349,211 @@
 		}
 	};
 })();
+
+/**
+ * PicAPI Admin - 加密存储模块
+ * AES-256-GCM 加密 sessionStorage + XOR fallback
+ */
+PicAPI.EncryptedStorage = {
+	VERSION_PREFIX: 'v2_',
+	XOR_PREFIX: 'v2_xor_',
+	cryptoKey: null,
+	_initialized: false,
+
+	/**
+	 * Initialize: generate browser-fingerprint-derived key
+	 */
+	async init() {
+		if (this._initialized) return true;
+
+		try {
+			if (typeof crypto !== 'undefined' && crypto.subtle) {
+				this.cryptoKey = await this.generateKey();
+				this._initialized = true;
+				return true;
+			}
+		} catch (e) {
+			console.warn('EncryptedStorage: Web Crypto unavailable, using XOR fallback');
+		}
+
+		// XOR fallback
+		this._initialized = true;
+		this.cryptoKey = null;
+		return true;
+	},
+
+	/**
+	 * Generate AES-256-GCM key from browser fingerprint
+	 */
+	async generateKey() {
+		const fp = this.getBrowserFingerprint();
+		const encoded = new TextEncoder().encode(fp);
+		const hash = await crypto.subtle.digest('SHA-256', encoded);
+
+		return crypto.subtle.importKey(
+			'raw',
+			hash,
+			{ name: 'AES-GCM' },
+			false,
+			['encrypt', 'decrypt']
+		);
+	},
+
+	/**
+	 * Collect browser fingerprint components
+	 */
+	getBrowserFingerprint() {
+		const parts = [
+			navigator.userAgent || '',
+			navigator.language || '',
+			screen.width + 'x' + screen.height,
+			Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+			navigator.platform || ''
+		];
+		return parts.join('|');
+	},
+
+	/**
+	 * Encrypt and store value in sessionStorage
+	 */
+	async setItem(key, value) {
+		if (!this._initialized) await this.init();
+
+		if (typeof value !== 'string' || value.length === 0) return;
+
+		try {
+			if (this.cryptoKey) {
+				const encrypted = await this._aesEncrypt(value);
+				sessionStorage.setItem(key, this.VERSION_PREFIX + encrypted);
+			} else {
+				const seed = this.getBrowserFingerprint();
+				const encoded = this.xorEncrypt(value, seed);
+				sessionStorage.setItem(key, this.XOR_PREFIX + encoded);
+			}
+		} catch (e) {
+			console.error('EncryptedStorage.setItem failed:', e);
+		}
+	},
+
+	/**
+	 * Read and decrypt value from sessionStorage
+	 */
+	async getItem(key) {
+		if (!this._initialized) await this.init();
+
+		const raw = sessionStorage.getItem(key);
+		if (!raw) return null;
+
+		try {
+			if (raw.startsWith(this.VERSION_PREFIX) && !raw.startsWith(this.XOR_PREFIX)) {
+				if (!this.cryptoKey) return null;
+				const encrypted = raw.substring(this.VERSION_PREFIX.length);
+				return await this._aesDecrypt(encrypted);
+			}
+
+			if (raw.startsWith(this.XOR_PREFIX)) {
+				const encoded = raw.substring(this.XOR_PREFIX.length);
+				const seed = this.getBrowserFingerprint();
+				return this.xorDecrypt(encoded, seed);
+			}
+
+			// Unrecognized format
+			return null;
+		} catch (e) {
+			console.error('EncryptedStorage.getItem failed, clearing corrupted entry:', e);
+			sessionStorage.removeItem(key);
+			return null;
+		}
+	},
+
+	/**
+	 * Remove item from sessionStorage
+	 */
+	removeItem(key) {
+		sessionStorage.removeItem(key);
+	},
+
+	/**
+	 * AES-256-GCM encrypt
+	 * @returns {string} base64(iv):base64(ciphertext)
+	 */
+	async _aesEncrypt(plaintext) {
+		const iv = crypto.getRandomValues(new Uint8Array(12));
+		const encoded = new TextEncoder().encode(plaintext);
+
+		const encrypted = await crypto.subtle.encrypt(
+			{ name: 'AES-GCM', iv: iv },
+			this.cryptoKey,
+			encoded
+		);
+
+		return this._toBase64(iv) + ':' + this._toBase64(new Uint8Array(encrypted));
+	},
+
+	/**
+	 * AES-256-GCM decrypt
+	 * @param {string} ciphertext - base64(iv):base64(encrypted)
+	 */
+	async _aesDecrypt(ciphertext) {
+		const colonIdx = ciphertext.indexOf(':');
+		if (colonIdx === -1) throw new Error('Invalid ciphertext format');
+
+		const iv = this._fromBase64(ciphertext.substring(0, colonIdx));
+		const data = this._fromBase64(ciphertext.substring(colonIdx + 1));
+
+		const decrypted = await crypto.subtle.decrypt(
+			{ name: 'AES-GCM', iv: iv },
+			this.cryptoKey,
+			data
+		);
+
+		return new TextDecoder().decode(decrypted);
+	},
+
+	/**
+	 * XOR encrypt fallback (non-HTTPS)
+	 */
+	xorEncrypt(text, seed) {
+		if (!text || !seed) return '';
+		let result = '';
+		for (let i = 0; i < text.length; i++) {
+			const charCode = text.charCodeAt(i) ^ seed.charCodeAt(i % seed.length);
+			result += String.fromCharCode(charCode);
+		}
+		return btoa(result);
+	},
+
+	/**
+	 * XOR decrypt fallback
+	 */
+	xorDecrypt(encoded, seed) {
+		if (!encoded || !seed) return '';
+		const text = atob(encoded);
+		let result = '';
+		for (let i = 0; i < text.length; i++) {
+			const charCode = text.charCodeAt(i) ^ seed.charCodeAt(i % seed.length);
+			result += String.fromCharCode(charCode);
+		}
+		return result;
+	},
+
+	_toBase64(bytes) {
+		let binary = '';
+		for (let i = 0; i < bytes.length; i++) {
+			binary += String.fromCharCode(bytes[i]);
+		}
+		return btoa(binary);
+	},
+
+	_fromBase64(b64) {
+		const binary = atob(b64);
+		const bytes = new Uint8Array(binary.length);
+		for (let i = 0; i < binary.length; i++) {
+			bytes[i] = binary.charCodeAt(i);
+		}
+		return bytes;
+	}
+};
+
+window.PicAPI = window.PicAPI || {};
+window.PicAPI.EncryptedStorage = PicAPI.EncryptedStorage;

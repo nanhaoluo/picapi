@@ -24,6 +24,14 @@ window.PicAPI.Images = {
     PREVIEW_MAX_ZOOM: 10,
     BLUR_THRESHOLD: 100,
     BLUR_MAX_DIM: 200,
+    // Enhance zoom/pan state
+    enhanceZoom: 1,
+    enhanceMinZoom: 1,
+    enhanceViewOffset: { x: 0, y: 0 },
+    enhanceDragging: false,
+    enhanceDragStart: { x: 0, y: 0 },
+    enhanceDragOffsetStart: { x: 0, y: 0 },
+    currentEnhanceImage: null,
 
     async loadImages(page) {
         try {
@@ -967,23 +975,29 @@ window.PicAPI.Images = {
 
         imgEl.onload = () => {
             try {
+                this.currentEnhanceImage = imgEl;
+
                 // Draw thumbnail
                 const tCtx = thumbCanvas.getContext('2d');
-                thumbCanvas.width = imgEl.naturalWidth;
-                thumbCanvas.height = imgEl.naturalHeight;
-                tCtx.drawImage(imgEl, 0, 0);
+                const maxThumbW = thumbCanvas.parentElement?.clientWidth || 300;
+                const maxThumbH = thumbCanvas.parentElement?.clientHeight || 300;
+                const thumbScale = Math.min(maxThumbW / imgEl.naturalWidth, maxThumbH / imgEl.naturalHeight, 1);
+                thumbCanvas.width = Math.round(imgEl.naturalWidth * thumbScale);
+                thumbCanvas.height = Math.round(imgEl.naturalHeight * thumbScale);
+                tCtx.drawImage(imgEl, 0, 0, thumbCanvas.width, thumbCanvas.height);
 
-                // Draw preview (1:1 center crop)
-                const pCtx = previewCanvas.getContext('2d');
-                const pw = Math.min(imgEl.naturalWidth, 400);
-                const ph = Math.min(imgEl.naturalHeight, 400);
-                previewCanvas.width = pw;
-                previewCanvas.height = ph;
-                const sx = Math.max(0, (imgEl.naturalWidth - pw) / 2);
-                const sy = Math.max(0, (imgEl.naturalHeight - ph) / 2);
-                pCtx.drawImage(imgEl, sx, sy, pw, ph, 0, 0, pw, ph);
+                // Setup preview canvas with zoom
+                const container = previewCanvas.parentElement;
+                const cw = container ? container.clientWidth : 400;
+                const ch = container ? container.clientHeight : 400;
+                this.enhanceMinZoom = Math.max(cw / imgEl.naturalWidth, ch / imgEl.naturalHeight);
+                this.enhanceZoom = this.enhanceMinZoom;
+                this.enhanceViewOffset = { x: 0, y: 0 };
 
-                this._enhanceOriginalData = pCtx.getImageData(0, 0, pw, ph);
+                this._renderEnhancePreview(previewCanvas, imgEl, cw, ch);
+                this.updateViewfinder(thumbCanvas, previewCanvas, imgEl);
+                this.updateZoomDisplay();
+                this.setupEnhanceInteractions(previewCanvas, thumbCanvas, imgEl);
             } catch (e) {
                 console.error('Canvas draw failed:', e);
                 PicAPI.UI.showToast('无法加载图片到画布', 'error');
@@ -1072,7 +1086,195 @@ window.PicAPI.Images = {
         if (slider) slider.value = 0;
         const display = document.getElementById('enhance-value-display');
         if (display) display.textContent = '0';
-        this.updateEnhancePreview();
+        // Reset zoom
+        this.enhanceZoom = this.enhanceMinZoom;
+        this.enhanceViewOffset = { x: 0, y: 0 };
+        const previewCanvas = document.getElementById('enhance-preview-canvas');
+        const thumbCanvas = document.getElementById('enhance-thumb-canvas');
+        if (previewCanvas && this.currentEnhanceImage) {
+            const container = previewCanvas.parentElement;
+            const cw = container ? container.clientWidth : 400;
+            const ch = container ? container.clientHeight : 400;
+            this._renderEnhancePreview(previewCanvas, this.currentEnhanceImage, cw, ch);
+            if (thumbCanvas) this.updateViewfinder(thumbCanvas, previewCanvas, this.currentEnhanceImage);
+        }
+        this.updateZoomDisplay();
+    },
+
+    /**
+     * Render the enhance preview canvas at current zoom/offset
+     */
+    _renderEnhancePreview(canvas, imgEl, cw, ch) {
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, cw, ch);
+
+        const zoom = this.enhanceZoom;
+        const ox = this.enhanceViewOffset.x;
+        const oy = this.enhanceViewOffset.y;
+
+        // Source region in image coordinates
+        const sw = cw / zoom;
+        const sh = ch / zoom;
+        const sx = (imgEl.naturalWidth - sw) / 2 - ox / zoom;
+        const sy = (imgEl.naturalHeight - sh) / 2 - oy / zoom;
+
+        ctx.drawImage(imgEl, sx, sy, sw, sh, 0, 0, cw, ch);
+
+        // Store original data for sharpen preview
+        try {
+            this._enhanceOriginalData = ctx.getImageData(0, 0, cw, ch);
+        } catch (e) {
+            // Cross-origin
+        }
+
+        // Apply current sharpen if slider > 0
+        const slider = document.getElementById('enhance-slider');
+        const val = slider ? parseInt(slider.value, 10) : 0;
+        if (val > 0) {
+            this.updateEnhancePreview();
+        }
+    },
+
+    /**
+     * Setup mouse drag and wheel zoom on the enhance preview canvas
+     */
+    setupEnhanceInteractions(previewCanvas, thumbCanvas, imgEl) {
+        // Remove old listeners by replacing element (simple approach)
+        const container = previewCanvas.parentElement;
+        if (!container) return;
+
+        const self = this;
+
+        // Wheel zoom
+        const onWheel = (e) => {
+            e.preventDefault();
+            const delta = e.deltaY > 0 ? -0.1 : 0.1;
+            const newZoom = Math.max(self.enhanceMinZoom, Math.min(4, self.enhanceZoom + delta));
+            if (newZoom === self.enhanceZoom) return;
+            self.enhanceZoom = newZoom;
+            self._clampEnhanceOffset(imgEl, container.clientWidth, container.clientHeight);
+            self._renderEnhancePreview(previewCanvas, imgEl, container.clientWidth, container.clientHeight);
+            self.updateViewfinder(thumbCanvas, previewCanvas, imgEl);
+            self.updateZoomDisplay();
+        };
+
+        // Drag
+        const onMouseDown = (e) => {
+            self.enhanceDragging = true;
+            self.enhanceDragStart = { x: e.clientX, y: e.clientY };
+            self.enhanceDragOffsetStart = { x: self.enhanceViewOffset.x, y: self.enhanceViewOffset.y };
+            previewCanvas.style.cursor = 'grabbing';
+        };
+
+        const onMouseMove = (e) => {
+            if (!self.enhanceDragging) return;
+            const dx = e.clientX - self.enhanceDragStart.x;
+            const dy = e.clientY - self.enhanceDragStart.y;
+            self.enhanceViewOffset.x = self.enhanceDragOffsetStart.x + dx;
+            self.enhanceViewOffset.y = self.enhanceDragOffsetStart.y + dy;
+            self._clampEnhanceOffset(imgEl, container.clientWidth, container.clientHeight);
+            self._renderEnhancePreview(previewCanvas, imgEl, container.clientWidth, container.clientHeight);
+            self.updateViewfinder(thumbCanvas, previewCanvas, imgEl);
+        };
+
+        const onMouseUp = () => {
+            self.enhanceDragging = false;
+            previewCanvas.style.cursor = 'grab';
+        };
+
+        // Store references for cleanup
+        if (this._enhanceCleanup) this._enhanceCleanup();
+        container.addEventListener('wheel', onWheel, { passive: false });
+        previewCanvas.addEventListener('mousedown', onMouseDown);
+        document.addEventListener('mousemove', onMouseMove);
+        document.addEventListener('mouseup', onMouseUp);
+        previewCanvas.style.cursor = 'grab';
+
+        this._enhanceCleanup = () => {
+            container.removeEventListener('wheel', onWheel);
+            previewCanvas.removeEventListener('mousedown', onMouseDown);
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
+        };
+    },
+
+    /**
+     * Clamp enhance view offset to valid range
+     */
+    _clampEnhanceOffset(imgEl, cw, ch) {
+        const zoom = this.enhanceZoom;
+        const maxOx = Math.max(0, (imgEl.naturalWidth * zoom - cw) / 2);
+        const maxOy = Math.max(0, (imgEl.naturalHeight * zoom - ch) / 2);
+        this.enhanceViewOffset.x = Math.max(-maxOx, Math.min(maxOx, this.enhanceViewOffset.x));
+        this.enhanceViewOffset.y = Math.max(-maxOy, Math.min(maxOy, this.enhanceViewOffset.y));
+    },
+
+    /**
+     * Update the viewfinder overlay on the thumbnail canvas
+     */
+    updateViewfinder(thumbCanvas, previewCanvas, imgEl) {
+        const vf = document.getElementById('enhanceViewfinder');
+        if (!vf || !thumbCanvas || !imgEl) return;
+
+        const zoom = this.enhanceZoom;
+        const container = previewCanvas.parentElement;
+        const cw = container ? container.clientWidth : 400;
+        const ch = container ? container.clientHeight : 400;
+
+        // Viewfinder size in thumbnail coordinates
+        const thumbScaleX = thumbCanvas.width / imgEl.naturalWidth;
+        const thumbScaleY = thumbCanvas.height / imgEl.naturalHeight;
+
+        const vfW = (cw / zoom) * thumbScaleX;
+        const vfH = (ch / zoom) * thumbScaleY;
+
+        // Viewfinder position
+        const ox = this.enhanceViewOffset.x;
+        const oy = this.enhanceViewOffset.y;
+        const centerX = imgEl.naturalWidth / 2 - ox / zoom;
+        const centerY = imgEl.naturalHeight / 2 - oy / zoom;
+        const vfLeft = (centerX - (cw / zoom) / 2) * thumbScaleX;
+        const vfTop = (centerY - (ch / zoom) / 2) * thumbScaleY;
+
+        vf.style.width = Math.round(vfW) + 'px';
+        vf.style.height = Math.round(vfH) + 'px';
+        vf.style.left = Math.round(Math.max(0, vfLeft)) + 'px';
+        vf.style.top = Math.round(Math.max(0, vfTop)) + 'px';
+        vf.style.display = 'block';
+    },
+
+    /**
+     * Update zoom percentage display
+     */
+    updateZoomDisplay() {
+        const el = document.getElementById('enhance-zoom-display');
+        if (el) {
+            el.textContent = Math.round(this.enhanceZoom * 100) + '%';
+        }
+        const dimEl = document.getElementById('enhance-dim-display');
+        if (dimEl && this.currentEnhanceImage) {
+            dimEl.textContent = this.currentEnhanceImage.naturalWidth + ' × ' + this.currentEnhanceImage.naturalHeight;
+        }
+    },
+
+    /**
+     * Reset enhance zoom to default level
+     */
+    resetEnhanceZoom() {
+        this.enhanceZoom = this.enhanceMinZoom;
+        this.enhanceViewOffset = { x: 0, y: 0 };
+        const previewCanvas = document.getElementById('enhance-preview-canvas');
+        const thumbCanvas = document.getElementById('enhance-thumb-canvas');
+        if (previewCanvas && this.currentEnhanceImage) {
+            const container = previewCanvas.parentElement;
+            const cw = container ? container.clientWidth : 400;
+            const ch = container ? container.clientHeight : 400;
+            this._renderEnhancePreview(previewCanvas, this.currentEnhanceImage, cw, ch);
+            if (thumbCanvas) this.updateViewfinder(thumbCanvas, previewCanvas, this.currentEnhanceImage);
+        }
+        this.updateZoomDisplay();
     },
 
     async applyEnhancement() {
@@ -1088,29 +1290,121 @@ window.PicAPI.Images = {
         if (!confirm('确定要应用锐化效果吗？此操作将修改原图。')) return;
 
         const hash = this._enhanceHash;
-        if (!hash) return;
+        const img = this._enhanceImg;
+        const imgEl = this.currentEnhanceImage;
+        if (!hash || !img || !imgEl) return;
 
+        const applyBtn = document.querySelector('#enhanceModal .btn-primary');
+        const processing = document.getElementById('enhance-processing');
         try {
-            const res = await fetch('/api/admin/images/enhance', {
+            // Disable button and show spinner
+            if (applyBtn) {
+                applyBtn.disabled = true;
+                applyBtn.textContent = '上传中...';
+            }
+            if (processing) processing.style.display = 'flex';
+
+            // 1. Render full-resolution sharpened image on canvas
+            const fullCanvas = document.createElement('canvas');
+            fullCanvas.width = imgEl.naturalWidth;
+            fullCanvas.height = imgEl.naturalHeight;
+            const ctx = fullCanvas.getContext('2d');
+            ctx.drawImage(imgEl, 0, 0);
+
+            const imageData = ctx.getImageData(0, 0, fullCanvas.width, fullCanvas.height);
+            const sharpened = this.applySharpen(imageData, value / 100);
+            ctx.putImageData(sharpened, 0, 0);
+
+            // 2. Export as WebP blob
+            const blob = await new Promise((resolve, reject) => {
+                fullCanvas.toBlob((b) => {
+                    if (b) resolve(b);
+                    else reject(new Error('Canvas 导出失败'));
+                }, 'image/webp', 0.92);
+            });
+
+            // 3. Upload via FormData
+            const formData = new FormData();
+            formData.append('image', blob, hash + '.webp');
+            formData.append('hash', hash);
+            formData.append('username', img.username || '');
+            formData.append('type', img.type || '');
+
+            const res = await fetch('/api/admin/images/replace', {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json',
                     'X-CSRF-Token': PicAPI.State?.csrfToken || ''
                 },
-                body: JSON.stringify({ hash: hash, sharpen: value })
+                body: formData
             });
+
             const data = await res.json();
             if (data.success) {
                 PicAPI.UI.showToast('锐化已应用', 'success');
                 PicAPI.UI.closeModal('enhanceModal');
+                if (this._enhanceCleanup) this._enhanceCleanup();
+                this.currentEnhanceImage = null;
                 this.loadImages(1);
             } else {
                 PicAPI.UI.showToast(data.error || '锐化失败', 'error');
             }
         } catch (e) {
             console.error('applyEnhancement failed:', e);
-            PicAPI.UI.showToast('网络错误', 'error');
+            PicAPI.UI.showToast('锐化应用失败: ' + e.message, 'error');
+        } finally {
+            if (applyBtn) {
+                applyBtn.disabled = false;
+                applyBtn.textContent = '应用';
+            }
+            if (processing) processing.style.display = 'none';
         }
+    },
+
+    /**
+     * Apply sharpen convolution to ImageData
+     * Kernel: [0, -a, 0, -a, 1+4a, -a, 0, -a, 0]
+     */
+    applySharpen(imageData, amount) {
+        if (amount <= 0) return imageData;
+
+        const w = imageData.width;
+        const h = imageData.height;
+        const src = imageData.data;
+        const output = new ImageData(new Uint8ClampedArray(src), w, h);
+        const dst = output.data;
+        const a = amount;
+
+        for (let y = 1; y < h - 1; y++) {
+            for (let x = 1; x < w - 1; x++) {
+                const idx = (y * w + x) * 4;
+                for (let c = 0; c < 3; c++) {
+                    const center = src[idx + c];
+                    const top = src[((y - 1) * w + x) * 4 + c];
+                    const bottom = src[((y + 1) * w + x) * 4 + c];
+                    const left = src[(y * w + x - 1) * 4 + c];
+                    const right = src[(y * w + x + 1) * 4 + c];
+                    const val = center * (1 + 4 * a) - a * (top + bottom + left + right);
+                    dst[idx + c] = Math.max(0, Math.min(255, Math.round(val)));
+                }
+                dst[idx + 3] = src[idx + 3];
+            }
+        }
+
+        // Copy edge pixels
+        for (let x = 0; x < w; x++) {
+            for (let c = 0; c < 4; c++) {
+                dst[x * 4 + c] = src[x * 4 + c];
+                dst[((h - 1) * w + x) * 4 + c] = src[((h - 1) * w + x) * 4 + c];
+            }
+        }
+        for (let y = 1; y < h - 1; y++) {
+            for (let c = 0; c < 4; c++) {
+                dst[(y * w) * 4 + c] = src[(y * w) * 4 + c];
+                dst[(y * w + w - 1) * 4 + c] = src[(y * w + w - 1) * 4 + c];
+            }
+        }
+
+        return output;
     },
 
     closePreview() {
