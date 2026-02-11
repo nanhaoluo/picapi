@@ -214,6 +214,10 @@ $router->post('/api/admin/security/operation-token', ['App\\Controllers\\AdminAp
 $router->get('/api/admin/site-config', ['App\\Controllers\\AdminApiController', 'getSiteConfig']);
 $router->post('/api/admin/site-config', ['App\\Controllers\\AdminApiController', 'updateSiteConfig']);
 
+// 负载均衡 API
+$router->get('/api/admin/load-balancer', ['App\\Controllers\\AdminApiController', 'getLoadBalancerStatus']);
+$router->post('/api/admin/load-balancer', ['App\\Controllers\\AdminApiController', 'updateLoadBalancerConfig']);
+
 // 防火墙配置 API
 $router->get('/api/admin/firewall/config', ['App\\Controllers\\AdminApiController', 'getFirewallConfig']);
 $router->post('/api/admin/firewall/config', ['App\\Controllers\\AdminApiController', 'updateFirewallConfig']);

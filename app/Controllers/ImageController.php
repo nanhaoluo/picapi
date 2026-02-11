@@ -147,10 +147,31 @@ class ImageController extends Controller
             exit;
         }
 
+        // 尝试通过负载均衡反向代理获取图片（隐藏真实源）
+        $lb = new \App\Services\LoadBalancerService();
+        if ($lb->isEnabled()) {
+            $proxied = $lb->proxyImage($targetUrl);
+            if ($proxied) {
+                return;
+            }
+            // 代理失败，回退到本地文件
+            Logger::info('LoadBalancer proxy failed, falling back to local: ' . $targetUrl);
+        }
+
         // 本地文件：直接流式输出
-        $filePath = __DIR__ . '/../../public' . $targetUrl;
+        $this->streamLocalFile($targetUrl);
+    }
+
+    /**
+     * 流式输出本地文件
+     *
+     * @param string $relativePath 相对于 public 目录的路径
+     */
+    private function streamLocalFile(string $relativePath): void
+    {
+        $filePath = __DIR__ . '/../../public' . $relativePath;
         if (!file_exists($filePath) || !is_file($filePath)) {
-            Logger::error('安全令牌目标文件不存在: ' . $targetUrl);
+            Logger::error('安全令牌目标文件不存在: ' . $relativePath);
             http_response_code(404);
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['status' => 'error', 'message' => '文件不存在']);
@@ -170,10 +191,10 @@ class ImageController extends Controller
         $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
         $mimeMap = [
             'webp' => 'image/webp',
-            'jpg' => 'image/jpeg',
+            'jpg'  => 'image/jpeg',
             'jpeg' => 'image/jpeg',
-            'png' => 'image/png',
-            'gif' => 'image/gif',
+            'png'  => 'image/png',
+            'gif'  => 'image/gif',
         ];
         $mime = $mimeMap[$ext] ?? 'application/octet-stream';
 

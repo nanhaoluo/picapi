@@ -4100,4 +4100,105 @@ class AdminApiController extends Controller
         }
         return true;
     }
+
+    /**
+     * 获取负载均衡状态
+     */
+    public function getLoadBalancerStatus(): void
+    {
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+
+        $lb = new \App\Services\LoadBalancerService();
+        $this->json(['success' => true, 'data' => $lb->getStatus()]);
+    }
+
+    /**
+     * 更新负载均衡配置
+     */
+    public function updateLoadBalancerConfig(): void
+    {
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+
+        $raw = file_get_contents('php://input');
+        if ($raw === false) {
+            $this->json(['error' => '无法读取请求体'], 400);
+            return;
+        }
+
+        $data = @json_decode($raw, true);
+        if (!is_array($data)) {
+            $this->json(['error' => '无效的JSON数据'], 400);
+            return;
+        }
+
+        $enabled = isset($data['enabled']) ? (bool)$data['enabled'] : false;
+        $strategy = $data['strategy'] ?? 'weighted-round-robin';
+        $validStrategies = ['weighted-round-robin', 'random', 'ip-hash'];
+        if (!in_array($strategy, $validStrategies, true)) {
+            $this->json(['error' => '无效的策略: ' . $strategy], 400);
+            return;
+        }
+
+        $nodes = $data['nodes'] ?? [];
+        if (!is_array($nodes)) {
+            $this->json(['error' => 'nodes 必须是数组'], 400);
+            return;
+        }
+
+        $maxNodes = 20;
+        if (count($nodes) > $maxNodes) {
+            $this->json(['error' => '节点数量不能超过' . $maxNodes], 400);
+            return;
+        }
+
+        $validatedNodes = [];
+        foreach ($nodes as $i => $node) {
+            if (!is_array($node)) {
+                $this->json(['error' => '节点 #' . ($i + 1) . ' 格式无效'], 400);
+                return;
+            }
+            $url = trim($node['url'] ?? '');
+            if (empty($url) || !preg_match('#^https?://#i', $url)) {
+                $this->json(['error' => '节点 #' . ($i + 1) . ' URL 无效'], 400);
+                return;
+            }
+            $name = trim($node['name'] ?? '');
+            if (empty($name)) {
+                $name = 'node-' . ($i + 1);
+            }
+            $maxNameLen = 50;
+            if (mb_strlen($name) > $maxNameLen) {
+                $this->json(['error' => '节点名称不能超过' . $maxNameLen . '字符'], 400);
+                return;
+            }
+            $weight = max(1, min(100, (int)($node['weight'] ?? 1)));
+            $validatedNodes[] = [
+                'name'   => strip_tags($name),
+                'url'    => rtrim($url, '/'),
+                'weight' => $weight,
+            ];
+        }
+
+        $configFile = __DIR__ . '/../../storage/config.php';
+        $config = $this->loadSiteConfig($configFile);
+        $config['load_balancer'] = [
+            'enabled'  => $enabled,
+            'strategy' => $strategy,
+            'nodes'    => $validatedNodes,
+        ];
+
+        if (!$this->saveSiteConfig($configFile, $config)) {
+            $this->json(['error' => '配置保存失败'], 500);
+            return;
+        }
+
+        Logger::info('负载均衡配置已更新: enabled=' . ($enabled ? 'true' : 'false') . ' strategy=' . $strategy . ' nodes=' . count($validatedNodes));
+        $this->json(['success' => true, 'message' => '负载均衡配置已更新']);
+    }
 }
