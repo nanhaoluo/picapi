@@ -32,9 +32,6 @@ PicAPI.Security = {
 			await PicAPI.EncryptedStorage.init();
 		}
 
-		// Revoke old token from previous session (matching V1 flow)
-		await this._revokeOldToken();
-
 		// If already initialized and token still valid, just refresh data
 		if (this._accessControlInitialized && PicAPI.State.securityToken) {
 			const expTime = PicAPI.State.tokenExpirationTime;
@@ -48,6 +45,10 @@ PicAPI.Security = {
 				return;
 			}
 		}
+
+		// Revoke old token only when starting fresh (not already in memory)
+		// This handles page refresh: old token in storage but not in State
+		await this._revokeOldToken();
 
 		// Show SSL handshake stage UI
 		this._showSSLHandshakeStage(container);
@@ -1850,7 +1851,7 @@ PicAPI.Security = {
 
 	/**
 	 * Check token expiration and renew if needed
-	 * Uses client encryption and cert info (matching V1 setupTokenRenewal)
+	 * Uses PicAPI.API.post for consistent security headers
 	 * @private
 	 */
 	async _checkAndRenewToken() {
@@ -1887,7 +1888,7 @@ PicAPI.Security = {
 				return;
 			}
 
-			// Prepare renewal request data (matching V1)
+			// Build renewal payload
 			const requestData = {
 				token: token,
 				fingerprint: fingerprint
@@ -1899,67 +1900,12 @@ PicAPI.Security = {
 				requestData.cert_info = certInfo;
 			}
 
-			// Client-side AES-GCM encryption (matching V1 clientEncrypt)
-			let body = requestData;
-			const headers = {
-				'Content-Type': 'application/json',
-				'X-CSRF-Token': PicAPI.State?.csrfToken || ''
-			};
-
-			if (PicAPI.API && PicAPI.API._clientEncrypt) {
-				const encrypted = await PicAPI.API._clientEncrypt(requestData);
-				if (encrypted) {
-					body = encrypted;
-					headers['X-Client-Encrypted'] = '1';
-				} else {
-					headers['X-Client-Encrypted'] = '0';
-				}
-			}
-
-			// Attach security token header
-			const secToken = PicAPI.State?.securityToken;
-			if (secToken) {
-				headers['X-Security-Token'] = secToken;
-			}
-
-			const res = await fetch('/api/admin/security/token/renew', {
-				method: 'POST',
-				headers: headers,
-				body: JSON.stringify(body)
-			});
-
-			const data = await res.json();
+			// Use PicAPI.API.post for consistent security headers
+			// (CSRF, Security-Token, fingerprint, HMAC, auto client-encrypt)
+			const data = await PicAPI.API.post('/api/admin/security/token/renew', requestData);
 
 			if (data && data.success) {
-				// Update token state
-				this.currentTokenId = data.token_id || this.currentTokenId;
-				PicAPI.State.securityTokenId = data.token_id || PicAPI.State.securityTokenId;
-				PicAPI.State.securityToken = data.token || PicAPI.State.securityToken;
-
-				const newExpiry = data.expires_at
-					? data.expires_at * 1000
-					: Date.now() + 3600000;
-				PicAPI.State.tokenExpirationTime = newExpiry;
-
-				// Update encrypted storage
-				if (PicAPI.EncryptedStorage) {
-					await PicAPI.EncryptedStorage.setItem('sec_token_id', this.currentTokenId);
-					await PicAPI.EncryptedStorage.setItem('sec_token', PicAPI.State.securityToken);
-				}
-
-				// Update watermark with new token ID
-				if (PicAPI.SecurityWatermark) {
-					PicAPI.SecurityWatermark.generate(this.currentTokenId);
-				}
-
-				// Update token detail panel
-				if (PicAPI.TokenDetail) {
-					PicAPI.TokenDetail.update({
-						tokenId: this.currentTokenId,
-						issuedTime: data.issued_at ? data.issued_at * 1000 : Date.now(),
-						expirationTime: newExpiry
-					});
-				}
+				this._applyRenewalResponse(data);
 			} else {
 				const reason = data?.reason || data?.error || '未知错误';
 				console.error('Token renewal failed:', reason);
@@ -1971,6 +1917,45 @@ PicAPI.Security = {
 		}
 
 		this._renewalBusy = false;
+	},
+
+	/**
+	 * Apply renewal response data to state and UI
+	 * @param {Object} data - server renewal response
+	 * @private
+	 */
+	_applyRenewalResponse(data) {
+		if (!data) return;
+
+		// Update token state
+		this.currentTokenId = data.token_id || this.currentTokenId;
+		PicAPI.State.securityTokenId = data.token_id || PicAPI.State.securityTokenId;
+		PicAPI.State.securityToken = data.token || PicAPI.State.securityToken;
+
+		const newExpiry = data.expires_at
+			? data.expires_at * 1000
+			: Date.now() + 3600000;
+		PicAPI.State.tokenExpirationTime = newExpiry;
+
+		// Update encrypted storage
+		if (PicAPI.EncryptedStorage) {
+			PicAPI.EncryptedStorage.setItem('sec_token_id', this.currentTokenId);
+			PicAPI.EncryptedStorage.setItem('sec_token', PicAPI.State.securityToken);
+		}
+
+		// Update watermark with new token ID
+		if (PicAPI.SecurityWatermark) {
+			PicAPI.SecurityWatermark.generate(this.currentTokenId);
+		}
+
+		// Update token detail panel
+		if (PicAPI.TokenDetail) {
+			PicAPI.TokenDetail.update({
+				tokenId: this.currentTokenId,
+				issuedTime: data.issued_at ? data.issued_at * 1000 : Date.now(),
+				expirationTime: newExpiry
+			});
+		}
 	},
 
 	/**
