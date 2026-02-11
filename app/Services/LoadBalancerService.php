@@ -72,11 +72,12 @@ class LoadBalancerService
 	}
 
 	/**
-	 * Get CDN redirect URL for a local path
-	 * Returns full CDN URL or null if CDN mode is not active
+	 * Get CDN redirect URL with a one-time token
+	 * Generates a token on the CDN node side so the final URL is also one-time.
+	 * CDN node must run the same PicAPI to consume the token.
 	 *
 	 * @param string $localPath Local relative path (e.g. /uploads/user/pc/hash.webp)
-	 * @return string|null CDN URL or null
+	 * @return string|null CDN token URL (e.g. https://cdn.example.com/imgs/{token}) or null
 	 */
 	public function getCdnUrl(string $localPath): ?string
 	{
@@ -95,7 +96,115 @@ class LoadBalancerService
 			return null;
 		}
 
-		return $nodeUrl . $localPath;
+		// Request a one-time token from the CDN node
+		$token = $this->requestRemoteToken($nodeUrl, $localPath);
+		if ($token === null) {
+			Logger::warning('LoadBalancer: failed to get remote token from ' . $nodeUrl);
+			return null;
+		}
+
+		return $nodeUrl . '/imgs/' . $token;
+	}
+
+	/**
+	 * Request a one-time image token from a remote CDN node
+	 *
+	 * @param string $nodeUrl CDN node base URL
+	 * @param string $localPath Local image path
+	 * @return string|null Remote token or null on failure
+	 */
+	private function requestRemoteToken(string $nodeUrl, string $localPath): ?string
+	{
+		if (!function_exists('curl_init')) {
+			Logger::error('LoadBalancer: cURL extension not available');
+			return null;
+		}
+
+		$apiUrl = $nodeUrl . '/api/lb/token';
+		$payload = json_encode(['path' => $localPath]);
+		if ($payload === false) {
+			Logger::error('LoadBalancer: json_encode failed for remote token request');
+			return null;
+		}
+
+		$ch = @curl_init();
+		if ($ch === false) {
+			Logger::error('LoadBalancer: curl_init failed for remote token');
+			return null;
+		}
+
+		try {
+			// Read shared secret for inter-node auth
+			$secret = $this->getSharedSecret();
+
+			curl_setopt_array($ch, [
+				CURLOPT_URL            => $apiUrl,
+				CURLOPT_POST           => true,
+				CURLOPT_POSTFIELDS     => $payload,
+				CURLOPT_RETURNTRANSFER => true,
+				CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT,
+				CURLOPT_TIMEOUT        => 5,
+				CURLOPT_SSL_VERIFYPEER => true,
+				CURLOPT_HTTPHEADER     => [
+					'Content-Type: application/json',
+					'X-LB-Secret: ' . $secret,
+				],
+			]);
+
+			$response = curl_exec($ch);
+			$httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+			if ($response === false) {
+				Logger::error('LoadBalancer: remote token request failed: ' . curl_error($ch));
+				return null;
+			}
+
+			if ($httpCode < 200 || $httpCode >= 300) {
+				Logger::warning('LoadBalancer: remote token HTTP ' . $httpCode . ' from ' . $nodeUrl);
+				return null;
+			}
+
+			$data = @json_decode($response, true);
+			if (!is_array($data)) {
+				Logger::warning('LoadBalancer: invalid remote token response from ' . $nodeUrl);
+				return null;
+			}
+
+			$token = $data['token'] ?? null;
+			if (!is_string($token) || empty($token)) {
+				Logger::warning('LoadBalancer: empty token from ' . $nodeUrl);
+				return null;
+			}
+
+			return $token;
+		} catch (\Throwable $e) {
+			Logger::error('LoadBalancer: remote token exception: ' . $e->getMessage());
+			return null;
+		} finally {
+			curl_close($ch);
+		}
+	}
+
+	/**
+	 * Get shared secret for inter-node authentication
+	 *
+	 * @return string Secret key
+	 */
+	private function getSharedSecret(): string
+	{
+		$secretFile = __DIR__ . '/../../storage/.secret_key';
+		if (!file_exists($secretFile)) {
+			Logger::warning('LoadBalancer: secret key file not found');
+			return '';
+		}
+
+		$secret = @file_get_contents($secretFile);
+		if ($secret === false) {
+			Logger::error('LoadBalancer: cannot read secret key file');
+			return '';
+		}
+
+		return trim($secret);
 	}
 
 	/**

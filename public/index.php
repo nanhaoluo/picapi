@@ -251,6 +251,9 @@ $router->get('/temp/{filename}', function($filename) {
 // 一次性安全令牌图片路由
 $router->get('/imgs/{token}', ['App\\Controllers\\ImageController', 'serveByToken']);
 
+// 负载均衡节点间 token 生成 API（CDN 节点接收主节点请求）
+$router->post('/api/lb/token', ['App\\Controllers\\ImageController', 'generateLbToken']);
+
 // 随机图片路由（必须放在最后，作为通配符）
 $router->get('/images/{alias}/{filename}', ['App\\Controllers\\ImageController', 'serveAlias']);
 $router->get('/{username}', ['App\\Controllers\\ImageController', 'adaptive']);

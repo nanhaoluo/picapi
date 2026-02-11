@@ -209,6 +209,94 @@ class ImageController extends Controller
     }
 
     /**
+     * 负载均衡节点间 token 生成 API
+     * CDN 节点接收主节点请求，为指定本地路径生成一次性 token
+     * 通过 X-LB-Secret 头验证节点间身份
+     */
+    public function generateLbToken(): void
+    {
+        // Verify shared secret
+        $secret = $this->getLbSharedSecret();
+        $provided = $_SERVER['HTTP_X_LB_SECRET'] ?? '';
+
+        if (empty($secret) || !hash_equals($secret, $provided)) {
+            Logger::warning('LB token request with invalid secret from ' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+            http_response_code(403);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['error' => 'Forbidden']);
+            return;
+        }
+
+        $raw = file_get_contents('php://input');
+        if ($raw === false) {
+            http_response_code(400);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['error' => 'Cannot read body']);
+            return;
+        }
+
+        $data = @json_decode($raw, true);
+        if (!is_array($data)) {
+            http_response_code(400);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['error' => 'Invalid JSON']);
+            return;
+        }
+
+        $path = $data['path'] ?? '';
+        if (!is_string($path) || empty($path)) {
+            http_response_code(400);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['error' => 'Missing path']);
+            return;
+        }
+
+        // Validate path format: must start with / and not contain ..
+        if (strpos($path, '..') !== false || $path[0] !== '/') {
+            Logger::warning('LB token request with suspicious path: ' . $path);
+            http_response_code(400);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['error' => 'Invalid path']);
+            return;
+        }
+
+        $tokenService = new ImageTokenService();
+        $token = $tokenService->generate($path);
+
+        if ($token === null) {
+            Logger::error('LB token generation failed for path: ' . $path);
+            http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['error' => 'Token generation failed']);
+            return;
+        }
+
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['token' => $token]);
+    }
+
+    /**
+     * 读取节点间通信密钥
+     *
+     * @return string 密钥字符串
+     */
+    private function getLbSharedSecret(): string
+    {
+        $secretFile = __DIR__ . '/../../storage/.secret_key';
+        if (!file_exists($secretFile)) {
+            return '';
+        }
+
+        $secret = @file_get_contents($secretFile);
+        if ($secret === false) {
+            Logger::error('Cannot read LB secret key file');
+            return '';
+        }
+
+        return trim($secret);
+    }
+
+    /**
      * 流式输出本地文件
      *
      * @param string $relativePath 相对于 public 目录的路径
