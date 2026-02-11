@@ -2038,3 +2038,19 @@ select {
 	font-size: 11px;
 	color: var(--md-error, #d32f2f);
 }
+
+/* ========================================
+   Anti-Copy Encrypted Display
+   ======================================== */
+[data-text]::before {
+	content: attr(data-text);
+	position: absolute;
+	left: 0;
+	top: 0;
+	color: var(--md-on-surface, #1a1a1a);
+	white-space: normal;
+	word-break: break-all;
+	pointer-events: none;
+	user-select: none;
+	-webkit-user-select: none;
+}

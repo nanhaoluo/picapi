@@ -9,6 +9,13 @@
 PicAPI.Security = {
 	currentTokenId: null,
 	_firewallData: null,
+	_renewalTimer: null,
+	_renewalBusy: false,
+	_encryptionSeed: 0,
+
+	// Token renewal constants
+	RENEWAL_CHECK_INTERVAL: 1000,
+	RENEWAL_THRESHOLD: 5000,
 
 	/**
 	 * Initialize access control view
@@ -57,6 +64,12 @@ PicAPI.Security = {
 					PicAPI.SecurityWatermark.protect();
 					PicAPI.SecurityWatermark.setupResize(tokenRes.token_id);
 				}
+
+				// Start token auto-renewal
+				this._setupTokenRenewal();
+
+				// Initialize anti-copy encryption seed
+				this._initEncryptionSeed();
 			}
 
 			// Load firewall configuration
@@ -1240,36 +1253,303 @@ PicAPI.Security = {
 	 * Revoke security token
 	 */
 	async revokeToken(tokenId) {
+		// Stop renewal timer before revoking
+		this._stopTokenRenewal();
+
 		try {
 			if (!tokenId) {
-				this.currentTokenId = null;
-				PicAPI.State.securityTokenId = null;
-				PicAPI.State.securityToken = '';
-				if (PicAPI.EncryptedStorage) {
-					PicAPI.EncryptedStorage.removeItem('sec_token_id');
-					PicAPI.EncryptedStorage.removeItem('sec_token');
-				}
-				if (PicAPI.SecurityWatermark) {
-					PicAPI.SecurityWatermark.hide();
-				}
+				this._clearTokenState();
 				return;
 			}
 			if (PicAPI.API) {
 				await PicAPI.API.revokeSecurityToken(tokenId);
 			}
-			this.currentTokenId = null;
-			PicAPI.State.securityTokenId = null;
-			PicAPI.State.securityToken = '';
-			if (PicAPI.EncryptedStorage) {
-				PicAPI.EncryptedStorage.removeItem('sec_token_id');
-				PicAPI.EncryptedStorage.removeItem('sec_token');
-			}
-			if (PicAPI.SecurityWatermark) {
-				PicAPI.SecurityWatermark.hide();
-			}
+			this._clearTokenState();
 		} catch (error) {
 			console.error('Token revocation failed:', error);
+			this._clearTokenState();
 		}
+	},
+
+	/**
+	 * Clear all token-related state
+	 * @private
+	 */
+	_clearTokenState() {
+		this.currentTokenId = null;
+		this._encryptionSeed = 0;
+		PicAPI.State.securityTokenId = null;
+		PicAPI.State.securityToken = '';
+		PicAPI.State.tokenExpirationTime = null;
+		if (PicAPI.EncryptedStorage) {
+			PicAPI.EncryptedStorage.removeItem('sec_token_id');
+			PicAPI.EncryptedStorage.removeItem('sec_token');
+		}
+		if (PicAPI.SecurityWatermark) {
+			PicAPI.SecurityWatermark.hide();
+		}
+	},
+
+	/**
+	 * Setup token auto-renewal timer
+	 * Checks every second, auto-renews when ≤5s remaining
+	 * @private
+	 */
+	_setupTokenRenewal() {
+		this._stopTokenRenewal();
+
+		const self = this;
+		this._renewalTimer = setInterval(function() {
+			self._checkAndRenewToken();
+		}, self.RENEWAL_CHECK_INTERVAL);
+	},
+
+	/**
+	 * Stop token renewal timer
+	 * @private
+	 */
+	_stopTokenRenewal() {
+		if (this._renewalTimer) {
+			clearInterval(this._renewalTimer);
+			this._renewalTimer = null;
+		}
+		this._renewalBusy = false;
+	},
+
+	/**
+	 * Check token expiration and renew if needed
+	 * @private
+	 */
+	async _checkAndRenewToken() {
+		if (this._renewalBusy) return;
+
+		const expTime = PicAPI.State?.tokenExpirationTime;
+		if (!expTime) return;
+
+		const remaining = expTime - Date.now();
+
+		// Token expired - stop timer, show expired prompt
+		if (remaining <= 0) {
+			this._stopTokenRenewal();
+			this._clearTokenState();
+			this._showTokenExpiredPrompt();
+			return;
+		}
+
+		// Auto-renew when ≤5s remaining
+		if (remaining > this.RENEWAL_THRESHOLD) return;
+
+		this._renewalBusy = true;
+
+		try {
+			const fingerprint = (PicAPI.Crypto && PicAPI.Crypto._initialized)
+				? await PicAPI.Crypto.getFingerprint()
+				: '';
+
+			const token = PicAPI.State?.securityToken || '';
+			if (!token) {
+				this._renewalBusy = false;
+				return;
+			}
+
+			const data = await PicAPI.API.renewSecurityToken(token, fingerprint);
+
+			if (data && data.success) {
+				// Update token state
+				this.currentTokenId = data.token_id || this.currentTokenId;
+				PicAPI.State.securityTokenId = data.token_id || PicAPI.State.securityTokenId;
+				PicAPI.State.securityToken = data.token || PicAPI.State.securityToken;
+
+				const newExpiry = data.expires_at
+					? data.expires_at * 1000
+					: Date.now() + 3600000;
+				PicAPI.State.tokenExpirationTime = newExpiry;
+
+				// Update encrypted storage
+				if (PicAPI.EncryptedStorage) {
+					await PicAPI.EncryptedStorage.setItem('sec_token_id', this.currentTokenId);
+					await PicAPI.EncryptedStorage.setItem('sec_token', PicAPI.State.securityToken);
+				}
+
+				// Update watermark with new token ID
+				if (PicAPI.SecurityWatermark) {
+					PicAPI.SecurityWatermark.generate(this.currentTokenId);
+				}
+
+				// Update token detail panel
+				if (PicAPI.TokenDetail) {
+					PicAPI.TokenDetail.update({
+						tokenId: this.currentTokenId,
+						issuedTime: data.issued_at ? data.issued_at * 1000 : Date.now(),
+						expirationTime: newExpiry
+					});
+				}
+
+				// Re-init encryption seed for anti-copy
+				this._initEncryptionSeed();
+			} else {
+				const reason = data?.reason || data?.error || '未知错误';
+				console.error('Token renewal failed:', reason);
+				PicAPI.UI.showToast('令牌续签失败: ' + reason, 'error');
+			}
+		} catch (e) {
+			console.error('Token renewal error:', e);
+			PicAPI.UI.showToast('令牌续签失败: 网络错误', 'error');
+		}
+
+		this._renewalBusy = false;
+	},
+
+	/**
+	 * Show token expired prompt overlay
+	 * @private
+	 */
+	_showTokenExpiredPrompt() {
+		const container = document.getElementById('access-control-content');
+		if (!container) return;
+
+		container.innerHTML =
+			'<div class="glass-card" style="text-align:center;padding:48px 24px;">' +
+			'<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--md-error)" stroke-width="2" style="margin-bottom:16px;">' +
+			'<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>' +
+			'<h3 style="color:var(--md-error);margin:0 0 8px;">安全令牌已过期</h3>' +
+			'<p style="color:var(--on-surface-variant);margin:0 0 24px;">请重新获取令牌以继续操作</p>' +
+			'<button class="btn btn-primary" id="token-expired-retry-btn">重新获取</button>' +
+			'</div>';
+
+		const retryBtn = document.getElementById('token-expired-retry-btn');
+		if (retryBtn) {
+			retryBtn.addEventListener('click', function() {
+				PicAPI.Security.initAccessControl();
+			});
+		}
+	},
+
+	// ==================== Anti-Copy Encrypted Display ====================
+
+	/**
+	 * Initialize encryption seed from current token ID
+	 * @private
+	 */
+	_initEncryptionSeed() {
+		const tokenId = this.currentTokenId || PicAPI.State?.securityTokenId;
+		if (!tokenId) {
+			this._encryptionSeed = 0;
+			return;
+		}
+
+		let seed = 0;
+		for (let i = 0; i < tokenId.length; i++) {
+			seed = ((seed << 5) - seed) + tokenId.charCodeAt(i);
+			seed = seed & seed; // Convert to 32-bit integer
+		}
+		this._encryptionSeed = seed;
+	},
+
+	/**
+	 * Seeded pseudo-random number generator
+	 * @param {number} seed
+	 * @returns {number} 0~1
+	 * @private
+	 */
+	_seededRandom(seed) {
+		const x = Math.sin(seed) * 10000;
+		return x - Math.floor(x);
+	},
+
+	/**
+	 * Encrypt string for display - produces CJK garbled text
+	 * @param {string} str - original text
+	 * @param {number} seed - encryption seed
+	 * @returns {string} encrypted CJK characters
+	 * @private
+	 */
+	_encryptForDisplay(str, seed) {
+		if (!str || typeof str !== 'string') return '';
+		if (!seed) return str;
+
+		const CJK_BASE = 0x4E00;
+		const CJK_RANGE = 0x9FFF;
+		let result = '';
+		for (let i = 0; i < str.length; i++) {
+			const charCode = str.charCodeAt(i);
+			const key = Math.floor(this._seededRandom(seed + i) * 255);
+			const encrypted = charCode ^ key;
+			result += String.fromCharCode(CJK_BASE + (encrypted % CJK_RANGE));
+		}
+		return result;
+	},
+
+	/**
+	 * Decrypt CJK garbled text back to original
+	 * @param {string} encrypted - encrypted CJK text
+	 * @param {number} seed - encryption seed
+	 * @returns {string} decrypted original text
+	 * @private
+	 */
+	_decryptForDisplay(encrypted, seed) {
+		if (!encrypted || typeof encrypted !== 'string') return '';
+		if (!seed) return encrypted;
+
+		const CJK_BASE = 0x4E00;
+		let result = '';
+		for (let i = 0; i < encrypted.length; i++) {
+			const charCode = encrypted.charCodeAt(i) - CJK_BASE;
+			const key = Math.floor(this._seededRandom(seed + i) * 255);
+			const decrypted = charCode ^ key;
+			result += String.fromCharCode(decrypted);
+		}
+		return result;
+	},
+
+	/**
+	 * Apply anti-copy encrypted display to a DOM element
+	 * HTML source shows garbled CJK, but user sees correct text via CSS ::before
+	 * @param {HTMLElement|string} element - DOM element or element ID
+	 * @param {string} originalText - the real text to display
+	 */
+	applyEncryptedDisplay(element, originalText) {
+		const el = typeof element === 'string'
+			? document.getElementById(element)
+			: element;
+
+		if (!el) {
+			console.warn('applyEncryptedDisplay: element not found');
+			return;
+		}
+
+		if (!originalText || originalText === '-') {
+			el.textContent = originalText || '-';
+			return;
+		}
+
+		// Ensure seed is initialized
+		if (!this._encryptionSeed) {
+			this._initEncryptionSeed();
+		}
+
+		// If seed still 0 (no token), fall back to plain display
+		if (!this._encryptionSeed) {
+			el.textContent = originalText;
+			return;
+		}
+
+		// Generate encrypted garbled text
+		const encrypted = this._encryptForDisplay(originalText, this._encryptionSeed);
+
+		// Store encrypted content in HTML (copy gets garbled text)
+		el.textContent = encrypted;
+		el.setAttribute('data-enc', encrypted);
+
+		// Use CSS ::before pseudo-element to show decrypted content
+		// textContent is garbled, but visually overridden by ::before
+		el.style.cssText =
+			'position:relative;' +
+			'color:transparent !important;' +
+			'display:block;' +
+			'word-break:break-all;' +
+			'white-space:normal;';
+		el.setAttribute('data-text', originalText);
 	}
 };
 

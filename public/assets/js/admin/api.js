@@ -222,6 +222,13 @@ PicAPI.API = {
         return this.post('/api/admin/security/token/verify', { token_id: tokenId, code });
     },
     
+    async renewSecurityToken(token, fingerprint) {
+        return this.post('/api/admin/security/token/renew', {
+            token: token,
+            fingerprint: fingerprint
+        });
+    },
+
     async revokeSecurityToken(tokenId) {
         if (!tokenId) return { success: true };
         try {
