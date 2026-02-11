@@ -1574,6 +1574,10 @@ PicAPI.Security = {
 		if (PicAPI.SecurityWatermark) {
 			PicAPI.SecurityWatermark.hide();
 		}
+		// Stop token detail refresh timer
+		if (PicAPI.TokenDetail && typeof PicAPI.TokenDetail._stopRefreshTimer === 'function') {
+			PicAPI.TokenDetail._stopRefreshTimer();
+		}
 		// Reset status indicator
 		const indicator = document.getElementById('token-status-indicator');
 		if (indicator) {
@@ -2295,6 +2299,11 @@ window.PicAPI.SecurityWatermark = PicAPI.SecurityWatermark;
  */
 PicAPI.TokenDetail = {
 	_hideTimer: null,
+	_refreshTimer: null,
+	_lastTokenData: null,
+
+	// Refresh interval for remaining time display (ms)
+	REFRESH_INTERVAL: 1000,
 
 	/**
 	 * Create a protected div element with anti-copy encryption
@@ -2393,6 +2402,75 @@ PicAPI.TokenDetail = {
 
 		// Update status indicator (no emoji)
 		this._updateStatusIndicator(tokenData);
+
+		// Cache token data and start periodic refresh for remaining time
+		if (tokenData) {
+			this._lastTokenData = tokenData;
+			this._startRefreshTimer();
+		}
+	},
+
+	/**
+	 * Start periodic timer to refresh remaining time display
+	 * @private
+	 */
+	_startRefreshTimer() {
+		this._stopRefreshTimer();
+
+		const self = this;
+		this._refreshTimer = setInterval(function() {
+			self._refreshRemainingTime();
+		}, self.REFRESH_INTERVAL);
+	},
+
+	/**
+	 * Stop the periodic refresh timer
+	 * @private
+	 */
+	_stopRefreshTimer() {
+		if (this._refreshTimer) {
+			clearInterval(this._refreshTimer);
+			this._refreshTimer = null;
+		}
+	},
+
+	/**
+	 * Refresh only the remaining time in status indicator and info panel
+	 * Avoids full re-render to prevent DOM thrashing
+	 * @private
+	 */
+	_refreshRemainingTime() {
+		const tokenData = this._lastTokenData;
+		if (!tokenData || !tokenData.expirationTime) return;
+
+		const remaining = this._formatRemaining(tokenData.expirationTime);
+
+		// Update status indicator text
+		this._updateStatusIndicator(tokenData);
+
+		// Update the "剩余" line in info panel if visible
+		const infoEl = document.getElementById('token-detail-info');
+		if (!infoEl) return;
+
+		const children = infoEl.children;
+		if (!children || children.length < 4) return;
+
+		// The 4th child is the remaining time line
+		const remainingDiv = children[3];
+		if (!remainingDiv) return;
+
+		const newText = '剩余: ' + remaining;
+		if (PicAPI.Security && typeof PicAPI.Security.applyEncryptedDisplay === 'function' && PicAPI.Security._encryptionSeed) {
+			PicAPI.Security.applyEncryptedDisplay(remainingDiv, newText);
+			PicAPI.Security._flushObfRules();
+		} else {
+			remainingDiv.textContent = newText;
+		}
+
+		// Stop timer if expired
+		if (remaining === '已过期') {
+			this._stopRefreshTimer();
+		}
 	},
 
 	/**

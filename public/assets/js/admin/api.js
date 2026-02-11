@@ -67,9 +67,10 @@ PicAPI.API = {
             }
         }
 
-        // Encrypt sensitive request bodies
+        // Encrypt sensitive request bodies (skip if explicitly disabled)
         let bodyStr = mergedOptions.body || '';
-        if (bodyStr && this._isSensitive(url) && PicAPI.Crypto && PicAPI.Crypto._initialized) {
+        const skipEncrypt = options._skipEncrypt === true;
+        if (bodyStr && !skipEncrypt && this._isSensitive(url) && PicAPI.Crypto && PicAPI.Crypto._initialized) {
             try {
                 const encrypted = await PicAPI.Crypto.encrypt(bodyStr);
                 if (encrypted) {
@@ -223,9 +224,12 @@ PicAPI.API = {
     },
     
     async renewSecurityToken(token, fingerprint) {
-        return this.post('/api/admin/security/token/renew', {
-            token: token,
-            fingerprint: fingerprint
+        // Bypass auto-encryption: token is already encrypted,
+        // and the renew endpoint needs plaintext field names
+        return this.request('/api/admin/security/token/renew', {
+            method: 'POST',
+            body: JSON.stringify({ token: token, fingerprint: fingerprint }),
+            _skipEncrypt: true
         });
     },
 
