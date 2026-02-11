@@ -355,7 +355,7 @@ class ApiAccessLog extends Model
 				$params[] = $userId;
 			}
 
-			$sql = "SELECT device_type AS device, COUNT(*) AS cnt
+			$sql = "SELECT device_type, COUNT(*) AS cnt
 				FROM api_access_logs WHERE 1=1 AND device_type != '' $where
 				GROUP BY device_type ORDER BY cnt DESC";
 
@@ -390,7 +390,7 @@ class ApiAccessLog extends Model
 				$params[] = $userId;
 			}
 
-			$sql = "SELECT referer_domain AS referer, COUNT(*) AS cnt
+			$sql = "SELECT referer_domain, COUNT(*) AS cnt
 				FROM api_access_logs WHERE 1=1 AND referer_domain != '' $where
 				GROUP BY referer_domain ORDER BY cnt DESC LIMIT ?";
 

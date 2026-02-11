@@ -519,7 +519,7 @@ PicAPI.AccessStats = {
 			const row = document.createElement('div');
 			row.style.cssText = 'display:flex;justify-content:space-between;padding:4px 0;font-size:13px;';
 			const name = document.createElement('span');
-			name.textContent = d.device || d.name || '-';
+			name.textContent = d.device_type || d.device || d.name || '-';
 			row.appendChild(name);
 			const cnt = document.createElement('span');
 			cnt.style.fontWeight = '600';
@@ -539,7 +539,7 @@ PicAPI.AccessStats = {
 			row.style.cssText = 'display:flex;justify-content:space-between;padding:4px 0;font-size:13px;';
 			const name = document.createElement('span');
 			name.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;';
-			name.textContent = r.referer || r.name || '-';
+			name.textContent = r.referer_domain || r.referer || r.name || '-';
 			row.appendChild(name);
 			const cnt = document.createElement('span');
 			cnt.style.cssText = 'font-weight:600;margin-left:8px;';
