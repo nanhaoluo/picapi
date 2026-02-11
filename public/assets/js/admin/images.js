@@ -170,7 +170,10 @@ window.PicAPI.Images = {
             imgEl.loading = 'lazy';
             imgEl.onclick = () => this.openImagePreviewByHash(img.hash);
             imgEl.onerror = () => this.onThumbError(imgEl, img.hash);
-            imgEl.onload = () => this.onThumbLoad(imgEl, img.hash);
+            imgEl.onload = () => {
+                imgEl.classList.add('loaded');
+                this.onThumbLoad(imgEl, img.hash);
+            };
             div.appendChild(imgEl);
         }
 
