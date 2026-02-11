@@ -604,20 +604,8 @@ PicAPI.Security = {
 				payload.reason = reason;
 			}
 
-			const res = await fetch('/api/admin/firewall/ban', {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json',
-					'X-CSRF-Token': PicAPI.State?.csrfToken || ''
-				},
-				body: JSON.stringify(payload)
-			});
-
-			if (!res.ok) {
-				throw new Error('HTTP ' + res.status);
-			}
-
-			const data = await res.json();
+			// Use PicAPI.API.post to include security headers (token, fingerprint, HMAC)
+			const data = await PicAPI.API.post('/api/admin/firewall/ban', payload);
 			if (data.success || data.message) {
 				PicAPI.UI.showToast(data.message || 'IP 已封禁', 'success');
 				PicAPI.UI.closeModal('banIPModal');

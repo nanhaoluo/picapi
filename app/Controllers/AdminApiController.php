@@ -3102,7 +3102,11 @@ class AdminApiController extends Controller
             return;
         }
         
-        $data = json_decode(file_get_contents('php://input'), true);
+        $rawData = json_decode(file_get_contents('php://input'), true);
+        
+        // Handle client-side encrypted payload
+        $data = $this->decryptClientPayloadIfNeeded($rawData);
+        
         $ip = $data['ip'] ?? '';
         $duration = (int)($data['duration'] ?? 3600);
         $reason = $data['reason'] ?? 'manual_ban';
@@ -3128,7 +3132,11 @@ class AdminApiController extends Controller
             return;
         }
         
-        $data = json_decode(file_get_contents('php://input'), true);
+        $rawData = json_decode(file_get_contents('php://input'), true);
+        
+        // Handle client-side encrypted payload
+        $data = $this->decryptClientPayloadIfNeeded($rawData);
+        
         $ip = $data['ip'] ?? '';
         
         if (!filter_var($ip, FILTER_VALIDATE_IP)) {
@@ -3353,7 +3361,11 @@ class AdminApiController extends Controller
      */
     public function revokeSecurityToken()
     {
-        $data = json_decode(file_get_contents('php://input'), true);
+        $rawData = json_decode(file_get_contents('php://input'), true);
+        
+        // Handle client-side encrypted payload
+        $data = $this->decryptClientPayloadIfNeeded($rawData);
+        
         $tokenId = $data['token_id'] ?? '';
         
         if (!$tokenId) {
@@ -3510,6 +3522,46 @@ class AdminApiController extends Controller
         }
         
         return hash_equals($sessionToken, $token);
+    }
+
+    /**
+     * 解密客户端加密的请求体（如果需要）
+     * 检查 X-Client-Encrypted 头和加密数据结构，自动解密
+     *
+     * @param array|null $rawData 原始 JSON 解码后的数据
+     * @return array 解密后的数据（或原始数据）
+     */
+    private function decryptClientPayloadIfNeeded(?array $rawData): array
+    {
+        if ($rawData === null) {
+            return [];
+        }
+
+        $isClientEncrypted = ($_SERVER['HTTP_X_CLIENT_ENCRYPTED'] ?? '0') === '1';
+
+        if (!$isClientEncrypted && !isset($rawData['key'], $rawData['iv'], $rawData['data'])) {
+            return $rawData;
+        }
+
+        if (!isset($rawData['key'], $rawData['iv'], $rawData['data'])) {
+            Logger::warning('Client encryption header set but payload missing encryption fields');
+            return $rawData;
+        }
+
+        try {
+            $tokenService = \App\Services\SecurityToken::getInstance();
+            $decrypted = $tokenService->decryptClientData($rawData);
+
+            if ($decrypted === null) {
+                Logger::error('Client payload decryption returned null');
+                return $rawData;
+            }
+
+            return is_array($decrypted) ? $decrypted : [];
+        } catch (\Throwable $e) {
+            Logger::error('Client payload decryption failed: ' . $e->getMessage());
+            return $rawData;
+        }
     }
 
     /**
