@@ -310,7 +310,7 @@
 		 */
 		_performIdleLogout() {
 			console.warn('Idle timeout: logging out');
-			window.location.href = '/admin/login?reason=idle';
+			window.location.href = '/imgadmin/login?reason=idle';
 		},
 
 		/**
