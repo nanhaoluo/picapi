@@ -1879,6 +1879,43 @@ window.PicAPI.Images = {
     }
 };
 
+// Bind preview modal close events (click backdrop / close button)
+const _previewModal = document.getElementById('previewModal');
+const _previewClose = document.getElementById('previewClose');
+const _previewContainer = document.getElementById('previewContainer');
+
+if (_previewModal) {
+    // Click on modal backdrop (areas not covered by container)
+    _previewModal.addEventListener('click', function(e) {
+        if (e.target === _previewModal) {
+            PicAPI.Images.closePreview();
+        }
+    });
+}
+
+if (_previewClose) {
+    _previewClose.addEventListener('click', function() {
+        PicAPI.Images.closePreview();
+    });
+}
+
+if (_previewContainer) {
+    // Click on container blank area (not on the image itself)
+    _previewContainer.addEventListener('click', function(e) {
+        if (e.target === _previewContainer) {
+            PicAPI.Images.closePreview();
+        }
+    });
+}
+
+// ESC key to close preview
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape' && _previewModal && _previewModal.classList.contains('active')) {
+        e.preventDefault();
+        PicAPI.Images.closePreview();
+    }
+});
+
 })();
 
 // 导出到全局作用域
