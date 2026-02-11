@@ -481,18 +481,30 @@ PicAPI.Security = {
 		const rules = data?.rules || [];
 		const config = data?.config || {};
 
-		// Helper: calculate remaining ban duration
-		const calcRemaining = (bannedAt, duration) => {
-			if (!bannedAt || !duration) return '-';
-			const bannedTime = new Date(bannedAt).getTime();
-			if (isNaN(bannedTime)) return '-';
-			const expiresAt = bannedTime + (duration * 1000);
-			const remaining = expiresAt - Date.now();
-			if (remaining <= 0) return '已过期';
-			const hours = Math.floor(remaining / 3600000);
-			const mins = Math.floor((remaining % 3600000) / 60000);
-			if (hours > 0) return hours + '小时' + mins + '分钟';
-			return mins + '分钟';
+		// Helper: format remaining ban duration from server data
+		const formatRemaining = (rule) => {
+			// Server provides 'remaining' in seconds directly
+			if (typeof rule.remaining === 'number') {
+				if (rule.remaining <= 0) return '已过期';
+				const hours = Math.floor(rule.remaining / 3600);
+				const mins = Math.floor((rule.remaining % 3600) / 60);
+				if (hours > 0) return hours + '小时' + mins + '分钟';
+				if (mins > 0) return mins + '分钟';
+				return rule.remaining + '秒';
+			}
+			// Fallback: compute from expires_at string
+			if (rule.expires_at) {
+				const expTime = new Date(rule.expires_at).getTime();
+				if (isNaN(expTime)) return '-';
+				const diff = expTime - Date.now();
+				if (diff <= 0) return '已过期';
+				const hours = Math.floor(diff / 3600000);
+				const mins = Math.floor((diff % 3600000) / 60000);
+				if (hours > 0) return hours + '小时' + mins + '分钟';
+				if (mins > 0) return mins + '分钟';
+				return Math.floor(diff / 1000) + '秒';
+			}
+			return '-';
 		};
 
 		const lb = data?.lb || { enabled: false, strategy: 'weighted-round-robin', nodes: [] };
@@ -547,7 +559,7 @@ PicAPI.Security = {
 									<td>${PicAPI.Utils.escapeHtml(r.ip || '')}</td>
 									<td>${PicAPI.Utils.escapeHtml(r.reason || '-')}</td>
 									<td>${r.banned_at || r.created_at || '-'}</td>
-									<td>${calcRemaining(r.banned_at || r.created_at, r.duration)}</td>
+									<td>${formatRemaining(r)}</td>
 									<td><button class="btn btn-sm btn-danger" data-unban-ip="${PicAPI.Utils.escapeHtml(r.ip || '')}">解封</button></td>
 								</tr>
 							`).join('')}
