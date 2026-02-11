@@ -90,8 +90,9 @@
 	--radius-xl: 28px;
 
 	/* Spacing */
-	--spacing-card: 16px;
-	--spacing-section: 24px;
+	--spacing-card: 12px;
+	--spacing-section: 16px;
+	--spacing-dense: 8px;
 
 	/* Transitions */
 	--transition-fast: 0.15s ease;

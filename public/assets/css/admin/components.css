@@ -13,11 +13,11 @@
 	backdrop-filter: var(--glass-blur);
 	-webkit-backdrop-filter: var(--glass-blur);
 	border-radius: var(--radius-md, 16px);
-	padding: 20px;
+	padding: 16px;
 	box-shadow: var(--shadow-sm, var(--shadow-1)),
 		0 0 0 1px rgba(255, 255, 255, 0.05);
 	border: var(--glass-border);
-	margin-bottom: var(--spacing-card, 16px);
+	margin-bottom: var(--spacing-card, 12px);
 	transition: transform var(--transition-normal, 0.25s ease),
 		box-shadow var(--transition-normal, 0.25s ease);
 	will-change: transform;
@@ -32,14 +32,14 @@
 
 /* Stat card number */
 .stat-value {
-	font-size: 28px;
+	font-size: 24px;
 	font-weight: 700;
 	color: var(--md-primary);
 	line-height: 1.2;
 }
 
 .stat-label {
-	font-size: 13px;
+	font-size: 12px;
 	color: var(--md-on-surface-variant);
 	margin-top: 0;
 }
@@ -72,11 +72,11 @@
    Buttons
    ======================================== */
 .btn {
-	padding: 10px 20px;
+	padding: 8px 16px;
 	border: none;
 	border-radius: var(--radius-sm, 8px);
 	cursor: pointer;
-	font-size: 14px;
+	font-size: 13px;
 	font-weight: 500;
 	transition: background var(--transition-fast, 0.15s ease),
 		box-shadow var(--transition-fast, 0.15s ease),
@@ -129,9 +129,9 @@
 }
 
 .btn-sm {
-	padding: 6px 12px;
+	padding: 4px 10px;
 	font-size: 12px;
-	height: 32px;
+	height: 28px;
 }
 
 .btn:disabled {
@@ -164,7 +164,7 @@ table {
 
 th,
 td {
-	padding: 14px 16px;
+	padding: 10px 14px;
 	text-align: left;
 	border-bottom: 1px solid var(--md-outline-variant);
 }
@@ -172,12 +172,12 @@ td {
 th {
 	font-weight: 500;
 	color: var(--md-on-surface-variant);
-	font-size: 13px;
+	font-size: 12px;
 }
 
 td {
 	color: var(--md-on-surface);
-	font-size: 14px;
+	font-size: 13px;
 }
 
 tbody tr:nth-child(even) td {
@@ -201,10 +201,10 @@ input[type="password"],
 input[type="email"],
 input[type="number"],
 textarea {
-	padding: 12px 16px;
+	padding: 8px 12px;
 	border: 1px solid var(--md-outline-variant);
 	border-radius: var(--radius-sm, 8px);
-	font-size: 14px;
+	font-size: 13px;
 	background: var(--md-surface);
 	color: var(--md-on-surface);
 	transition: border-color var(--transition-normal, 0.25s ease),
@@ -225,11 +225,11 @@ textarea:focus {
 
 /* Select */
 select {
-	padding: 0 32px 0 14px;
-	height: 36px;
+	padding: 0 28px 0 10px;
+	height: 32px;
 	border: 1px solid var(--md-outline-variant);
 	border-radius: var(--radius-sm);
-	font-size: 13px;
+	font-size: 12px;
 	font-weight: 500;
 	background: var(--md-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='%2349454F'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E") no-repeat right 10px center;
 	color: var(--md-on-surface);
@@ -271,7 +271,7 @@ select {
 .modal-content {
 	position: relative;
 	background: var(--md-surface);
-	padding: 24px;
+	padding: 20px;
 	border-radius: var(--radius-md, 16px);
 	width: 90%;
 	max-width: 480px;
@@ -291,10 +291,10 @@ select {
 }
 
 .modal-content h3 {
-	font-size: 18px;
+	font-size: 16px;
 	font-weight: 500;
-	margin-bottom: 16px;
-	padding-bottom: 12px;
+	margin-bottom: 12px;
+	padding-bottom: 10px;
 	border-bottom: 1px solid var(--md-outline-variant);
 }
 
@@ -390,11 +390,11 @@ select {
 .toast {
 	background: var(--toast-bg);
 	color: var(--toast-color);
-	padding: 14px 24px;
+	padding: 10px 20px;
 	border-radius: var(--radius);
 	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-	margin-bottom: 8px;
-	font-size: 14px;
+	margin-bottom: 6px;
+	font-size: 13px;
 	animation: toastIn var(--anim-duration) var(--anim-spring);
 }
 
@@ -403,7 +403,7 @@ select {
    ======================================== */
 .upload-area {
 	border: 2px dashed var(--md-outline-variant);
-	padding: 32px;
+	padding: 24px;
 	text-align: center;
 	border-radius: var(--radius-lg);
 	cursor: pointer;
@@ -460,13 +460,13 @@ select {
 }
 
 .page-item {
-	padding: 8px 14px;
+	padding: 6px 12px;
 	border: none;
 	border-radius: var(--radius-sm);
 	cursor: pointer;
 	background: transparent;
 	color: var(--md-on-surface);
-	font-size: 13px;
+	font-size: 12px;
 	transition: background var(--anim-duration-fast) var(--anim-easing),
 		color var(--anim-duration-fast);
 }
@@ -741,7 +741,7 @@ select {
 
 .api-preview {
 	width: 100%;
-	height: 200px;
+	height: 160px;
 	background: var(--md-surface-variant);
 	display: flex;
 	align-items: center;
@@ -762,13 +762,13 @@ select {
 }
 
 .api-info {
-	padding: 16px;
+	padding: 12px;
 }
 
 .api-title {
-	font-size: 15px;
+	font-size: 14px;
 	font-weight: 600;
-	margin-bottom: 8px;
+	margin-bottom: 6px;
 	line-height: 1.3;
 }
 
@@ -1319,13 +1319,13 @@ select {
 .stat-card-header {
 	display: flex;
 	align-items: center;
-	gap: 10px;
-	margin-bottom: 8px;
+	gap: 8px;
+	margin-bottom: 4px;
 }
 
 .stat-icon {
-	width: 36px;
-	height: 36px;
+	width: 32px;
+	height: 32px;
 	border-radius: var(--radius-sm, 8px);
 	display: flex;
 	align-items: center;
@@ -1398,22 +1398,22 @@ select {
    Section Card (titled glass-card)
    ======================================== */
 .section-card {
-	margin-bottom: var(--spacing-section, 24px);
+	margin-bottom: var(--spacing-section, 16px);
 }
 
 .section-card-header {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	margin-bottom: 16px;
-	padding-bottom: 12px;
+	margin-bottom: 12px;
+	padding-bottom: 8px;
 	border-bottom: 1px solid var(--md-outline-variant);
 }
 
 .section-card-title {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: 6px;
 	color: var(--md-on-surface);
 }
 
@@ -1423,7 +1423,7 @@ select {
 }
 
 .section-card-title h3 {
-	font-size: 16px;
+	font-size: 14px;
 	font-weight: 600;
 	margin: 0;
 }
@@ -1494,10 +1494,10 @@ select {
    MD Input / Select Base
    ======================================== */
 .md-input {
-	padding: 10px 14px;
+	padding: 8px 12px;
 	border: 1px solid var(--md-outline-variant);
 	border-radius: var(--radius-sm, 8px);
-	font-size: 14px;
+	font-size: 13px;
 	background: var(--md-surface);
 	color: var(--md-on-surface);
 	transition: border-color var(--transition-normal, 0.25s ease),
@@ -1515,11 +1515,11 @@ select {
 }
 
 .md-select {
-	padding: 0 32px 0 14px;
-	height: 40px;
+	padding: 0 28px 0 10px;
+	height: 34px;
 	border: 1px solid var(--md-outline-variant);
 	border-radius: var(--radius-sm, 8px);
-	font-size: 14px;
+	font-size: 13px;
 	font-weight: 500;
 	background: var(--md-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='%2349454F'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E") no-repeat right 10px center;
 	color: var(--md-on-surface);
@@ -1537,15 +1537,15 @@ select {
    Firewall Config Form
    ======================================== */
 .fw-cfg-group {
-	margin-bottom: 20px;
+	margin-bottom: 14px;
 }
 
 .fw-cfg-group-title {
-	font-size: 14px;
+	font-size: 13px;
 	font-weight: 600;
 	color: var(--md-on-surface);
-	margin-bottom: 12px;
-	padding-bottom: 6px;
+	margin-bottom: 8px;
+	padding-bottom: 4px;
 	border-bottom: 1px solid var(--md-outline-variant);
 }
 
@@ -1553,13 +1553,13 @@ select {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 12px;
-	padding: 8px 0;
-	min-height: 40px;
+	gap: 10px;
+	padding: 5px 0;
+	min-height: 34px;
 }
 
 .fw-cfg-label {
-	font-size: 14px;
+	font-size: 13px;
 	color: var(--md-on-surface);
 	flex-shrink: 0;
 	min-width: 120px;
@@ -1917,15 +1917,15 @@ select {
 }
 
 .lb-desc {
-	font-size: 13px;
+	font-size: 12px;
 	color: var(--md-on-surface-variant);
-	margin: 0 0 16px;
-	line-height: 1.6;
+	margin: 0 0 12px;
+	line-height: 1.5;
 }
 
 .lb-desc-warn {
 	color: var(--md-error, #d32f2f);
-	font-size: 12px;
+	font-size: 11px;
 }
 
 .lb-status-badge {
@@ -1947,8 +1947,8 @@ select {
 
 .lb-mode-tabs {
 	display: flex;
-	gap: 8px;
-	margin-bottom: 20px;
+	gap: 6px;
+	margin-bottom: 14px;
 	border-bottom: 1px solid var(--md-outline-variant, rgba(0,0,0,0.08));
 	padding-bottom: 12px;
 }
