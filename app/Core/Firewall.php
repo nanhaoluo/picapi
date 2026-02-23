@@ -6,18 +6,17 @@ use App\Services\FirewallConfig;
 
 /**
  * API 防火墙
- * 
- * 性能优化版本：
- * - 使用内存缓存减少文件 I/O
- * - 使用固定窗口计数器替代滑动窗口（减少存储开销）
- * - 封禁列表内存缓存，避免每次请求都读文件
- * - 速率限制数据使用紧凑格式存储
- * - 批量写入，减少磁盘操作
+ *
+ * 存储后端：SQLite WAL 模式，解决 JSON 文件锁高并发瓶颈
+ * - 内存缓存减少数据库查询
+ * - 固定窗口计数器
+ * - 批量写入，shutdown 时刷盘
  */
 class Firewall
 {
 	private static ?Firewall $instance = null;
 	private string $storageDir;
+	private ?\PDO $db = null;
 	private ?FirewallConfig $configService = null;
 
 	/** @var array|null Memory cache for banned IPs */
@@ -32,16 +31,6 @@ class Firewall
 	/** @var array In-memory rate limit cache for current request */
 	private array $rateLimitCache = [];
 
-	/**
-	 * Max rate limit files before triggering inline cleanup
-	 */
-	private const CLEANUP_THRESHOLD = 1000;
-
-	/**
-	 * Compact rate data format: [window_start, count]
-	 * Instead of storing every timestamp, store window start + count
-	 */
-
 	public function __construct()
 	{
 		$this->storageDir = __DIR__ . '/../../storage/firewall';
@@ -49,10 +38,38 @@ class Firewall
 			@mkdir($this->storageDir, 0755, true);
 		}
 
-		// Register shutdown to flush pending writes
+		$this->initDatabase();
+
 		if (!self::$shutdownRegistered) {
 			self::$shutdownRegistered = true;
 			register_shutdown_function([$this, 'flushPendingWrites']);
+		}
+	}
+
+	private function initDatabase(): void
+	{
+		$dbPath = $this->storageDir . '/firewall.sqlite';
+		try {
+			$this->db = new \PDO('sqlite:' . $dbPath);
+			$this->db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+			$this->db->exec('PRAGMA journal_mode=WAL');
+			$this->db->exec('PRAGMA synchronous=NORMAL');
+			$this->db->exec('PRAGMA busy_timeout=3000');
+			$this->db->exec('CREATE TABLE IF NOT EXISTS rate_limits (
+				key TEXT PRIMARY KEY,
+				window_start INTEGER NOT NULL,
+				count INTEGER NOT NULL DEFAULT 0,
+				data TEXT DEFAULT NULL
+			)');
+			$this->db->exec('CREATE TABLE IF NOT EXISTS banned_ips (
+				ip TEXT PRIMARY KEY,
+				banned_at INTEGER NOT NULL,
+				expires_at INTEGER NOT NULL,
+				reason TEXT DEFAULT ""
+			)');
+		} catch (\Throwable $e) {
+			Logger::error('Firewall SQLite init failed: ' . $e->getMessage());
+			$this->db = null;
 		}
 	}
 
@@ -182,6 +199,115 @@ class Firewall
 			if (!$suspiciousCheck['allowed']) {
 				$this->incrementSuspiciousCount($ip);
 				return $suspiciousCheck;
+			}
+		}
+
+		return ['allowed' => true];
+	}
+
+	/**
+	 * 检查可疑请求特征
+	 */
+	private function checkSuspiciousRequest(): array
+	{
+		$uri = $_SERVER['REQUEST_URI'] ?? '';
+		$userAgent = $_SERVER['HTTP_USER_AGENT'] ?? '';
+		
+		// 1. User-Agent 检查
+		if (empty($userAgent)) {
+			return ['allowed' => false, 'reason' => 'UA缺失', 'code' => 403];
+		}
+		
+		if (preg_match('/(sqlmap|nikto|curl|wget|python|libwww|scanner)/i', $userAgent)) {
+			return ['allowed' => false, 'reason' => '非法User-Agent', 'code' => 403];
+		}
+
+		// Configured bad agents
+		$badAgents = $this->getConfig()->get('bad_user_agents', []);
+		foreach ($badAgents as $bad) {
+			if (stripos($userAgent, $bad) !== false) {
+				return ['allowed' => false, 'reason' => '请求被拒绝', 'code' => 403];
+			}
+		}
+
+		// 2. SQL注入特征（辅助检测层，核心防御靠参数化查询）
+		$sqliPatterns = [
+			'/\b(union\s+select|select\s+.*?\s+from|information_schema|benchmark\s*\(|sleep\s*\(|extractvalue\s*\(|updatexml\s*\(|load_file\s*\()/i',
+			'/\b(or\s+1=1|and\s+1=1)\b/i',
+			'/--\s*$/',
+			'/\/\*.*\*\//',
+			'/\b(waitfor\s+delay|system\s*\(|exec\s*\(|cmd\s*\(|passthru\s*\(|eval\s*\()/i',
+			'/\b(if\s*\(\s*\d|case\s+when\s)/i',
+			'/\b(concat\s*\(|char\s*\(|hex\s*\(|unhex\s*\(|ascii\s*\(|ord\s*\()/i',
+		];
+
+		// 3. XSS特征（辅助检测层，核心防御靠输出转义）
+		$xssPatterns = [
+			'/(<script|javascript:|vbscript:|data:text\/html)/i',
+			'/<(svg|img|iframe|object|embed|math|details|marquee)\b[^>]*\bon\w+\s*=/i',
+			'/\bon(load|error|mouseover|focus|click|dblclick|keydown|keyup|keypress|input|change|submit|animationend|toggle)\s*=/i',
+			'/alert\s*\(/i',
+			'/document\.(cookie|domain|write)/i',
+		];
+
+		// 4. 路径遍历特征（辅助检测层，核心防御靠 realpath 校验）
+		$pathPatterns = [
+			'/(\.\.[\/\\\\]|%2e%2e[\/\\\\%]|\.\.%2f|%2e%2e%5c)/i',
+			'/[\/\\\\]etc[\/\\\\]passwd/i',
+			'/[\/\\\\](windows|boot)[\/\\\\]win\.ini/i',
+			'/\.(env|git|htaccess|htpasswd)\b/i',
+		];
+
+		// Only read first 8KB of body for pattern matching to avoid memory issues on large uploads
+		// Use Request helper to avoid consuming php://input stream (read-once)
+		$fullBody = Request::getRawBody();
+		$postBody = substr($fullBody, 0, 8192);
+
+		// 双重 URL 解码防绕过
+		$decodedUri = rawurldecode(rawurldecode($uri));
+		$decodedQuery = rawurldecode($_SERVER['QUERY_STRING'] ?? '');
+
+		$checkTargets = [
+			'uri' => $decodedUri,
+			'query' => $decodedQuery,
+			'post' => $postBody
+		];
+
+		// WAF 模式匹配为辅助日志层，仅记录可疑请求
+		// 核心防御靠参数化查询、输出转义、realpath 校验
+		$wafMode = $this->getConfig()->get('waf_block_mode', false);
+		$ip = $this->getClientIP();
+
+		foreach ($checkTargets as $key => $value) {
+			if (empty($value)) continue;
+
+			foreach ($sqliPatterns as $pattern) {
+				if (preg_match($pattern, $value)) {
+					Logger::warning("WAF-SQLi: IP=$ip target=$key pattern=$pattern");
+					if ($wafMode) {
+						return ['allowed' => false, 'reason' => '检测到SQL注入特征', 'code' => 403];
+					}
+				}
+			}
+
+			foreach ($xssPatterns as $pattern) {
+				if (preg_match($pattern, $value)) {
+					Logger::warning("WAF-XSS: IP=$ip target=$key pattern=$pattern");
+					if ($wafMode) {
+						return ['allowed' => false, 'reason' => '检测到XSS特征', 'code' => 403];
+					}
+				}
+			}
+
+			if ($key === 'uri') {
+				foreach ($pathPatterns as $pattern) {
+					if (preg_match($pattern, $value)) {
+						Logger::warning("WAF-Path: IP=$ip pattern=$pattern");
+						if ($wafMode) {
+							return ['allowed' => false, 'reason' => '非法路径请求', 'code' => 403];
+						}
+					}
+				}
 			}
 		}
 
@@ -332,27 +458,7 @@ class Firewall
 		$this->pendingWrites = [];
 	}
 
-	private function checkSuspiciousRequest(): array
-	{
-		$uri = $_SERVER['REQUEST_URI'] ?? '';
-		$userAgent = $_SERVER['HTTP_USER_AGENT'] ?? '';
 
-		// Path traversal
-		if (preg_match('/\.\.[\/\\\\]/', $uri) || preg_match('/\.\.[\/\\\\]/', urldecode($uri))) {
-			return ['allowed' => false, 'reason' => '非法请求', 'code' => 400];
-		}
-
-		// Bad user agents
-		$badAgents = $this->getConfig()->get('bad_user_agents', []);
-		$userAgentLower = strtolower($userAgent);
-		foreach ($badAgents as $bad) {
-			if (strpos($userAgentLower, strtolower($bad)) !== false) {
-				return ['allowed' => false, 'reason' => '请求被拒绝', 'code' => 403];
-			}
-		}
-
-		return ['allowed' => true];
-	}
 
 	/**
 	 * 封禁IP
@@ -530,97 +636,100 @@ class Firewall
 		return false;
 	}
 
-	// ========== Storage Layer ==========
+	// ========== Storage Layer (SQLite WAL) ==========
 
-	/**
-	 * Load banned IPs with memory cache
-	 */
 	private function loadBannedIPs(): array
 	{
 		if ($this->bannedCache !== null) {
 			return $this->bannedCache;
 		}
-
-		$banFile = $this->storageDir . '/banned_ips.json';
-		$this->bannedCache = $this->loadJson($banFile);
+		if (!$this->db) { return []; }
+		try {
+			$stmt = $this->db->query('SELECT ip, banned_at, expires_at, reason FROM banned_ips');
+			$rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+			$bans = [];
+			foreach ($rows as $row) {
+				$bans[$row['ip']] = [
+					'banned_at' => (int)$row['banned_at'],
+					'expires_at' => (int)$row['expires_at'],
+					'reason' => $row['reason'],
+				];
+			}
+			$this->bannedCache = $bans;
+		} catch (\Throwable $e) {
+			Logger::error('loadBannedIPs failed: ' . $e->getMessage());
+			$this->bannedCache = [];
+		}
 		return $this->bannedCache;
 	}
 
 	private function saveBannedIPs(array $bans): void
 	{
-		$banFile = $this->storageDir . '/banned_ips.json';
-		$this->saveJson($banFile, $bans);
+		if (!$this->db) { return; }
+		try {
+			$this->db->exec('DELETE FROM banned_ips');
+			$stmt = $this->db->prepare('INSERT INTO banned_ips (ip, banned_at, expires_at, reason) VALUES (?, ?, ?, ?)');
+			foreach ($bans as $ip => $info) {
+				$stmt->execute([$ip, $info['banned_at'] ?? 0, $info['expires_at'] ?? 0, $info['reason'] ?? '']);
+			}
+		} catch (\Throwable $e) {
+			Logger::error('saveBannedIPs failed: ' . $e->getMessage());
+		}
 		$this->bannedCache = $bans;
 	}
 
 	private function getRateLimitData(string $key): array
 	{
-		$file = $this->storageDir . '/rate_' . $key . '.json';
-		return $this->loadJson($file);
+		if (!$this->db) { return []; }
+		try {
+			$stmt = $this->db->prepare('SELECT window_start, count, data FROM rate_limits WHERE key = ?');
+			$stmt->execute([$key]);
+			$row = $stmt->fetch(\PDO::FETCH_ASSOC);
+			if (!$row) { return []; }
+			if ($row['data']) {
+				return json_decode($row['data'], true) ?: [];
+			}
+			return ['ws' => (int)$row['window_start'], 'c' => (int)$row['count']];
+		} catch (\Throwable $e) {
+			Logger::error('getRateLimitData failed: ' . $e->getMessage());
+			return [];
+		}
 	}
 
-	/**
-	 * Save rate limit data (queued for batch write)
-	 */
 	private function saveRateLimitData(string $key, array $data): void
 	{
 		$this->rateLimitCache[$key] = $data;
 		$this->pendingWrites[$key] = $data;
 	}
 
-	/**
-	 * Direct write (used by flush)
-	 */
 	private function saveRateLimitDataDirect(string $key, array $data): void
 	{
-		$file = $this->storageDir . '/rate_' . $key . '.json';
-		$this->saveJson($file, $data);
+		if (!$this->db) { return; }
+		try {
+			$ws = (int)($data['ws'] ?? 0);
+			$c = (int)($data['c'] ?? 0);
+			$extra = null;
+			if (isset($data['attempts'])) {
+				$extra = json_encode($data);
+			}
+			$stmt = $this->db->prepare('INSERT OR REPLACE INTO rate_limits (key, window_start, count, data) VALUES (?, ?, ?, ?)');
+			$stmt->execute([$key, $ws, $c, $extra]);
+		} catch (\Throwable $e) {
+			Logger::error('saveRateLimitDataDirect failed: ' . $e->getMessage());
+		}
 	}
 
 	private function deleteRateLimitData(string $key): void
 	{
-		$file = $this->storageDir . '/rate_' . $key . '.json';
-		if (file_exists($file)) {
-			@unlink($file);
+		if ($this->db) {
+			try {
+				$stmt = $this->db->prepare('DELETE FROM rate_limits WHERE key = ?');
+				$stmt->execute([$key]);
+			} catch (\Throwable $e) {
+				Logger::error('deleteRateLimitData failed: ' . $e->getMessage());
+			}
 		}
 		unset($this->rateLimitCache[$key], $this->pendingWrites[$key]);
-	}
-
-	private function loadJson(string $file): array
-	{
-		if (!file_exists($file)) {
-			return [];
-		}
-
-		$content = @file_get_contents($file);
-		if ($content === false || $content === '') {
-			return [];
-		}
-
-		$data = json_decode($content, true);
-		if (!is_array($data)) {
-			Logger::error("loadJson: JSON解析失败 $file");
-			return [];
-		}
-
-		return $data;
-	}
-
-	private function saveJson(string $file, array $data): bool
-	{
-		$json = json_encode($data);
-		if ($json === false) {
-			Logger::error("saveJson: JSON编码失败 - " . json_last_error_msg());
-			return false;
-		}
-
-		$result = @file_put_contents($file, $json, LOCK_EX);
-		if ($result === false) {
-			Logger::error("saveJson: 写入失败 $file");
-			return false;
-		}
-
-		return true;
 	}
 
 	/**
@@ -628,46 +737,24 @@ class Firewall
 	 */
 	public function cleanup(int $maxAge = 3600): array
 	{
-		$stats = [
-			'rate_files_deleted' => 0,
-			'expired_bans_removed' => 0,
-			'total_files_before' => 0,
-			'total_files_after' => 0,
-		];
-
-		$files = glob($this->storageDir . '/rate_*.json');
-		if ($files === false) {
-			$files = [];
-		}
-		$stats['total_files_before'] = count($files);
-
+		$stats = ['rate_rows_deleted' => 0, 'expired_bans_removed' => 0];
+		if (!$this->db) { return $stats; }
 		$now = time();
-		foreach ($files as $file) {
-			$mtime = @filemtime($file);
-			if ($mtime === false || $mtime < $now - $maxAge) {
-				if (@unlink($file)) {
-					$stats['rate_files_deleted']++;
-				}
-			}
+		try {
+			$stmt = $this->db->prepare('DELETE FROM rate_limits WHERE window_start < ?');
+			$stmt->execute([$now - $maxAge]);
+			$stats['rate_rows_deleted'] = $stmt->rowCount();
+
+			$stmt = $this->db->prepare('DELETE FROM banned_ips WHERE expires_at <= ?');
+			$stmt->execute([$now]);
+			$stats['expired_bans_removed'] = $stmt->rowCount();
+			if ($stats['expired_bans_removed'] > 0) { $this->bannedCache = null; }
+		} catch (\Throwable $e) {
+			Logger::error('Firewall cleanup failed: ' . $e->getMessage());
 		}
-
-		// Clean expired bans
-		$bans = $this->loadBannedIPs();
-		$originalCount = count($bans);
-		$bans = array_filter($bans, fn($b) => isset($b['expires_at']) && $b['expires_at'] > $now);
-		$stats['expired_bans_removed'] = $originalCount - count($bans);
-
-		if ($stats['expired_bans_removed'] > 0) {
-			$this->saveBannedIPs($bans);
+		if ($stats['rate_rows_deleted'] > 0 || $stats['expired_bans_removed'] > 0) {
+			Logger::info("防火墙清理: 删除 {$stats['rate_rows_deleted']} 条限流记录, 移除 {$stats['expired_bans_removed']} 个过期封禁");
 		}
-
-		$remaining = glob($this->storageDir . '/rate_*.json');
-		$stats['total_files_after'] = ($remaining !== false) ? count($remaining) : 0;
-
-		if ($stats['rate_files_deleted'] > 0 || $stats['expired_bans_removed'] > 0) {
-			Logger::info("防火墙清理: 删除 {$stats['rate_files_deleted']} 个文件, 移除 {$stats['expired_bans_removed']} 个过期封禁");
-		}
-
 		return $stats;
 	}
 
@@ -676,89 +763,24 @@ class Firewall
 	 */
 	public function deepCleanup(): array
 	{
-		$stats = [
-			'rate_files_deleted' => 0,
-			'expired_bans_removed' => 0,
-			'empty_files_deleted' => 0,
-			'total_size_freed' => 0,
-		];
-
-		$now = time();
-		$files = glob($this->storageDir . '/rate_*.json');
-		if ($files === false) {
-			$files = [];
+		$stats = $this->cleanup(3600);
+		if ($this->db) {
+			try { $this->db->exec('VACUUM'); } catch (\Throwable $e) {}
 		}
-
-		foreach ($files as $file) {
-			$size = @filesize($file) ?: 0;
-			$data = $this->loadJson($file);
-
-			$shouldDelete = false;
-
-			if (empty($data)) {
-				$shouldDelete = true;
-			} else {
-				// New compact format: check window expiry
-				if (isset($data['ws'])) {
-					$windowStart = (int)$data['ws'];
-					// If window is older than 1 hour, data is stale
-					if ($now - $windowStart > 3600) {
-						$shouldDelete = true;
-					}
-				}
-
-				// Legacy format: check requests/attempts/times arrays
-				if (isset($data['requests']) && is_array($data['requests'])) {
-					$data['requests'] = array_filter($data['requests'], fn($t) => is_numeric($t) && $t > $now - 3600);
-					if (empty($data['requests'])) {
-						$shouldDelete = true;
-					}
-				}
-				if (isset($data['attempts']) && is_array($data['attempts'])) {
-					$data['attempts'] = array_filter($data['attempts'], fn($t) => is_numeric($t) && $t > $now - 3600);
-					if (empty($data['attempts'])) {
-						$shouldDelete = true;
-					}
-				}
-				if (isset($data['times']) && is_array($data['times'])) {
-					$data['times'] = array_filter($data['times'], fn($t) => is_numeric($t) && $t > $now - 3600);
-					if (empty($data['times'])) {
-						$shouldDelete = true;
-					}
-				}
-			}
-
-			if ($shouldDelete) {
-				if (@unlink($file)) {
-					$stats['rate_files_deleted']++;
-					$stats['total_size_freed'] += $size;
-				}
-			}
-		}
-
-		// Clean expired bans
-		$bans = $this->loadBannedIPs();
-		$originalCount = count($bans);
-		$bans = array_filter($bans, fn($b) => isset($b['expires_at']) && $b['expires_at'] > $now);
-		$stats['expired_bans_removed'] = $originalCount - count($bans);
-
-		if ($stats['expired_bans_removed'] > 0) {
-			$this->saveBannedIPs($bans);
-		}
-
-		Logger::info("防火墙深度清理: 删除 {$stats['rate_files_deleted']} 个文件, 释放 " . round($stats['total_size_freed'] / 1024, 2) . " KB");
-
 		return $stats;
 	}
 
 	public function getStats(): array
 	{
-		$files = glob($this->storageDir . '/rate_*.json');
-		$rateFiles = ($files !== false) ? count($files) : 0;
-
+		$rateRows = 0;
+		if ($this->db) {
+			try {
+				$rateRows = (int)$this->db->query('SELECT COUNT(*) FROM rate_limits')->fetchColumn();
+			} catch (\Throwable $e) {}
+		}
 		return [
 			'banned_ips' => count($this->getBannedIPs()),
-			'rate_files' => $rateFiles,
+			'rate_rows' => $rateRows,
 		];
 	}
 }

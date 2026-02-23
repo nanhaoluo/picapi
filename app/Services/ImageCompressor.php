@@ -42,8 +42,10 @@ class ImageCompressor
      */
     public function smartCompress(string $filePath): array
     {
-        // 设置合理的内存限制
-        @ini_set('memory_limit', '256M');
+        $memoryLimit = \App\Config\Security::getMemoryLimit();
+        if ($memoryLimit) {
+            @ini_set('memory_limit', $memoryLimit);
+        }
         
         if (!file_exists($filePath)) {
             Logger::error("smartCompress: 文件不存在 $filePath");

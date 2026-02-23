@@ -150,7 +150,7 @@
             <button class="nav-btn next" id="navNext">›</button>
         </div>
     </div>
-    <script>
+    <script nonce="<?= \App\Core\SecurityMiddleware::getCspNonce() ?>">
         const track = document.getElementById('api-grid');
         const carousel = document.getElementById('api-carousel');
         const prevBtn = document.getElementById('navPrev');

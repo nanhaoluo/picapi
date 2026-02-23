@@ -151,7 +151,7 @@ class AdminController extends Controller
             return;
         }
         
-        $this->verifyCsrfToken();
+        $this->verifyFormCsrfToken();
 
         $userModel = new User();
         $user = $userModel->findByUsername($username);
@@ -214,7 +214,7 @@ class AdminController extends Controller
     public function changePassword()
     {
         $this->checkAuth();
-        $this->verifyCsrfToken();
+        $this->verifyFormCsrfToken();
         
         $newPassword = $_POST['new_password'] ?? '';
         if (!empty($newPassword)) {
@@ -284,20 +284,9 @@ class AdminController extends Controller
     }
 
     /**
-     * 生成 CSRF Token
-     */
-    private function generateCsrfToken()
-    {
-        if (empty($_SESSION['csrf_token'])) {
-            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-        }
-        return $_SESSION['csrf_token'];
-    }
-
-    /**
      * 验证 CSRF Token
      */
-    private function verifyCsrfToken()
+    private function verifyFormCsrfToken()
     {
         if (!isset($_POST['csrf_token']) || $_POST['csrf_token'] !== $_SESSION['csrf_token']) {
             Logger::error('CSRF 验证失败: ' . ($_SESSION['username'] ?? 'unknown') . ' IP: ' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));

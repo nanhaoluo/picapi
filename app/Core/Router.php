@@ -83,8 +83,32 @@ class Router
 
 		Logger::info('404 Not Found: ' . $method . ' ' . $uri);
 		http_response_code(404);
-		header('Content-Type: application/json');
-		echo json_encode(['status' => 'error', 'message' => '未找到页面']);
+
+		if ($this->isJsonRequest()) {
+			header('Content-Type: application/json');
+			echo json_encode(['status' => 'error', 'message' => '未找到页面']);
+		} else {
+			$this->renderError(404, '未找到页面');
+		}
+	}
+
+	private function isJsonRequest(): bool
+	{
+		$accept = $_SERVER['HTTP_ACCEPT'] ?? '';
+		return strpos($accept, 'application/json') !== false || 
+			   strpos($_SERVER['REQUEST_URI'] ?? '', '/api/') === 0;
+	}
+
+	private function renderError(int $code, string $message): void
+	{
+		$viewPath = __DIR__ . '/../../app/Views/errors/html/error_general.php';
+		if (file_exists($viewPath)) {
+			// Variables $code and $message are already available in the scope
+			// extract(['code' => $code, 'message' => $message]); 
+			include $viewPath;
+		} else {
+			echo "Error $code: $message";
+		}
 	}
 
 	/**

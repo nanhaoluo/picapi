@@ -94,9 +94,7 @@ class SecureAdminApiController extends Controller
             $safeFilename = Security::sanitizeFilename($file['name']);
             
             // 验证MIME类型（使用魔数检测）
-            $finfo = finfo_open(FILEINFO_MIME_TYPE);
-            $mime = finfo_file($finfo, $file['tmp_name']);
-            finfo_close($finfo);
+            $mime = \App\Services\MimeDetector::detect($file['tmp_name'], $file['name']);
             
             if (!Security::validateMimeType($mime)) {
                 $this->json(['error' => '不支持的文件类型'], 400);

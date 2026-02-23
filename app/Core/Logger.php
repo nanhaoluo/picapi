@@ -28,6 +28,9 @@ class Logger
     // Buffer flush threshold (4KB)
     const BUFFER_FLUSH_SIZE = 4096;
 
+    // Max log retention days
+    const MAX_LOG_DAYS = 30;
+
     public static function init(): void
     {
         // Root log directory
@@ -40,6 +43,8 @@ class Logger
         if (!self::$shutdownRegistered) {
             self::$shutdownRegistered = true;
             register_shutdown_function([self::class, 'flush']);
+            // Rotate old logs once per process
+            self::rotate();
         }
     }
 
@@ -98,6 +103,28 @@ class Logger
 
         self::$buffer = [];
         self::$bufferSize = 0;
+    }
+
+    /**
+     * Delete log files older than MAX_LOG_DAYS
+     */
+    public static function rotate(): void
+    {
+        if (!self::$logDir) {
+            self::init();
+        }
+
+        $cutoff = strtotime('-' . self::MAX_LOG_DAYS . ' days');
+        $files = glob(self::$logDir . '/*.log');
+        if (!$files) return;
+
+        foreach ($files as $file) {
+            $basename = basename($file, '.log');
+            $ts = strtotime($basename);
+            if ($ts && $ts < $cutoff) {
+                @unlink($file);
+            }
+        }
     }
 
     public static function info($message, $context = []): void

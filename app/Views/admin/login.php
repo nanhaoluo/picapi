@@ -9,7 +9,7 @@
     <meta name="referrer" content="no-referrer">
     <meta name="robots" content="noindex, nofollow">
     <title>系统登录</title>
-    <style>
+    <style nonce="<?= \App\Core\SecurityMiddleware::getCspNonce() ?>">
         :root {
             --primary: #007AFF;
             --primary-hover: #0056b3;

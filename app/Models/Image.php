@@ -15,12 +15,19 @@ class Image extends Model
      * @param string $originalName 原始文件名
      * @param string $mimeType MIME类型
      * @param int $size 文件大小
+     * @param int|null $categoryId 分类ID
      * @return bool
      */
-    public function create($userId, $type, $hash, $originalName, $mimeType, $size)
+    public function create($userId, $type, $hash, $originalName, $mimeType, $size, $categoryId = null)
     {
-        $stmt = $this->db->prepare("INSERT INTO images (user_id, type, hash, original_name, mime_type, size) VALUES (?, ?, ?, ?, ?, ?)");
-        return $stmt->execute([$userId, $type, $hash, $originalName, $mimeType, $size]);
+        $stmt = $this->db->prepare("INSERT INTO images (user_id, type, hash, original_name, mime_type, size, category_id) VALUES (?, ?, ?, ?, ?, ?, ?)");
+        return $stmt->execute([$userId, $type, $hash, $originalName, $mimeType, $size, $categoryId]);
+    }
+
+    public function createRedirect(int $userId, string $type, string $hash, string $url): bool
+    {
+        $stmt = $this->db->prepare("INSERT INTO images (user_id, type, hash, original_name, mime_type, size, description) VALUES (?, ?, ?, ?, ?, ?, ?)");
+        return $stmt->execute([$userId, $type, $hash, $hash . '.url', 'application/x-url-redirect', strlen($url), $url]);
     }
 
     /**
@@ -96,6 +103,31 @@ class Image extends Model
         $stmt = $this->db->prepare($sql);
         $stmt->execute([$userId, $type]);
 
+        return $stmt->fetch();
+    }
+
+    /**
+     * 根据 category_id 获取随机图片
+     */
+    public function getRandomByCategoryId(int $categoryId)
+    {
+        $rangeSql = 'SELECT MIN(id) AS min_id, MAX(id) AS max_id FROM images WHERE category_id = ? AND deleted_at IS NULL';
+        $stmt = $this->db->prepare($rangeSql);
+        $stmt->execute([$categoryId]);
+        $range = $stmt->fetch();
+        if (!$range || $range['min_id'] === null) return false;
+
+        $minId = (int)$range['min_id'];
+        $maxId = (int)$range['max_id'];
+        for ($i = 0; $i < 5; $i++) {
+            $randId = mt_rand($minId, $maxId);
+            $stmt = $this->db->prepare('SELECT * FROM images WHERE category_id = ? AND deleted_at IS NULL AND id >= ? ORDER BY id ASC LIMIT 1');
+            $stmt->execute([$categoryId, $randId]);
+            $row = $stmt->fetch();
+            if ($row !== false) return $row;
+        }
+        $stmt = $this->db->prepare('SELECT * FROM images WHERE category_id = ? AND deleted_at IS NULL LIMIT 1');
+        $stmt->execute([$categoryId]);
         return $stmt->fetch();
     }
 
@@ -255,7 +287,7 @@ class Image extends Model
      * @param string $type all|pc|mobile
      * @param string $search 搜索文件名
      */
-    public function getList($limit = 10, $offset = 0, $type = 'all', $search = '', $username = null)
+    public function getList($limit = 10, $offset = 0, $type = 'all', $search = '', $username = null, ?int $categoryId = null)
     {
         $sql = "SELECT i.*, u.username FROM images i JOIN users u ON i.user_id = u.id WHERE i.deleted_at IS NULL";
         $params = [];
@@ -275,6 +307,11 @@ class Image extends Model
             $params[] = "%$search%";
         }
 
+        if ($categoryId !== null) {
+            $sql .= " AND i.category_id = ?";
+            $params[] = $categoryId;
+        }
+
         $sql .= " ORDER BY i.created_at DESC LIMIT ? OFFSET ?";
         
         $stmt = $this->db->prepare($sql);
@@ -290,7 +327,7 @@ class Image extends Model
     /**
      * 统计列表数量
      */
-    public function countList($type = 'all', $search = '', $username = null)
+    public function countList($type = 'all', $search = '', $username = null, ?int $categoryId = null)
     {
         $sql = "SELECT COUNT(*) FROM images i JOIN users u ON i.user_id = u.id WHERE i.deleted_at IS NULL";
         $params = [];
@@ -308,6 +345,11 @@ class Image extends Model
         if ($search) {
             $sql .= " AND i.original_name LIKE ?";
             $params[] = "%$search%";
+        }
+
+        if ($categoryId !== null) {
+            $sql .= " AND i.category_id = ?";
+            $params[] = $categoryId;
         }
 
         $stmt = $this->db->prepare($sql);
@@ -368,5 +410,24 @@ class Image extends Model
     {
         $stmt = $this->db->prepare("DELETE FROM images WHERE hash = ?");
         return $stmt->execute([$hash]);
+    }
+
+    public function findById(int $id)
+    {
+        $stmt = $this->db->prepare("SELECT * FROM images WHERE id = ?");
+        $stmt->execute([$id]);
+        return $stmt->fetch();
+    }
+
+    public function updateCategory(int $id, ?int $categoryId): bool
+    {
+        $stmt = $this->db->prepare("UPDATE images SET category_id = ? WHERE id = ?");
+        return $stmt->execute([$categoryId, $id]);
+    }
+
+    public function moveCategoryImages(int $fromCategoryId, ?int $toCategoryId): bool
+    {
+        $stmt = $this->db->prepare("UPDATE images SET category_id = ? WHERE category_id = ?");
+        return $stmt->execute([$toCategoryId, $fromCategoryId]);
     }
 }

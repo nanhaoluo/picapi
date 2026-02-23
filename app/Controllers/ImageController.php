@@ -8,9 +8,12 @@ use App\Models\User;
 use App\Models\ApiAccessLog;
 use App\Core\Logger;
 use App\Services\ImageTokenService;
+use App\Services\ImageUploader;
 
 class ImageController extends Controller
 {
+    use RateLimitTrait;
+
     // File size constants (bytes)
     const MAX_UPLOAD_SIZE = 262144; // 250KB
     const TARGET_COMPRESS_SIZE = 204800; // 200KB
@@ -41,10 +44,103 @@ class ImageController extends Controller
     // 当前请求的安全模式状态缓存
     private ?bool $secureMode = null;
 
-    public function __construct()
+    public function __construct(?AuthController $auth = null, ?Image $imageModel = null)
     {
-        $this->auth = new AuthController();
-        $this->imageModel = new Image();
+        $this->auth = $auth ?? new AuthController();
+        $this->imageModel = $imageModel ?? new Image();
+    }
+
+    /**
+     * Public Gallery Endpoint
+     * GET /api/gallery
+     */
+    public function gallery()
+    {
+        $page = max(1, (int)($_GET['page'] ?? 1));
+        $limit = max(1, min(50, (int)($_GET['limit'] ?? 20)));
+        $tag = $_GET['tag'] ?? null;
+        $search = $_GET['search'] ?? null;
+        
+        // Rate limit for public gallery to prevent scraping
+        $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+        if (!$this->checkIpRateLimit("gallery_$ip", 60, 60)) {
+            $this->json(['error' => 'Too Many Requests'], 429);
+            return;
+        }
+
+        $offset = ($page - 1) * $limit;
+        
+        $params = [];
+        $where = "WHERE is_public = 1 AND deleted_at IS NULL";
+        
+        if ($search) {
+            $where .= " AND (title LIKE ? OR description LIKE ? OR original_name LIKE ?)";
+            $term = "%$search%";
+            $params[] = $term;
+            $params[] = $term;
+            $params[] = $term;
+        }
+        
+        // Tag filtering requires join
+        $join = "";
+        if ($tag) {
+            $join = "JOIN image_tags it ON i.id = it.image_id JOIN tags t ON it.tag_id = t.id";
+            $where .= " AND t.name = ?";
+            $params[] = $tag;
+        }
+        
+        $db = \App\Core\Database::getInstance()->getConnection();
+        
+        // Count total
+        $countSql = "SELECT COUNT(DISTINCT i.id) FROM images i $join $where";
+        $stmt = $db->prepare($countSql);
+        $stmt->execute($params);
+        $total = $stmt->fetchColumn();
+        
+        // Fetch items
+        $sql = "SELECT i.id, i.hash, i.title, i.description, i.created_at, u.username, i.type, i.mime_type 
+                FROM images i 
+                JOIN users u ON i.user_id = u.id 
+                $join 
+                $where 
+                ORDER BY i.created_at DESC 
+                LIMIT $limit OFFSET $offset";
+                
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        $images = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        
+        // Format response
+        $data = array_map(function($img) {
+            return [
+                'hash' => $img['hash'],
+                'title' => $img['title'],
+                'description' => $img['description'],
+                'username' => $img['username'],
+                'created_at' => $img['created_at'],
+                'url' => "/uploads/{$img['username']}/{$img['type']}/{$img['hash']}.webp",
+                'thumbnail' => "/temp/{$img['hash']}.webp" // Assuming thumbnails in temp
+            ];
+        }, $images);
+        
+        $this->json([
+            'data' => $data,
+            'meta' => [
+                'current_page' => $page,
+                'per_page' => $limit,
+                'total' => $total,
+                'last_page' => ceil($total / $limit)
+            ]
+        ]);
+    }
+
+    /**
+     * Search Endpoint (Internal/Admin usage or advanced public search)
+     */
+    public function search()
+    {
+        // Reuse gallery logic or implement specific search logic
+        $this->gallery();
     }
 
     /**
@@ -303,8 +399,20 @@ class ImageController extends Controller
      */
     private function streamLocalFile(string $relativePath): void
     {
-        $filePath = __DIR__ . '/../../public' . $relativePath;
-        if (!file_exists($filePath) || !is_file($filePath)) {
+        $baseDir = realpath(__DIR__ . '/../../public');
+        $filePath = $baseDir . '/' . ltrim($relativePath, '/');
+        $realPath = realpath($filePath);
+
+        // Security check: ensure path is within public directory
+        if ($realPath === false || !str_starts_with($realPath, $baseDir)) {
+            Logger::error('Security violation or file not found: ' . $relativePath);
+            http_response_code(404);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['status' => 'error', 'message' => '文件不存在']);
+            return;
+        }
+
+        if (!is_file($realPath)) {
             Logger::error('安全令牌目标文件不存在: ' . $relativePath);
             http_response_code(404);
             header('Content-Type: application/json; charset=utf-8');
@@ -312,9 +420,9 @@ class ImageController extends Controller
             return;
         }
 
-        $fileSize = @filesize($filePath);
+        $fileSize = @filesize($realPath);
         if ($fileSize === false) {
-            Logger::error('无法获取文件大小: ' . $filePath);
+            Logger::error('无法获取文件大小: ' . $realPath);
             http_response_code(500);
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['status' => 'error', 'message' => '服务器内部错误']);
@@ -322,7 +430,7 @@ class ImageController extends Controller
         }
 
         // 根据扩展名确定 MIME 类型
-        $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        $ext = strtolower(pathinfo($realPath, PATHINFO_EXTENSION));
         $mimeMap = [
             'webp' => 'image/webp',
             'jpg'  => 'image/jpeg',
@@ -332,16 +440,30 @@ class ImageController extends Controller
         ];
         $mime = $mimeMap[$ext] ?? 'application/octet-stream';
 
+        // HTTP 缓存：ETag + Last-Modified + 条件请求
+        $mtime = @filemtime($realPath);
+        $etag = '"' . md5($realPath . $fileSize . $mtime) . '"';
+        $lastModified = gmdate('D, d M Y H:i:s', $mtime) . ' GMT';
+
+        // 条件请求：304 Not Modified
+        $ifNoneMatch = $_SERVER['HTTP_IF_NONE_MATCH'] ?? '';
+        $ifModifiedSince = $_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? '';
+        if ($ifNoneMatch === $etag || ($ifModifiedSince && strtotime($ifModifiedSince) >= $mtime)) {
+            http_response_code(304);
+            return;
+        }
+
         header('Content-Type: ' . $mime);
         header('Content-Length: ' . $fileSize);
-        header('Cache-Control: no-store, no-cache, must-revalidate');
-        header('Pragma: no-cache');
+        header('ETag: ' . $etag);
+        header('Last-Modified: ' . $lastModified);
+        header('Cache-Control: public, max-age=86400, immutable');
         header('X-Content-Type-Options: nosniff');
 
         // 流式输出，避免大文件占用内存
-        $fp = @fopen($filePath, 'rb');
+        $fp = @fopen($realPath, 'rb');
         if ($fp === false) {
-            Logger::error('无法打开文件: ' . $filePath);
+            Logger::error('无法打开文件: ' . $realPath);
             http_response_code(500);
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['status' => 'error', 'message' => '服务器内部错误']);
@@ -423,7 +545,8 @@ class ImageController extends Controller
     }
 
     /**
-     * 上传图片（优化版）
+     * 上传图片（使用 ImageUploader 服务）
+     * POST /api/upload
      */
     public function upload()
     {
@@ -431,131 +554,101 @@ class ImageController extends Controller
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             $this->json(['status' => 'error', 'message' => '方法不允许'], 405);
+            return;
         }
 
-        if (!isset($_FILES['image']) || !isset($_POST['type'])) {
-            $this->json(['status' => 'error', 'message' => '缺少图片或类型参数'], 400);
+        if (!isset($_FILES['image'])) {
+            $this->json(['status' => 'error', 'message' => '缺少图片文件'], 400);
+            return;
         }
 
         $file = $_FILES['image'];
-        $type = preg_replace('/[^a-zA-Z0-9_-]/', '', $_POST['type']);
-        $username = $user['username'];
-        $browserCompressed = isset($_POST['browser_compressed']) && $_POST['browser_compressed'] === 'true';
-
-        // 验证 MIME 类型（使用轻量级检测）
-        $allowedMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
-        $mime = $this->detectMimeTypeFast($file['tmp_name']);
-
-        if (!in_array($mime, $allowedMimes)) {
-            $this->json(['status' => 'error', 'message' => '无效的文件类型'], 400);
-        }
-
-        // 流式计算哈希（节省内存）
-        $hash = $this->calculateHashStream($file['tmp_name']);
-        if (empty($hash)) {
-            Logger::error('Failed to calculate file hash');
-            $this->json(['status' => 'error', 'message' => '文件哈希计算失败'], 500);
-        }
+        $manualType = $_POST['type'] ?? null;
+        $clientCompressed = isset($_POST['browser_compressed']) && $_POST['browser_compressed'] === 'true';
         
-        $fileSize = @filesize($file['tmp_name']);
-        if ($fileSize === false) {
-            Logger::error('Failed to get file size: ' . $file['tmp_name']);
-            $this->json(['status' => 'error', 'message' => '无法获取文件大小'], 500);
-        }
-        
-        // 验证文件名格式（如果是浏览器压缩的）
-        if ($browserCompressed) {
-            $expectedFilename = $hash . '.webp';
-            if ($file['name'] !== $expectedFilename) {
-                Logger::warning("浏览器压缩文件名不匹配: 期望 $expectedFilename, 实际 {$file['name']}");
-                $this->json(['status' => 'error', 'message' => '文件名必须为哈希值.webp格式'], 400);
+        try {
+            // 使用 ImageUploader 服务处理上传（包含存储抽象、配额检查、原图保留）
+            $uploader = new ImageUploader();
+            $result = $uploader->uploadSingleFile($file, $user['id'], $manualType, $clientCompressed);
+            
+            // Add Quota Headers
+            $userModel = new User();
+            $userData = $userModel->findById($user['id']);
+            if ($userData) {
+                $quota = (int)($userData['storage_quota'] ?? 0);
+                $used = (int)($userData['storage_used'] ?? 0);
+                header('X-Storage-Used: ' . $used);
+                header('X-Storage-Limit: ' . $quota);
+                header('X-Storage-Remaining: ' . ($quota > 0 ? max(0, $quota - $used) : -1));
             }
             
-            // 验证文件大小
-            if ($fileSize > self::MAX_UPLOAD_SIZE) {
-                $this->json(['status' => 'error', 'message' => "文件过大，最大允许250KB，当前" . round($fileSize/1024, 2) . "KB"], 400);
+            if ($result['success']) {
+                $this->json(['status' => 'success', 'data' => [
+                    'hash' => $result['hash'] ?? '',
+                    'url' => $result['image'] ?? ($result['data']['url'] ?? ''),
+                    'type' => $result['type'] ?? '',
+                    'is_low_res' => $result['is_low_res'] ?? false
+                ]]);
+            } else {
+                $this->json(['status' => 'error', 'message' => $result['error'] ?? '上传失败', 'details' => $result['details'] ?? ''], 400);
             }
-            
-            if ($fileSize < self::MIN_FILE_SIZE) {
-                $this->json(['status' => 'error', 'message' => '文件过小，可能损坏'], 400);
-            }
-            
-            $quality = 'good';
-            if ($fileSize <= self::OPTIMAL_SIZE) {
-                $quality = 'excellent';
-            } elseif ($fileSize > self::TARGET_COMPRESS_SIZE) {
-                $quality = 'acceptable';
-            }
-            
-            Logger::info("浏览器压缩上传: hash=$hash, size=" . round($fileSize/1024, 2) . "KB, quality=$quality");
+        } catch (\Throwable $e) {
+            Logger::error("Upload error: " . $e->getMessage());
+            $this->json(['status' => 'error', 'message' => '服务器内部错误'], 500);
+        }
+    }
+
+    /**
+     * Public Galleries List
+     * GET /api/galleries
+     */
+    public function listGalleries()
+    {
+        $db = \App\Core\Database::getInstance()->getConnection();
+        $stmt = $db->query("SELECT * FROM galleries WHERE is_public = 1 ORDER BY created_at DESC");
+        $galleries = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        $this->json(['status' => 'success', 'data' => $galleries]);
+    }
+
+    /**
+     * Get Image Versions
+     * GET /api/images/:id/versions
+     */
+    public function imageVersions($id)
+    {
+        $user = $this->auth->authenticate();
+        $db = \App\Core\Database::getInstance()->getConnection();
+        
+        $stmt = $db->prepare("SELECT * FROM images WHERE id = ?");
+        $stmt->execute([$id]);
+        $image = $stmt->fetch(\PDO::FETCH_ASSOC);
+        
+        if (!$image || $image['user_id'] != $user['id']) {
+            $this->json(['error' => 'Not found or forbidden'], 404);
+            return;
         }
         
-        // 检查哈希去重
-        $existing = $this->imageModel->findByHash($hash);
-        if ($existing) {
-             $this->json(['status' => 'success', 'data' => ['url' => "/uploads/$username/$type/$hash.webp", 'hash' => $hash, 'message' => '图片已存在（去重）']]);
-        }
-
-        // 路径处理
-        $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
-        if (!is_dir($uploadDir)) {
-            $created = @mkdir($uploadDir, 0755, true);
-            if (!$created) {
-                Logger::error("Failed to create upload directory: $uploadDir");
-                $this->json(['status' => 'error', 'message' => '无法创建上传目录'], 500);
-            }
-        }
-
-        $webpPath = $uploadDir . '/' . $hash . '.webp';
+        $versions = [];
+        // WebP (Default)
+        $versions[] = [
+            'version' => 'optimized',
+            'type' => 'webp',
+            'url' => "/uploads/{$user['username']}/{$image['type']}/{$image['hash']}.webp",
+            'size' => $image['size']
+        ];
         
-        // 如果是浏览器压缩的webp，直接保存
-        if ($browserCompressed && $mime === 'image/webp') {
-            if (!move_uploaded_file($file['tmp_name'], $webpPath)) {
-                Logger::error("Failed to move uploaded file: {$file['tmp_name']} to $webpPath");
-                $this->json(['status' => 'error', 'message' => '保存文件失败'], 500);
-            }
-        } else {
-            // 否则需要转换
-            $ext = pathinfo($file['name'], PATHINFO_EXTENSION);
-            if (!$ext) {
-                $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
-                $ext = $extMap[$mime] ?? 'bin';
-            }
-            
-            $originalPath = $uploadDir . '/' . $hash . '.' . $ext;
-
-            if (!move_uploaded_file($file['tmp_name'], $originalPath)) {
-                Logger::error("Failed to move uploaded file: {$file['tmp_name']} to $originalPath");
-                $this->json(['status' => 'error', 'message' => '保存文件失败'], 500);
-            }
-
-            if (!$this->convertToWebP($originalPath, $webpPath, $mime)) {
-                Logger::error('WebP conversion failed for ' . $originalPath);
-                if (file_exists($originalPath)) { @unlink($originalPath); }
-                $this->json(['status' => 'error', 'message' => '图片转换失败'], 500);
-            }
-            if (file_exists($originalPath)) { @unlink($originalPath); }
-        }
-
-        $finalSize = file_exists($webpPath) ? filesize($webpPath) : 0;
-        
-        // 优化：客户端已压缩的文件跳过服务器压缩队列
-        if (!$browserCompressed && $finalSize > self::TARGET_COMPRESS_SIZE) {
-            Logger::warning("上传文件超过200KB: $webpPath, size=" . round($finalSize/1024, 2) . "KB, 加入压缩队列");
-            $this->enqueueCompression($webpPath, $hash, $username, $type);
-        } elseif ($browserCompressed) {
-            Logger::info("客户端已压缩，跳过服务器压缩队列: " . round($finalSize/1024, 2) . "KB");
+        // Original
+        if (!empty($image['original_path']) || !empty($image['has_original'])) {
+            $versions[] = [
+                'version' => 'original',
+                'type' => 'original',
+                // Assuming original path is relative to storage root
+                'path' => $image['original_path'], 
+                'url' => '/original/' . $image['hash'] // Needs dedicated endpoint to serve/download
+            ];
         }
         
-        $this->imageModel->create($user['id'], $type, $hash, $file['name'], $mime, $finalSize);
-
-        $this->json(['status' => 'success', 'data' => [
-            'hash' => $hash,
-            'url' => "/uploads/$username/$type/$hash.webp",
-            'size' => $finalSize,
-            'quality' => isset($quality) ? $quality : 'converted',
-            'server_processing_skipped' => $browserCompressed
-        ]]);
+        $this->json(['status' => 'success', 'data' => $versions]);
     }
     
     /**
@@ -688,7 +781,10 @@ class ImageController extends Controller
      */
     private function convertToWebP($source, $destination, $mime)
     {
-        @ini_set('memory_limit', '512M');
+        $memoryLimit = \App\Config\Security::getMemoryLimit('admin');
+        if ($memoryLimit) {
+            @ini_set('memory_limit', $memoryLimit);
+        }
         $execAvailable = function_exists('exec') && !in_array('exec', array_map('trim', explode(',', ini_get('disable_functions'))));
         
         Logger::info("Start convertToWebP: $source ($mime) -> $destination");
@@ -724,14 +820,14 @@ class ImageController extends Controller
         if ($image) {
             if (function_exists('imagewebp')) {
                 $ok = @imagewebp($image, $destination, 92);
-                imagedestroy($image);
+                unset($image);
                 if ($ok) {
                     Logger::info("GD convert success");
                     return true;
                 }
                 Logger::error("GD imagewebp failed");
             } else {
-                imagedestroy($image);
+                unset($image);
                 Logger::error("GD imagewebp function missing");
             }
         } else {
@@ -877,19 +973,17 @@ class ImageController extends Controller
     private function serveUrlRedirect(string $username, string $type, array $image): void
     {
         $hash = $image['hash'] ?? '';
-        $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
-        $urlFile = $uploadDir . '/' . $hash . '.url';
-
-        if (!file_exists($urlFile)) {
-            Logger::error("URL文件缺失: $urlFile");
-            http_response_code(404);
-            echo '图片文件缺失';
-            return;
+        $url = trim((string)($image['description'] ?? ''));
+        if ($url === '') {
+            $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
+            $urlFile = $uploadDir . '/' . $hash . '.url';
+            if (file_exists($urlFile)) {
+                $url = trim((string)@file_get_contents($urlFile));
+            }
         }
 
-        $url = trim(@file_get_contents($urlFile));
-        if (empty($url)) {
-            Logger::error("URL文件内容为空: $urlFile");
+        if ($url === '') {
+            Logger::error("URL内容缺失: $hash");
             http_response_code(404);
             echo '图片文件缺失';
             return;
@@ -956,6 +1050,16 @@ class ImageController extends Controller
             return;
         }
         $this->setSecureMode($u);
+        
+        // IP Rate Limit for public API
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+        if (!$this->checkIpRateLimit("api_" . $ip, 300, 60)) { // 300 requests per minute
+            Logger::info("Rate limit (IP) exceeded for API: $ip");
+            http_response_code(429);
+            echo 'Too Many Requests';
+            return;
+        }
+
         $now = microtime(true);
         $last = $_SESSION['last_random_ts'] ?? 0;
         if ($now - $last < self::RATE_LIMIT_INTERVAL) {
@@ -1215,10 +1319,11 @@ class ImageController extends Controller
         }
 
         // 2. 限流检查
-        if (!$this->checkInternalPreviewRateLimit($username)) {
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+        if (!$this->checkIpRateLimit("preview_" . $ip, 30, 60)) {
             http_response_code(429);
             header('Content-Type: application/json; charset=utf-8');
-            header('Retry-After: 1');
+            header('Retry-After: 60');
             echo json_encode(['status' => 'error', 'message' => '请求过于频繁']);
             return;
         }
@@ -1259,8 +1364,11 @@ class ImageController extends Controller
             return;
         }
 
-        // 5. 不记录访问日志，直接输出图片
+        // 5. 记录访问日志（安全审计要求）
         $actualType = $image['type'] ?? $type;
+        // 尽管是预览，为了防止滥用，建议记录，或者至少记录高频访问
+        // 这里我们选择记录，但标记 endpoint 为 'preview'
+        $this->recordAccess((int)$u['id'], 'preview', $actualType, $image['hash'] ?? null);
 
         if (($image['mime_type'] ?? '') === 'application/x-url-redirect') {
             $this->serveUrlRedirect($username, $actualType, $image);
@@ -1396,5 +1504,71 @@ class ImageController extends Controller
         $this->imageModel->delete($hash);
 
         $this->json(['status' => 'success', 'message' => '已删除']);
+    }
+
+    /**
+     * 短链直链：GET /i/{hash}
+     * 直接输出图片文件或 302 跳转
+     */
+    public function showByHash(string $hash): void
+    {
+        $image = $this->imageModel->findByHash($hash);
+        if (!$image || ($image['deleted_at'] ?? null)) {
+            http_response_code(404);
+            echo '图片未找到';
+            return;
+        }
+
+        $userModel = new User();
+        $user = $userModel->findById($image['user_id']);
+        if (!$user) {
+            http_response_code(404);
+            echo '图片未找到';
+            return;
+        }
+
+        $this->setSecureMode($user);
+        $username = $user['username'];
+        $type = $image['type'];
+
+        // URL 重定向类型
+        if (($image['mime_type'] ?? '') === 'application/x-url-redirect') {
+            $url = trim((string)($image['description'] ?? ''));
+            if ($url !== '') {
+                $this->secureExternalRedirect($url);
+                return;
+            }
+        }
+
+        $this->serveImageResponse($username, $type, $image);
+    }
+
+    /**
+     * 短链元信息：GET /i/{hash}/info
+     * 返回图片元信息 JSON
+     */
+    public function showByHashInfo(string $hash): void
+    {
+        $image = $this->imageModel->findByHash($hash);
+        if (!$image || ($image['deleted_at'] ?? null)) {
+            $this->json(['status' => 'error', 'message' => '图片未找到'], 404);
+            return;
+        }
+
+        $userModel = new User();
+        $user = $userModel->findById($image['user_id']);
+
+        $this->json([
+            'status' => 'success',
+            'data' => [
+                'hash' => $image['hash'],
+                'type' => $image['type'],
+                'mime_type' => $image['mime_type'],
+                'size' => (int)$image['size'],
+                'username' => $user ? $user['username'] : null,
+                'created_at' => $image['created_at'] ?? null,
+                'url' => '/i/' . $image['hash'],
+            ]
+        ]);
     }
 }

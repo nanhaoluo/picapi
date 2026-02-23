@@ -16,7 +16,8 @@ class Controller
             SecurityMiddleware::applySecurityHeaders();
         }
         
-        extract($data);
+        // Use EXTR_SKIP to prevent overwriting existing variables (like $_SESSION, $view, etc.)
+        extract($data, EXTR_SKIP);
         $viewPath = __DIR__ . '/../Views/' . $view . '.php';
         if (!file_exists($viewPath)) {
             Logger::error("视图未找到: $view");
@@ -92,5 +93,32 @@ class Controller
     {
         header("Location: $url");
         exit;
+    }
+
+    /**
+     * Generate CSRF Token
+     */
+    protected function generateCsrfToken()
+    {
+        return \App\Core\SecurityMiddleware::generateCsrfToken();
+    }
+
+    /**
+     * Verify CSRF Token
+     */
+    protected function verifyCsrfToken()
+    {
+        if (!\App\Core\SecurityMiddleware::validateCsrfToken()) {
+            if ($this->isJsonRequest()) {
+                $this->json(['status' => 'error', 'message' => 'CSRF token validation failed'], 403);
+            } else {
+                die('CSRF validation failed');
+            }
+        }
+    }
+
+    private function isJsonRequest()
+    {
+        return isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false;
     }
 }

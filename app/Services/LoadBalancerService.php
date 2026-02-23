@@ -43,6 +43,14 @@ class LoadBalancerService
 	/** @var bool Whether load balancing is enabled */
 	private bool $enabled = false;
 
+	private string $topologyMode = 'flat';
+	private array $primaryGroups = [];
+	private array $backupGroups = [];
+	private bool $attackMigration = false;
+	private string $attackMigrationGroup = '';
+	private int $attackFailThreshold = 5;
+	private int $attackWindow = 120;
+
 	/** @var int Round-robin counter file */
 	const RR_COUNTER_FILE = __DIR__ . '/../../storage/cache/lb_rr_counter.txt';
 
@@ -58,7 +66,7 @@ class LoadBalancerService
 	 */
 	public function isEnabled(): bool
 	{
-		return $this->enabled && count($this->nodes) > 0;
+		return $this->enabled && count($this->getEnabledNodes()) > 0;
 	}
 
 	/**
@@ -249,10 +257,41 @@ class LoadBalancerService
 				continue;
 			}
 			$this->nodes[] = [
-				'url'    => $url,
-				'weight' => max(1, (int)($node['weight'] ?? 1)),
-				'name'   => $node['name'] ?? $url,
+				'url'     => $url,
+				'weight'  => max(1, (int)($node['weight'] ?? 1)),
+				'name'    => $node['name'] ?? $url,
+				'enabled' => isset($node['enabled']) ? (bool)$node['enabled'] : true,
+				'group'   => is_string($node['group'] ?? null) ? trim((string)$node['group']) : '',
 			];
+		}
+
+		// Ensure at least one node exists (self) if enabled and empty
+		if ($this->enabled && empty($this->nodes)) {
+			$scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') ? 'https' : 'http';
+			$host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+			$selfUrl = $scheme . '://' . $host;
+			$this->nodes[] = [
+				'url'     => $selfUrl,
+				'weight'  => 1,
+				'name'    => 'Local Node (Auto)',
+				'enabled' => true,
+				'group'   => 'default'
+			];
+			Logger::info('LoadBalancer: no nodes configured, added self as default node: ' . $selfUrl);
+		}
+
+		$topology = $lb['topology'] ?? [];
+		if (is_array($topology)) {
+			$mode = $topology['mode'] ?? 'flat';
+			$this->topologyMode = in_array($mode, ['flat', 'priority'], true) ? $mode : 'flat';
+			$this->primaryGroups = $this->normalizeGroupList($topology['primary_groups'] ?? []);
+			$this->backupGroups = $this->normalizeGroupList($topology['backup_groups'] ?? []);
+			$this->attackMigration = (bool)($topology['attack_migration'] ?? false);
+			$this->attackMigrationGroup = is_string($topology['attack_group'] ?? null) ? trim((string)$topology['attack_group']) : '';
+			$threshold = (int)($topology['attack_fail_threshold'] ?? $this->attackFailThreshold);
+			$this->attackFailThreshold = max(1, min(20, $threshold));
+			$window = (int)($topology['attack_window'] ?? $this->attackWindow);
+			$this->attackWindow = max(30, min(1800, $window));
 		}
 	}
 
@@ -264,6 +303,98 @@ class LoadBalancerService
 	public function getNodes(): array
 	{
 		return $this->nodes;
+	}
+
+	private function getEnabledNodes(): array
+	{
+		$enabled = [];
+		foreach ($this->nodes as $node) {
+			if (($node['enabled'] ?? true) === true) {
+				$enabled[] = $node;
+			}
+		}
+		return $enabled;
+	}
+
+	private function normalizeGroupList($groups): array
+	{
+		if (!is_array($groups)) {
+			return [];
+		}
+		$list = [];
+		foreach ($groups as $group) {
+			$g = trim((string)$group);
+			if ($g === '') {
+				continue;
+			}
+			$list[] = $g;
+		}
+		return array_values(array_unique($list));
+	}
+
+	private function getGroupKey(array $node): string
+	{
+		$group = trim((string)($node['group'] ?? ''));
+		if ($group === '') {
+			return '__default__';
+		}
+		return mb_strtolower($group);
+	}
+
+	private function getUnderAttackGroups(array $health, int $now): array
+	{
+		$groups = [];
+		foreach ($this->nodes as $node) {
+			$url = $node['url'] ?? '';
+			if ($url === '') {
+				continue;
+			}
+			$h = $health[$url] ?? null;
+			if (!is_array($h)) {
+				continue;
+			}
+			$failCount = (int)($h['fail_count'] ?? 0);
+			$lastFail = (int)($h['last_fail'] ?? 0);
+			if ($failCount >= $this->attackFailThreshold && $lastFail > 0 && ($now - $lastFail) <= $this->attackWindow) {
+				$groups[$this->getGroupKey($node)] = true;
+			}
+		}
+		return array_keys($groups);
+	}
+
+	private function applyTopology(array $nodes, array $attackGroups): array
+	{
+		if ($this->topologyMode !== 'priority') {
+			return $nodes;
+		}
+
+		$ordered = [];
+		if ($this->attackMigration && count($attackGroups) > 0 && $this->attackMigrationGroup !== '') {
+			$ordered[] = $this->attackMigrationGroup;
+		}
+		$ordered = array_merge($ordered, $this->primaryGroups, $this->backupGroups);
+		$ordered = array_values(array_unique(array_map('mb_strtolower', array_map('trim', $ordered))));
+
+		if (count($ordered) === 0) {
+			return $nodes;
+		}
+
+		foreach ($ordered as $group) {
+			if ($group === '') {
+				continue;
+			}
+			if (in_array($group, $attackGroups, true)) {
+				continue;
+			}
+			$groupNodes = array_values(array_filter($nodes, function ($node) use ($group) {
+				return $this->getGroupKey($node) === $group;
+			}));
+			if (count($groupNodes) > 0) {
+				return $groupNodes;
+			}
+		}
+
+		return $nodes;
 	}
 
 	/**
@@ -294,6 +425,9 @@ class LoadBalancerService
 			return null;
 		}
 
+		// Re-index array to ensure continuous keys for random/ip-hash access
+		$healthy = array_values($healthy);
+
 		switch ($this->strategy) {
 			case 'ip-hash':
 				return $this->selectByIpHash($healthy, $clientIp ?? '127.0.0.1');
@@ -308,7 +442,7 @@ class LoadBalancerService
 	/**
 	 * Weighted round-robin selection
 	 *
-	 * @param array $nodes Healthy nodes
+	 * @param array $nodes Healthy nodes (indexed 0..N)
 	 * @return array Selected node
 	 */
 	private function selectByWeightedRR(array $nodes): array
@@ -316,7 +450,7 @@ class LoadBalancerService
 		// Build weighted list
 		$weighted = [];
 		foreach ($nodes as $node) {
-			$w = $node['weight'] ?? 1;
+			$w = max(1, (int)($node['weight'] ?? 1));
 			for ($i = 0; $i < $w; $i++) {
 				$weighted[] = $node;
 			}
@@ -337,14 +471,14 @@ class LoadBalancerService
 	/**
 	 * Random selection (weighted)
 	 *
-	 * @param array $nodes Healthy nodes
+	 * @param array $nodes Healthy nodes (indexed 0..N)
 	 * @return array Selected node
 	 */
 	private function selectByRandom(array $nodes): array
 	{
 		$totalWeight = 0;
 		foreach ($nodes as $node) {
-			$totalWeight += $node['weight'] ?? 1;
+			$totalWeight += max(1, (int)($node['weight'] ?? 1));
 		}
 
 		if ($totalWeight <= 0) {
@@ -354,7 +488,7 @@ class LoadBalancerService
 		$rand = mt_rand(1, $totalWeight);
 		$cumulative = 0;
 		foreach ($nodes as $node) {
-			$cumulative += $node['weight'] ?? 1;
+			$cumulative += max(1, (int)($node['weight'] ?? 1));
 			if ($rand <= $cumulative) {
 				return $node;
 			}
@@ -366,14 +500,17 @@ class LoadBalancerService
 	/**
 	 * IP hash selection for session affinity
 	 *
-	 * @param array $nodes Healthy nodes
+	 * @param array $nodes Healthy nodes (indexed 0..N)
 	 * @param string $ip Client IP
 	 * @return array Selected node
 	 */
 	private function selectByIpHash(array $nodes, string $ip): array
 	{
 		$hash = crc32($ip);
-		$index = abs($hash) % count($nodes);
+		$count = count($nodes);
+		if ($count === 0) return $nodes[0] ?? []; // Should not happen given check in selectNode
+		
+		$index = abs($hash) % $count;
 
 		return $nodes[$index];
 	}
@@ -432,8 +569,9 @@ class LoadBalancerService
 		$health = $this->loadHealthStatus();
 		$now = time();
 		$healthy = [];
+		$enabledNodes = $this->getEnabledNodes();
 
-		foreach ($this->nodes as $node) {
+		foreach ($enabledNodes as $node) {
 			$url = $node['url'] ?? '';
 			$status = $health[$url] ?? null;
 
@@ -455,10 +593,18 @@ class LoadBalancerService
 			$healthy[] = $node;
 		}
 
+		$attackGroups = $this->attackMigration ? $this->getUnderAttackGroups($health, $now) : [];
+		if ($this->attackMigration && count($attackGroups) > 0) {
+			$healthy = array_values(array_filter($healthy, function ($node) use ($attackGroups) {
+				return !in_array($this->getGroupKey($node), $attackGroups, true);
+			}));
+		}
+		$healthy = $this->applyTopology($healthy, $attackGroups);
+
 		// If all nodes are unhealthy, return all (fallback)
-		if (count($healthy) === 0 && count($this->nodes) > 0) {
+		if (count($healthy) === 0 && count($enabledNodes) > 0) {
 			Logger::warning('LoadBalancer: all nodes unhealthy, using all as fallback');
-			return $this->nodes;
+			return $this->applyTopology($enabledNodes, $attackGroups);
 		}
 
 		return $healthy;
@@ -490,7 +636,7 @@ class LoadBalancerService
 	 *
 	 * @param string $nodeUrl Node URL
 	 */
-	public function markNodeFailed(string $nodeUrl): void
+	public function markNodeFailed(string $nodeUrl, ?int $latencyMs = null): void
 	{
 		$health = $this->loadHealthStatus();
 		$now = time();
@@ -498,6 +644,10 @@ class LoadBalancerService
 		$existing = $health[$nodeUrl] ?? ['fail_count' => 0, 'last_fail' => 0];
 		$existing['fail_count'] = (int)($existing['fail_count'] ?? 0) + 1;
 		$existing['last_fail'] = $now;
+		$existing['last_check'] = $now;
+		if ($latencyMs !== null) {
+			$existing['last_latency'] = $latencyMs;
+		}
 		$health[$nodeUrl] = $existing;
 
 		$dir = dirname(self::HEALTH_FILE);
@@ -520,15 +670,18 @@ class LoadBalancerService
 	 *
 	 * @param string $nodeUrl Node URL
 	 */
-	public function markNodeHealthy(string $nodeUrl): void
+	public function markNodeHealthy(string $nodeUrl, ?int $latencyMs = null): void
 	{
 		$health = $this->loadHealthStatus();
-
-		if (!isset($health[$nodeUrl])) {
-			return;
+		$now = time();
+		$existing = $health[$nodeUrl] ?? ['fail_count' => 0, 'last_fail' => 0];
+		$existing['fail_count'] = 0;
+		$existing['last_fail'] = 0;
+		$existing['last_check'] = $now;
+		if ($latencyMs !== null) {
+			$existing['last_latency'] = $latencyMs;
 		}
-
-		unset($health[$nodeUrl]);
+		$health[$nodeUrl] = $existing;
 
 		$result = @file_put_contents(
 			self::HEALTH_FILE,
@@ -555,7 +708,7 @@ class LoadBalancerService
 		}
 
 		$clientIp = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
-		$maxRetries = min(count($this->nodes), 3);
+		$maxRetries = min(count($this->getEnabledNodes()), 3);
 		$tried = [];
 
 		for ($attempt = 0; $attempt < $maxRetries; $attempt++) {
@@ -691,6 +844,73 @@ class LoadBalancerService
 		}
 	}
 
+	public function refreshHealth(): array
+	{
+		if (!$this->isEnabled()) {
+			return $this->getStatus();
+		}
+
+		foreach ($this->getEnabledNodes() as $node) {
+			$url = $node['url'] ?? '';
+			if ($url === '') {
+				continue;
+			}
+			$result = $this->checkNodeHealth($url);
+			if ($result['ok']) {
+				$this->markNodeHealthy($url, $result['latency']);
+			} else {
+				$this->markNodeFailed($url, $result['latency']);
+			}
+		}
+
+		return $this->getStatus();
+	}
+
+	private function checkNodeHealth(string $nodeUrl): array
+	{
+		if (!function_exists('curl_init')) {
+			Logger::error('LoadBalancer: cURL extension not available');
+			return ['ok' => false, 'latency' => null];
+		}
+
+		$target = rtrim($nodeUrl, '/') . '/';
+		$ch = @curl_init();
+		if ($ch === false) {
+			Logger::error('LoadBalancer: curl_init failed');
+			return ['ok' => false, 'latency' => null];
+		}
+
+		try {
+			$start = microtime(true);
+			curl_setopt_array($ch, [
+				CURLOPT_URL            => $target,
+				CURLOPT_NOBODY         => true,
+				CURLOPT_RETURNTRANSFER => true,
+				CURLOPT_FOLLOWLOCATION => true,
+				CURLOPT_MAXREDIRS      => 2,
+				CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT,
+				CURLOPT_TIMEOUT        => self::CONNECT_TIMEOUT,
+				CURLOPT_SSL_VERIFYPEER => true,
+				CURLOPT_USERAGENT      => 'PicAPI-LB-Health/1.0',
+			]);
+
+			curl_exec($ch);
+			$httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+			$latency = (int)round((microtime(true) - $start) * 1000);
+			if ($httpCode >= 200 && $httpCode < 400) {
+				return ['ok' => true, 'latency' => $latency];
+			}
+
+			Logger::warning('LoadBalancer: health check failed: ' . $target . ' HTTP ' . $httpCode);
+			return ['ok' => false, 'latency' => $latency];
+		} catch (\Throwable $e) {
+			Logger::error('LoadBalancer: health check exception: ' . $e->getMessage());
+			return ['ok' => false, 'latency' => null];
+		} finally {
+			curl_close($ch);
+		}
+	}
+
 	/**
 	 * Get load balancer status for admin API
 	 *
@@ -700,17 +920,25 @@ class LoadBalancerService
 	{
 		$health = $this->loadHealthStatus();
 		$nodeStatus = [];
+		$now = time();
+		$attackGroups = $this->attackMigration ? $this->getUnderAttackGroups($health, $now) : [];
 
 		foreach ($this->nodes as $node) {
 			$url = $node['url'] ?? '';
 			$h = $health[$url] ?? null;
+			$nodeEnabled = ($node['enabled'] ?? true) === true;
+			$healthy = $nodeEnabled && ($h === null || (time() - ($h['last_fail'] ?? 0)) >= self::HEALTH_CACHE_TTL);
 			$nodeStatus[] = [
-				'name'       => $node['name'] ?? $url,
-				'url'        => $url,
-				'weight'     => $node['weight'] ?? 1,
-				'healthy'    => $h === null || (time() - ($h['last_fail'] ?? 0)) >= self::HEALTH_CACHE_TTL,
-				'fail_count' => $h['fail_count'] ?? 0,
-				'last_fail'  => $h['last_fail'] ?? null,
+				'name'         => $node['name'] ?? $url,
+				'url'          => $url,
+				'weight'       => $node['weight'] ?? 1,
+				'enabled'      => $nodeEnabled,
+				'group'        => $node['group'] ?? '',
+				'healthy'      => $healthy,
+				'fail_count'   => $h['fail_count'] ?? 0,
+				'last_fail'    => $h['last_fail'] ?? null,
+				'last_check'   => $h['last_check'] ?? null,
+				'last_latency' => $h['last_latency'] ?? null,
 			];
 		}
 
@@ -718,6 +946,16 @@ class LoadBalancerService
 			'enabled'  => $this->enabled,
 			'strategy' => $this->strategy,
 			'nodes'    => $nodeStatus,
+			'topology' => [
+				'mode' => $this->topologyMode,
+				'primary_groups' => $this->primaryGroups,
+				'backup_groups' => $this->backupGroups,
+				'attack_migration' => $this->attackMigration,
+				'attack_group' => $this->attackMigrationGroup,
+				'attack_fail_threshold' => $this->attackFailThreshold,
+				'attack_window' => $this->attackWindow
+			],
+			'attack_groups' => $attackGroups
 		];
 	}
 }

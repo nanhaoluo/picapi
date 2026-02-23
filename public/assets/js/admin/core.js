@@ -72,21 +72,7 @@ PicAPI.Settings = {
     }
 };
 
-PicAPI.Appearance = {
-    applyPowerSave(isOn) {
-        document.body.classList.toggle('power-save', !!isOn);
-        const btn = document.getElementById('power-save-btn');
-        if (btn) {
-            btn.textContent = isOn ? '省资源：开' : '省资源：关';
-        }
-        PicAPI.Settings.set('powerSave', !!isOn);
-    },
 
-    togglePowerSave() {
-        const isOn = !document.body.classList.contains('power-save');
-        this.applyPowerSave(isOn);
-    }
-};
 
 // ==================== 工具函数 ====================
 PicAPI.Utils = {
@@ -191,10 +177,12 @@ PicAPI.Utils = {
 
 // ==================== 视图管理 ====================
 PicAPI.ViewManager = {
+    _pendingCleanupTimer: null,
     // 切换视图
     switchView(view) {
+        const prevView = PicAPI.State.currentView;
         // 离开访问控制页面时注销令牌
-        if (PicAPI.State.currentView === 'access-control' && view !== 'access-control') {
+        if (prevView === 'access-control' && view !== 'access-control') {
             const tokenId = PicAPI.State.securityTokenId;
             // Clear immediately to prevent duplicate revoke attempts
             PicAPI.State.securityTokenId = null;
@@ -202,19 +190,118 @@ PicAPI.ViewManager = {
                 PicAPI.Security.revokeToken(tokenId).catch(function() { /* ignore */ });
             }
         }
-        
+
         PicAPI.State.currentView = view;
         PicAPI.Settings.set('view', view);
         
+        // 更新 Global Header
+        const titleMap = {
+            'dashboard': 'API 总览',
+            'users': '分类管理',
+            'images': '图片管理',
+            'access-control': '访问控制',
+            'stats': '访问统计'
+        };
+        const titleEl = document.getElementById('global-header-title');
+        if (titleEl) titleEl.textContent = titleMap[view] || 'PicAPI';
+
+        // 切换 Global Header Actions
+        document.querySelectorAll('.view-header-actions').forEach(el => el.style.display = 'none');
+        const actionsIdMap = {
+            'dashboard': 'header-actions-dashboard',
+            'users': 'header-actions-users',
+            'images': 'header-actions-images',
+            'access-control': 'header-actions-access-control',
+            'stats': 'header-actions-stats'
+        };
+        const activeActions = document.getElementById(actionsIdMap[view]);
+        if (activeActions) activeActions.style.display = 'flex';
+
         // 更新URL（不刷新页面）
         const url = new URL(window.location);
         url.searchParams.set('view', view);
         window.history.pushState({}, '', url);
         
-        // 切换视图显示
-        document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
+        const duration = this.getAnimDurationMs ? this.getAnimDurationMs() : 600;
         const viewEl = document.getElementById(view + '-view');
-        if (viewEl) viewEl.classList.add('active');
+        const headerEl = document.getElementById('global-header');
+        const headerHeight = headerEl ? headerEl.offsetHeight : 0;
+        document.documentElement.style.setProperty('--global-header-height', headerHeight + 'px');
+        const allViews = document.querySelectorAll('.view-section');
+        allViews.forEach((el) => {
+            if (el.style.display === 'none') {
+                el.style.display = '';
+            }
+        });
+        const activeViews = Array.from(document.querySelectorAll('.view-section.active'));
+        activeViews.forEach((el) => {
+            if (el === viewEl) return;
+
+            // Lock position/size before making absolute to prevent layout jump
+            const rect = el.getBoundingClientRect();
+            const parent = el.parentElement;
+            if (parent) {
+                const parentRect = parent.getBoundingClientRect();
+                const computed = window.getComputedStyle(parent);
+                const borderTop = parseFloat(computed.borderTopWidth) || 0;
+                const borderLeft = parseFloat(computed.borderLeftWidth) || 0;
+                
+                el.style.top = (rect.top - parentRect.top - borderTop + parent.scrollTop) + 'px';
+                el.style.left = (rect.left - parentRect.left - borderLeft + parent.scrollLeft) + 'px';
+                el.style.width = rect.width + 'px';
+                el.style.height = rect.height + 'px';
+            }
+
+            el.classList.remove('entering');
+            el.classList.add('leaving');
+            setTimeout(() => {
+                const leavingView = el.id ? el.id.replace('-view', '') : '';
+                const isCurrent = leavingView && PicAPI.State.currentView === leavingView;
+                el.classList.remove('leaving');
+                el.style.top = '';
+                el.style.bottom = '';
+                el.style.left = '';
+                el.style.right = '';
+                el.style.height = '';
+                el.style.width = '';
+                if (!isCurrent) {
+                    el.classList.remove('active');
+                }
+            }, duration);
+        });
+        if (viewEl) {
+            viewEl.classList.remove('leaving');
+            viewEl.style.top = '';
+            viewEl.style.bottom = '';
+            viewEl.style.left = '';
+            viewEl.style.right = '';
+            viewEl.style.height = '';
+            viewEl.style.display = '';
+            // Reset animations before showing to ensure clean state
+            if (PicAPI.Animations && PicAPI.Animations.resetViewAnimations) {
+                PicAPI.Animations.resetViewAnimations(viewEl);
+            }
+            
+            // Ensure initial hidden state to prevent flash
+            viewEl.style.opacity = '0';
+            viewEl.classList.add('active');
+            
+            // Force reflow
+            void viewEl.offsetWidth;
+            
+            // Start entrance animation
+            requestAnimationFrame(() => {
+                viewEl.classList.add('entering');
+                viewEl.style.opacity = '';
+                this.loadViewData(view);
+                
+                setTimeout(() => {
+                    viewEl.classList.remove('entering');
+                }, duration);
+            });
+        } else {
+            this.loadViewData(view);
+        }
         
         // 更新导航高亮
         document.querySelectorAll('.nav-item').forEach((el, i) => {
@@ -227,19 +314,21 @@ PicAPI.ViewManager = {
         // 关闭侧边栏（移动端）
         this.closeSidebarIfOpen();
         
-        // 加载对应视图的数据
-        this.loadViewData(view);
+        if (this._pendingCleanupTimer) {
+            clearTimeout(this._pendingCleanupTimer);
+            this._pendingCleanupTimer = null;
+        }
+        if (prevView && prevView !== view) {
+            this._pendingCleanupTimer = setTimeout(() => {
+                if (PicAPI.State.currentView !== prevView) {
+                    this._cleanupView(prevView);
+                }
+            }, duration);
+        }
     },
     
     // 加载视图数据
     loadViewData(view) {
-        if (PicAPI.Stats && PicAPI.Stats.stopAutoRefresh) {
-            PicAPI.Stats.stopAutoRefresh();
-        }
-        // Destroy access stats when leaving
-        if (PicAPI.AccessStats && PicAPI.AccessStats.initialized && view !== 'stats') {
-            PicAPI.AccessStats.destroy();
-        }
         // Update FAB visibility
         this.updateFabState(view);
         switch(view) {
@@ -267,6 +356,36 @@ PicAPI.ViewManager = {
                 if (PicAPI.AccessStats) PicAPI.AccessStats.init();
                 break;
         }
+    },
+
+    _cleanupView(view) {
+        switch(view) {
+            case 'dashboard':
+                if (PicAPI.Stats && PicAPI.Stats.stopAutoRefresh) {
+                    PicAPI.Stats.stopAutoRefresh();
+                }
+                break;
+            case 'images':
+                if (PicAPI.Images && PicAPI.Images.reset) {
+                    PicAPI.Images.reset();
+                }
+                break;
+            case 'stats':
+                if (PicAPI.AccessStats && PicAPI.AccessStats.initialized) {
+                    PicAPI.AccessStats.destroy();
+                }
+                break;
+        }
+    },
+
+    getAnimDurationMs() {
+        const root = document.documentElement;
+        const value = getComputedStyle(root).getPropertyValue('--anim-duration').trim();
+        if (!value) return 600;
+        if (value.endsWith('ms')) return parseFloat(value) || 600;
+        if (value.endsWith('s')) return (parseFloat(value) * 1000) || 600;
+        const parsed = parseFloat(value);
+        return isNaN(parsed) ? 600 : parsed;
     },
     
     // 切换侧边栏
@@ -316,41 +435,51 @@ PicAPI.ViewManager = {
     }
 };
 
-// ==================== 初始化 ====================
+// 初始化
 PicAPI.init = function(config = {}) {
-    // 初始化状态
-    this.State.init(config);
-    
-    // 初始化主题引擎
-    if (this.Theme) {
-        this.Theme.init();
-    }
-
-    // 初始化墨水涟漪按钮效果
-    if (this.UI && this.UI.initRippleButtons) {
-        this.UI.initRippleButtons();
-    }
-    
-    // Restore saved settings
-    const urlParams = new URLSearchParams(window.location.search);
-    const settings = this.Settings.load();
-    const savedView = urlParams.get('view') || settings.view || 'dashboard';
-
-    if (this.Appearance) {
-        this.Appearance.applyPowerSave(!!settings.powerSave);
-        const powerBtn = document.getElementById('power-save-btn');
-        if (powerBtn) {
-            powerBtn.onclick = () => this.Appearance.togglePowerSave();
+        // 初始化状态
+        this.State.init(config);
+        
+        // 初始化主题引擎
+        if (this.Theme) {
+            this.Theme.init();
         }
-    }
-    
-    // 切换到保存的视图
-    if (['dashboard', 'users', 'images', 'access-control', 'stats'].includes(savedView)) {
-        this.ViewManager.switchView(savedView);
-    }
-    
-    // 应用方向规则
-    this.ViewManager.applyOrientationRules();
+
+        // 初始化墨水涟漪按钮效果
+        if (this.UI && this.UI.initRippleButtons) {
+            this.UI.initRippleButtons();
+        }
+        
+        // Restore saved settings
+        const urlParams = new URLSearchParams(window.location.search);
+        const settings = this.Settings.load();
+        const savedView = urlParams.get('view') || settings.view || 'dashboard';
+
+        if (this.Appearance) {
+            this.Appearance.applyPowerSave(!!settings.powerSave);
+            const powerBtn = document.getElementById('power-save-btn');
+            if (powerBtn) {
+                powerBtn.onclick = () => this.Appearance.togglePowerSave();
+            }
+        }
+        
+        // 修复刷新时默认页面闪烁问题
+        // 如果当前有 active 的视图但不是目标视图，立即隐藏
+        const activeViews = document.querySelectorAll('.view-section.active');
+        activeViews.forEach(v => {
+            if (v.id !== savedView + '-view') {
+                v.classList.remove('active');
+                v.style.display = 'none';
+            }
+        });
+
+        // 切换到保存的视图
+        if (['dashboard', 'users', 'images', 'access-control', 'stats'].includes(savedView)) {
+            this.ViewManager.switchView(savedView);
+        }
+        
+        // 应用方向规则
+        this.ViewManager.applyOrientationRules();
     
     // 监听窗口变化
     window.addEventListener('resize', () => this.ViewManager.applyOrientationRules());

@@ -14,13 +14,30 @@ use App\Services\CryptoService;
 class SecurityMiddleware
 {
     private static bool $cleanupChecked = false;
-    
+
+    /**
+     * Get CSP Nonce for current request
+     */
+    public static function getCspNonce(): string
+    {
+        if (self::$cspNonce === null) {
+            try {
+                self::$cspNonce = base64_encode(random_bytes(16));
+            } catch (\Exception $e) {
+                // Fallback if random_bytes fails (unlikely)
+                self::$cspNonce = base64_encode(uniqid('', true));
+            }
+        }
+        return self::$cspNonce;
+    }
+
     /**
      * 应用安全头部
      */
     public static function applySecurityHeaders(): void
     {
-        foreach (Security::getSecurityHeaders() as $header => $value) {
+        $nonce = self::getCspNonce();
+        foreach (Security::getSecurityHeaders($nonce) as $header => $value) {
             header("$header: $value");
         }
         
@@ -80,38 +97,9 @@ class SecurityMiddleware
      */
     public static function checkRateLimit(string $key, int $limit, int $window = 60): bool
     {
-        $cacheFile = sys_get_temp_dir() . '/picapi_rate_' . md5($key) . '.json';
-        
-        $data = [];
-        if (file_exists($cacheFile)) {
-            $content = @file_get_contents($cacheFile);
-            if ($content === false) {
-                Logger::warning("Failed to read rate limit file: $cacheFile");
-            } else {
-                $decoded = @json_decode($content, true);
-                $data = is_array($decoded) ? $decoded : [];
-            }
-        }
-        
-        $now = time();
-        $windowStart = $now - $window;
-        
-        // 清理过期记录
-        $data = array_filter($data, fn($timestamp) => $timestamp > $windowStart);
-        
-        // 检查是否超限
-        if (count($data) >= $limit) {
-            return false;
-        }
-        
-        // 记录本次请求
-        $data[] = $now;
-        $result = @file_put_contents($cacheFile, json_encode($data));
-        if ($result === false) {
-            Logger::error("Failed to write rate limit file: $cacheFile");
-        }
-        
-        return true;
+        $firewall = Firewall::getInstance();
+        $result = $firewall->checkRateLimit($key, 'mw', $limit, $window);
+        return $result['allowed'];
     }
     
     /**
@@ -315,10 +303,8 @@ class SecurityMiddleware
 
         // Reconstruct the signed message: URL + timestamp + body
         $url = $_SERVER['REQUEST_URI'] ?? '';
-        $body = @file_get_contents('php://input');
-        if ($body === false) {
-            $body = '';
-        }
+        // Use Request helper to avoid consuming php://input stream
+        $body = Request::getRawBody();
 
         $message = $url . $timestamp . $body;
         $expected = hash_hmac('sha256', $message, $hmacKey);
@@ -438,28 +424,12 @@ class SecurityMiddleware
      */
     public static function applySecurityHeadersV2(): void
     {
-        $nonce = self::generateCspNonce();
+        // Use the centralized nonce generator (handles caching)
+        $nonce = self::getCspNonce();
 
-        $headers = Security::getSecurityHeaders();
-
-        // Replace CSP with nonce-based version
-        // Note: 'unsafe-inline' is required for inline event handlers (onclick etc.)
-        // CSP Level 2 ignores 'unsafe-inline' when nonce is present,
-        // so we use 'unsafe-inline' without nonce in script-src.
-        // The nonce is still generated and available for future migration
-        // to fully nonce-based inline scripts.
-        $cspParts = [
-            "default-src 'self'",
-            "script-src 'self' 'unsafe-inline'",
-            "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' data: blob:",
-            "font-src 'self' data:",
-            "connect-src 'self'",
-            "frame-ancestors 'none'",
-            "base-uri 'self'",
-            "form-action 'self'",
-        ];
-        $headers['Content-Security-Policy'] = implode('; ', $cspParts);
+        // Use the centralized security config which correctly injects the nonce
+        // and handles strict CSP rules (replacing unsafe-inline)
+        $headers = Security::getSecurityHeaders($nonce);
 
         foreach ($headers as $header => $value) {
             header("$header: $value");

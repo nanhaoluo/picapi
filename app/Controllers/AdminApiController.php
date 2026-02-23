@@ -39,7 +39,7 @@ class AdminApiController extends Controller
             exit;
         }
         $this->checkAuth();
-        if ($_SERVER['REQUEST_METHOD'] !== 'GET' && !$this->verifyCsrfToken()) {
+        if ($_SERVER['REQUEST_METHOD'] !== 'GET' && !$this->verifyAdminCsrfToken()) {
             Logger::warning('CSRF验证失败: ' . SecurityMiddleware::getClientIp());
             $this->json(['error' => 'CSRF验证失败'], 403);
             exit;
@@ -62,6 +62,11 @@ class AdminApiController extends Controller
         if (!isset($_SESSION['user_id'])) {
             \App\Core\Logger::error('未授权访问: ' . ($_SERVER['REQUEST_URI'] ?? ''));
             $this->json(['error' => '未授权访问'], 401);
+            exit;
+        }
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            \App\Core\Logger::error('非管理员访问管理接口: user_id=' . $_SESSION['user_id'] . ' uri=' . ($_SERVER['REQUEST_URI'] ?? ''));
+            $this->json(['error' => '权限不足'], 403);
             exit;
         }
     }
@@ -142,14 +147,20 @@ class AdminApiController extends Controller
             $this->json(['error' => '无效的数据'], 400);
             return;
         }
-
-        if (trim($data['username']) === '') {
+        
+        $username = trim($data['username']);
+        if ($username === '') {
             $this->json(['error' => '分类名称不能为空'], 400);
+            return;
+        }
+        
+        if (!preg_match('/^[a-zA-Z0-9_\-]+$/', $username)) {
+            $this->json(['error' => '分类名称包含非法字符，只能包含字母、数字、下划线和连字符'], 400);
             return;
         }
 
         $userModel = new User();
-        if ($userModel->findByUsername($data['username'])) {
+        if ($userModel->findByUsername($username)) {
             $this->json(['error' => '分类名称已存在'], 409);
             return;
         }
@@ -191,8 +202,13 @@ class AdminApiController extends Controller
             return;
         }
         
-        if ($userModel->create($data['username'], $password, $role, $isAccount, $firstLoginReset, $tempPassword)) {
-            Logger::info('用户创建成功: username=' . $data['username'] . ', role=' . $role . ', by=' . ($_SESSION['user_id'] ?? 'unknown'));
+        if ($userModel->create($username, $password, $role, $isAccount, $firstLoginReset, $tempPassword)) {
+            $createdUser = $userModel->findByUsername($username);
+            if ($createdUser && isset($data['storage_quota'])) {
+                $userModel->setQuota($createdUser['id'], (int)$data['storage_quota']);
+            }
+            
+            Logger::info('用户创建成功: username=' . $username . ', role=' . $role . ', by=' . ($_SESSION['user_id'] ?? 'unknown'));
             $response = ['success' => true, 'message' => '用户创建成功'];
             if ($generatedPassword) {
                 $response['generated_password'] = $generatedPassword;
@@ -254,13 +270,14 @@ class AdminApiController extends Controller
                         $this->json(['error' => '分类名称更新失败'], 500);
                         return;
                     }
-                } else {
-                    // 临时直接SQL更新（如果模型方法不存在）
-                    // 但最好是去 Model 加方法。这里先假设去加方法。
-                    // 为了稳妥，我可以先用 raw query 或者去改 User.php
-                    // 既然我有权限改 User.php，我应该去改 User.php
                 }
             }
+        }
+        
+        // 更新配额
+        if (isset($data['storage_quota'])) {
+            $userModel->setQuota($data['id'], (int)$data['storage_quota']);
+            $updated = true;
         }
         
         // 更新密码
@@ -808,8 +825,7 @@ class AdminApiController extends Controller
         if (!$assembledSize || $assembledSize <= 0) { @unlink($assembled); $this->json(['error' => '合并失败'], 500); return; }
         $expectedSize = (int)($meta['total_size'] ?? 0);
         if ($expectedSize > 0 && $assembledSize !== $expectedSize) { @unlink($assembled); $this->json(['error' => '文件大小不匹配'], 400); return; }
-        $finfo = new \finfo(FILEINFO_MIME_TYPE);
-        $mime = $finfo->file($assembled);
+        $mime = \App\Services\MimeDetector::detect($assembled, $meta['filename'] ?? null);
         $allowedMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
         if (!in_array($mime, $allowedMimes)) { @unlink($assembled); $this->json(['error' => '不支持的文件类型: ' . $mime], 400); return; }
         $imageInfo = getimagesize($assembled);
@@ -1239,7 +1255,7 @@ class AdminApiController extends Controller
             if (!$ok) {
                 \App\Core\Logger::error("downloadImage: Curl failed for $hash - " . \curl_error($ch));
             }
-            \curl_close($ch);
+            unset($ch);
             exit;
         } else {
             $cand = $dir . '/' . $hash . '.webp';
@@ -1985,7 +2001,7 @@ class AdminApiController extends Controller
                     $lastError = ($code ? ("HTTP " . $code . " ") : '') . ($err ?: 'Curl 请求失败');
                 }
                 fclose($fp);
-                curl_close($ch);
+                unset($ch);
             } else {
                 $context = stream_context_create(['http' => ['method' => 'GET', 'timeout' => 60, 'header' => "User-Agent: PicAPI/1.0\r\n"]]);
                 $in = @fopen($url, 'rb', false, $context);
@@ -2052,7 +2068,10 @@ class AdminApiController extends Controller
     }
     private function convertToWebP($source, $destination, $mime)
     {
-        @ini_set('memory_limit', '512M');
+        $memoryLimit = \App\Config\Security::getMemoryLimit('admin');
+        if ($memoryLimit) {
+            @ini_set('memory_limit', $memoryLimit);
+        }
         $execAvailable = function_exists('exec') && !in_array('exec', array_map('trim', explode(',', ini_get('disable_functions'))));
         
         \App\Core\Logger::info("Admin convertToWebP: $source ($mime)");
@@ -2071,7 +2090,7 @@ class AdminApiController extends Controller
                         // Verify the copied WebP file is valid
                         $testImage = @imagecreatefromwebp($destination);
                         if ($testImage) {
-                            imagedestroy($testImage);
+                            unset($testImage);
                             return true;
                         } else {
                             @unlink($destination);
@@ -2098,10 +2117,10 @@ class AdminApiController extends Controller
                     case 'image/webp': if (function_exists('imagecreatefromwebp')) { $image = @imagecreatefromwebp($source); } break;
                 }
                 if ($image && function_exists('imagewebp')) {
-                    foreach ([85,70,50,30] as $q) { @imagewebp($image, $destination, $q); if ($checkSize($destination)) { imagedestroy($image); \App\Core\Logger::info("GD convert success (quality=$q)"); return true; } }
+                    foreach ([85,70,50,30] as $q) { @imagewebp($image, $destination, $q); if ($checkSize($destination)) { unset($image); \App\Core\Logger::info("GD convert success (quality=$q)"); return true; } }
                     $w = imagesx($image); $h = imagesy($image);
-                    foreach ([1920,1280,800] as $targetW) { if ($w > $targetW) { $targetH = (int)($h * ($targetW / $w)); $scaled = imagescale($image, $targetW, $targetH); if ($scaled) { @imagewebp($scaled, $destination, 50); imagedestroy($scaled); if ($checkSize($destination)) { imagedestroy($image); \App\Core\Logger::info("GD convert success (resized=$targetW)"); return true; } } } }
-                    imagedestroy($image);
+                    foreach ([1920,1280,800] as $targetW) { if ($w > $targetW) { $targetH = (int)($h * ($targetW / $w)); $scaled = imagescale($image, $targetW, $targetH); if ($scaled) { @imagewebp($scaled, $destination, 50); unset($scaled); if ($checkSize($destination)) { unset($image); \App\Core\Logger::info("GD convert success (resized=$targetW)"); return true; } } } }
+                    unset($image);
                 }
             }
         }
@@ -2279,7 +2298,8 @@ class AdminApiController extends Controller
 
     private function generateThumbGD($source, $dest, $maxW, $mime, $forceMemory = false) {
         $currentMem = ini_get('memory_limit');
-        if ($forceMemory) { @ini_set('memory_limit', '512M'); }
+        $memoryLimit = \App\Config\Security::getMemoryLimit('admin');
+        if ($forceMemory && $memoryLimit) { @ini_set('memory_limit', $memoryLimit); }
         
         $img = null;
         try {
@@ -2312,11 +2332,11 @@ class AdminApiController extends Controller
                     imagesavealpha($res, true);
                     imagecopyresampled($res, $img, 0, 0, 0, 0, $nw, $nh, $w, $h);
                 }
-                imagedestroy($img);
+                unset($img);
                 
                 if ($res) {
                     $ok = @imagewebp($res, $dest, 60);
-                    imagedestroy($res);
+                    unset($res);
                     if ($forceMemory) { @ini_set('memory_limit', $currentMem); }
                     return ($ok && file_exists($dest));
                 }
@@ -2648,7 +2668,7 @@ class AdminApiController extends Controller
         }
         if ($image && function_exists('imagepng')) {
             $ok = @imagepng($image, $destination, 6);
-            imagedestroy($image);
+            unset($image);
             if (!$ok) {
                 \App\Core\Logger::error("convertToPNG: imagepng failed for $source");
             }
@@ -2898,7 +2918,7 @@ class AdminApiController extends Controller
                 
                 try {
                     if ($payload['action'] === 'compress') {
-                        $result = $this->compressWebPFile($payload['file'], $payload['target_size']);
+                        $result = (new \App\Services\ImageCompressor())->compressWebP($payload['file'], $payload['target_size']);
                         
                         if ($result['success']) {
                             $newSize = filesize($payload['file']);
@@ -3538,7 +3558,7 @@ class AdminApiController extends Controller
      * 验证CSRF令牌
      * @return bool 是否验证通过
      */
-    private function verifyCsrfToken(): bool
+    private function verifyAdminCsrfToken(): bool
     {
         // 支持从HTTP头部或POST参数获取CSRF令牌
         $token = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($_POST['csrf_token'] ?? '');
@@ -3694,7 +3714,8 @@ class AdminApiController extends Controller
             return;
         }
         
-        $data = json_decode(file_get_contents('php://input'), true);
+        $rawData = json_decode(file_get_contents('php://input'), true);
+        $data = $this->decryptClientPayloadIfNeeded($rawData);
         
         if (!$data || !is_array($data)) {
             $this->json(['error' => '无效的配置数据'], 400);
@@ -4143,6 +4164,17 @@ class AdminApiController extends Controller
         $this->json(['success' => true, 'data' => $lb->getStatus()]);
     }
 
+    public function refreshLoadBalancerHealth(): void
+    {
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+
+        $lb = new \App\Services\LoadBalancerService();
+        $this->json(['success' => true, 'data' => $lb->refreshHealth()]);
+    }
+
     /**
      * 更新负载均衡配置
      */
@@ -4186,6 +4218,7 @@ class AdminApiController extends Controller
         }
 
         $validatedNodes = [];
+        $enabledNodes = 0;
         foreach ($nodes as $i => $node) {
             if (!is_array($node)) {
                 $this->json(['error' => '节点 #' . ($i + 1) . ' 格式无效'], 400);
@@ -4206,11 +4239,28 @@ class AdminApiController extends Controller
                 return;
             }
             $weight = max(1, min(100, (int)($node['weight'] ?? 1)));
+            $enabledFlag = isset($node['enabled']) ? (bool)$node['enabled'] : true;
+            $group = trim((string)($node['group'] ?? ''));
+            $maxGroupLen = 50;
+            if ($group !== '' && mb_strlen($group) > $maxGroupLen) {
+                $this->json(['error' => '节点分组不能超过' . $maxGroupLen . '字符'], 400);
+                return;
+            }
+            if ($enabledFlag) {
+                $enabledNodes++;
+            }
             $validatedNodes[] = [
-                'name'   => strip_tags($name),
-                'url'    => rtrim($url, '/'),
-                'weight' => $weight,
+                'name'    => strip_tags($name),
+                'url'     => rtrim($url, '/'),
+                'weight'  => $weight,
+                'enabled' => $enabledFlag,
+                'group'   => strip_tags($group),
             ];
+        }
+
+        if ($enabled && $enabledNodes === 0 && count($validatedNodes) > 0) {
+            $this->json(['error' => '启用负载均衡需要至少启用一个节点'], 400);
+            return;
         }
 
         $configFile = __DIR__ . '/../../storage/config.php';
@@ -4220,6 +4270,64 @@ class AdminApiController extends Controller
             'strategy' => $strategy,
             'nodes'    => $validatedNodes,
         ];
+
+        $topology = $data['topology'] ?? null;
+        if (is_array($topology)) {
+            $mode = $topology['mode'] ?? 'flat';
+            $validModes = ['flat', 'priority'];
+            if (!in_array($mode, $validModes, true)) {
+                $this->json(['error' => '无效的拓扑模式'], 400);
+                return;
+            }
+            $primaryGroups = $topology['primary_groups'] ?? [];
+            $backupGroups = $topology['backup_groups'] ?? [];
+            if (!is_array($primaryGroups) || !is_array($backupGroups)) {
+                $this->json(['error' => '分组配置无效'], 400);
+                return;
+            }
+            $sanitizeGroups = function (array $groups) {
+                $result = [];
+                foreach ($groups as $g) {
+                    $g = trim((string)$g);
+                    if ($g === '') continue;
+                    if (mb_strlen($g) > 50) {
+                        return null;
+                    }
+                    $result[] = strip_tags($g);
+                }
+                return array_values(array_unique($result));
+            };
+            $primaryGroups = $sanitizeGroups($primaryGroups);
+            if ($primaryGroups === null) {
+                $this->json(['error' => '优先分组名称过长'], 400);
+                return;
+            }
+            $backupGroups = $sanitizeGroups($backupGroups);
+            if ($backupGroups === null) {
+                $this->json(['error' => '备用分组名称过长'], 400);
+                return;
+            }
+            $attackMigration = (bool)($topology['attack_migration'] ?? false);
+            $attackGroup = trim((string)($topology['attack_group'] ?? ''));
+            if ($attackGroup !== '' && mb_strlen($attackGroup) > 50) {
+                $this->json(['error' => '攻击迁移分组名称过长'], 400);
+                return;
+            }
+            $attackFailThreshold = (int)($topology['attack_fail_threshold'] ?? 5);
+            $attackFailThreshold = max(1, min(20, $attackFailThreshold));
+            $attackWindow = (int)($topology['attack_window'] ?? 120);
+            $attackWindow = max(30, min(1800, $attackWindow));
+
+            $config['load_balancer']['topology'] = [
+                'mode' => $mode,
+                'primary_groups' => $primaryGroups,
+                'backup_groups' => $backupGroups,
+                'attack_migration' => $attackMigration,
+                'attack_group' => strip_tags($attackGroup),
+                'attack_fail_threshold' => $attackFailThreshold,
+                'attack_window' => $attackWindow
+            ];
+        }
 
         // 站点级强制安全模式
         if (array_key_exists('force_secure', $data)) {
@@ -4234,5 +4342,121 @@ class AdminApiController extends Controller
         $forceSecure = (bool)($config['force_secure'] ?? false);
         Logger::info('负载均衡配置已更新: enabled=' . ($enabled ? 'true' : 'false') . ' strategy=' . $strategy . ' nodes=' . count($validatedNodes) . ' force_secure=' . ($forceSecure ? 'true' : 'false'));
         $this->json(['success' => true, 'message' => '负载均衡配置已更新']);
+    }
+
+    // ==================== Category CRUD ====================
+
+    public function getCategories()
+    {
+        $userId = isset($_GET['user_id']) ? (int)$_GET['user_id'] : 0;
+        if ($userId <= 0) {
+            $this->json(['error' => '缺少 user_id'], 400);
+            return;
+        }
+        $catModel = new \App\Models\Category();
+        $this->json(['categories' => $catModel->getByUser($userId)]);
+    }
+
+    public function createCategory()
+    {
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+        if (!$this->verifyCsrf()) {
+            $this->json(['error' => 'CSRF验证失败'], 403);
+            return;
+        }
+        $data = json_decode(file_get_contents('php://input'), true);
+        $userId = (int)($data['user_id'] ?? 0);
+        $name = trim($data['name'] ?? '');
+        $slug = trim($data['slug'] ?? '');
+        $description = trim($data['description'] ?? '');
+        $isPublic = (bool)($data['is_public'] ?? true);
+
+        if ($userId <= 0 || $name === '' || $slug === '') {
+            $this->json(['error' => '缺少必填字段'], 400);
+            return;
+        }
+        if (!preg_match('/^[a-zA-Z0-9_\-]+$/', $slug)) {
+            $this->json(['error' => 'slug 只能包含字母、数字、下划线和连字符'], 400);
+            return;
+        }
+        $catModel = new \App\Models\Category();
+        if ($catModel->findByUserAndSlug($userId, $slug)) {
+            $this->json(['error' => '该 slug 已存在'], 409);
+            return;
+        }
+        $ok = $catModel->create($userId, $name, $slug, $description, $isPublic);
+        $this->json($ok ? ['success' => true] : ['error' => '创建失败'], $ok ? 200 : 500);
+    }
+
+    public function updateCategory()
+    {
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+        if (!$this->verifyCsrf()) {
+            $this->json(['error' => 'CSRF验证失败'], 403);
+            return;
+        }
+        $data = json_decode(file_get_contents('php://input'), true);
+        $id = (int)($data['id'] ?? 0);
+        $name = trim($data['name'] ?? '');
+        $description = trim($data['description'] ?? '');
+        $isPublic = (bool)($data['is_public'] ?? true);
+
+        if ($id <= 0 || $name === '') {
+            $this->json(['error' => '缺少必填字段'], 400);
+            return;
+        }
+        $catModel = new \App\Models\Category();
+        $ok = $catModel->update($id, $name, $description, $isPublic);
+        $this->json($ok ? ['success' => true] : ['error' => '更新失败'], $ok ? 200 : 500);
+    }
+
+    public function deleteCategory()
+    {
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+        if (!$this->verifyCsrf()) {
+            $this->json(['error' => 'CSRF验证失败'], 403);
+            return;
+        }
+        $data = json_decode(file_get_contents('php://input'), true);
+        $id = (int)($data['id'] ?? 0);
+        if ($id <= 0) {
+            $this->json(['error' => '缺少分类ID'], 400);
+            return;
+        }
+        $catModel = new \App\Models\Category();
+        $ok = $catModel->delete($id);
+        $this->json($ok ? ['success' => true] : ['error' => '删除失败'], $ok ? 200 : 500);
+    }
+
+    public function updateCategorySort()
+    {
+        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+        if (!$this->verifyCsrf()) {
+            $this->json(['error' => 'CSRF验证失败'], 403);
+            return;
+        }
+        $data = json_decode(file_get_contents('php://input'), true);
+        $items = $data['items'] ?? [];
+        if (!is_array($items) || empty($items)) {
+            $this->json(['error' => '缺少排序数据'], 400);
+            return;
+        }
+        $catModel = new \App\Models\Category();
+        foreach ($items as $item) {
+            $catModel->updateSortOrder((int)($item['id'] ?? 0), (int)($item['sort_order'] ?? 0));
+        }
+        $this->json(['success' => true]);
     }
 }

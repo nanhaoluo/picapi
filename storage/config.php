@@ -1,13 +1,15 @@
 <?php
 return [
     'db' => [
-        'host' => '127.0.0.1',
-        'port' => '3306',
-        'name' => 'imgapi',
-        'user' => 'imgapi',
-        'pass' => 'imgapi',
+        'host' => getenv('DB_HOST') ?: '127.0.0.1',
+        'port' => getenv('DB_PORT') ?: '3306',
+        'name' => getenv('DB_NAME') ?: 'imgapi',
+        'user' => getenv('DB_USER') ?: 'imgapi',
+        'pass' => getenv('DB_PASS') ?: 'imgapi',
     ],
     'title' => 'PicAPI',
+    'memory_limit' => '256M',
+    'admin_memory_limit' => '512M',
 
     // 站点级强制安全模式
     // 开启后所有图片请求都走 token + 流式输出，防止 CDN 缓存文件直链

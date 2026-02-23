@@ -14,6 +14,9 @@ PicAPI.Security = {
 	_certInfo: null,
 	_fingerprint: '',
 	_accessControlInitialized: false,
+	_lbRefreshTimer: null,
+	_lbRefreshBusy: false,
+	_lbStatusHash: '',
 
 	// Token renewal constants
 	RENEWAL_CHECK_INTERVAL: 1000,
@@ -105,6 +108,11 @@ PicAPI.Security = {
 				body: JSON.stringify(body)
 			});
 
+			if (res.status === 401) {
+				this._handleSessionExpired();
+				return;
+			}
+
 			const data = await res.json();
 			if (!data.success && !data.token_id) {
 				throw new Error(data.error || 'SSL握手失败');
@@ -127,7 +135,12 @@ PicAPI.Security = {
 
 		} catch (error) {
 			console.error('SSL握手失败:', error);
-			this._showSSLHandshakeError(container, error.message || '连接失败');
+			const message = error.message || '连接失败';
+			if (message.includes('会话已过期') || message.includes('401')) {
+				this._handleSessionExpired();
+			} else {
+				this._showSSLHandshakeError(container, message);
+			}
 		}
 	},
 
@@ -141,15 +154,26 @@ PicAPI.Security = {
 		try {
 			const savedTokenId = await PicAPI.EncryptedStorage.getItem('sec_token_id');
 			if (savedTokenId) {
-				// Notify server to revoke old token via sendBeacon (fire-and-forget)
+				const payload = JSON.stringify({ token_id: savedTokenId });
+				const csrfToken = PicAPI.State?.csrfToken || '';
 				try {
-					const payload = JSON.stringify({ token_id: savedTokenId });
-					navigator.sendBeacon(
-						'/api/admin/security/token/revoke',
-						new Blob([payload], { type: 'application/json' })
-					);
+					fetch('/api/admin/security/token/revoke', {
+						method: 'POST',
+						headers: {
+							'Content-Type': 'application/json',
+							'X-CSRF-Token': csrfToken
+						},
+						body: payload,
+						keepalive: true
+					});
 				} catch (e) {
-					// Ignore beacon failure
+					try {
+						navigator.sendBeacon(
+							'/api/admin/security/token/revoke',
+							new Blob([payload], { type: 'application/json' })
+						);
+					} catch (e2) {
+					}
 				}
 			}
 		} catch (e) {
@@ -401,6 +425,17 @@ PicAPI.Security = {
 			numInput('fw-cfg-suspicious-window', '检测窗口', c.suspicious_window, 1, 86400, '秒') +
 			'</div></div>';
 
+		// Section: User-Agent 黑名单
+		const badAgents = Array.isArray(c.bad_user_agents) ? c.bad_user_agents : [];
+		html += '<div class="fw-cfg-group">' +
+			'<div class="fw-cfg-group-title">User-Agent 黑名单</div>' +
+			'<div class="fw-cfg-group-body">' +
+			'<div class="fw-cfg-row" style="flex-direction:column;align-items:stretch;">' +
+			'<label class="fw-cfg-label">拦截包含以下关键词的 UA (每行一个)</label>' +
+			'<textarea id="fw-cfg-bad-ua" class="md-input" rows="4" placeholder="例如: sqlmap&#10;scanner&#10;bot" style="font-family:monospace;font-size:13px;resize:vertical;">' +
+			esc(badAgents.join('\n')) + '</textarea>' +
+			'</div></div></div>';
+
 		// Section: 功能开关
 		html += '<div class="fw-cfg-group">' +
 			'<div class="fw-cfg-group-title">功能开关</div>' +
@@ -651,6 +686,8 @@ PicAPI.Security = {
 
 		// Bind load balancer events
 		this._bindLoadBalancerEvents();
+		this._startLbStatusPolling();
+		this._setLbUpdatedText();
 	},
 
 	/**
@@ -663,6 +700,14 @@ PicAPI.Security = {
 		const strategy = lb?.strategy || 'weighted-round-robin';
 		const nodes = Array.isArray(lb?.nodes) ? lb.nodes : [];
 		const isForceSecure = forceSecure || false;
+		const topology = lb?.topology || {};
+		const topologyMode = topology?.mode || 'flat';
+		const primaryGroups = Array.isArray(topology?.primary_groups) ? topology.primary_groups : [];
+		const backupGroups = Array.isArray(topology?.backup_groups) ? topology.backup_groups : [];
+		const attackMigration = topology?.attack_migration === true;
+		const attackGroup = topology?.attack_group || '';
+		const attackFailThreshold = typeof topology?.attack_fail_threshold === 'number' ? topology.attack_fail_threshold : 5;
+		const attackWindow = typeof topology?.attack_window === 'number' ? topology.attack_window : 120;
 
 		// Build node rows
 		let nodeRows = '';
@@ -680,7 +725,8 @@ PicAPI.Security = {
 						<h3>负载均衡 / CDN</h3>
 					</div>
 					<div style="display:flex;align-items:center;gap:12px;">
-						<span class="lb-status-badge ${enabled ? 'lb-status-on' : 'lb-status-off'}">${enabled ? '已启用' : '已关闭'}</span>
+						<button class="btn btn-sm" id="lb-refresh-status-btn">刷新状态</button>
+						<span id="lb-enabled-badge" class="lb-status-badge ${enabled ? 'lb-status-on' : 'lb-status-off'}">${enabled ? '已启用' : '已关闭'}</span>
 					</div>
 				</div>
 
@@ -734,6 +780,70 @@ PicAPI.Security = {
 								${nodeRows}
 							</div>
 							<button class="btn btn-sm" id="lb-add-node-btn" style="margin-top:8px;">+ 添加节点</button>
+							<div class="lb-bulk">
+								<div class="lb-bulk-title">批量导入</div>
+								<div class="lb-bulk-hint" style="font-size:11px;color:var(--md-on-surface-variant);margin-bottom:4px;">
+									格式：名称,URL,权重,分组 或 URL,名称,权重,分组 (每行一个)
+								</div>
+								<textarea id="lb-bulk-input" class="md-input lb-bulk-input" rows="3" placeholder="node-1, http://192.168.1.100:8080, 10, default"></textarea>
+								<div class="lb-bulk-actions">
+									<button class="btn btn-sm" id="lb-bulk-add-btn">导入节点</button>
+									<button class="btn btn-sm" id="lb-bulk-clear-btn">清空</button>
+								</div>
+							</div>
+						</div>
+
+						<div class="fw-cfg-group">
+							<div class="fw-cfg-group-title">集群拓扑</div>
+							<div class="fw-cfg-group-body">
+							<div class="fw-cfg-row">
+								<label class="fw-cfg-label" for="lb-topology-mode">拓扑模式</label>
+								<div class="fw-cfg-input-wrap">
+									<select id="lb-topology-mode" class="md-select lb-select">
+										<option value="flat" ${topologyMode === 'flat' ? 'selected' : ''}>扁平</option>
+										<option value="priority" ${topologyMode === 'priority' ? 'selected' : ''}>分组优先</option>
+									</select>
+								</div>
+							</div>
+							<div class="fw-cfg-row">
+								<label class="fw-cfg-label">优先分组</label>
+								<div class="fw-cfg-input-wrap">
+									<input type="text" class="md-input" id="lb-primary-groups" placeholder="如: cn, hk" value="${esc(primaryGroups.join(', '))}">
+								</div>
+							</div>
+							<div class="fw-cfg-row">
+								<label class="fw-cfg-label">备用分组</label>
+								<div class="fw-cfg-input-wrap">
+									<input type="text" class="md-input" id="lb-backup-groups" placeholder="如: sg, us" value="${esc(backupGroups.join(', '))}">
+								</div>
+							</div>
+							<div class="fw-cfg-row">
+								<label class="fw-cfg-label">攻击流量迁移</label>
+								<label class="toggle-switch">
+									<input type="checkbox" id="lb-attack-migration" ${attackMigration ? 'checked' : ''}>
+									<span class="toggle-slider"></span>
+								</label>
+							</div>
+							<div class="fw-cfg-row">
+								<label class="fw-cfg-label">迁移目标分组</label>
+								<div class="fw-cfg-input-wrap">
+									<input type="text" class="md-input" id="lb-attack-group" placeholder="如: shield" value="${esc(attackGroup)}">
+								</div>
+							</div>
+							<div class="fw-cfg-row">
+								<label class="fw-cfg-label">攻击阈值</label>
+								<div class="fw-cfg-input-wrap">
+									<input type="number" class="md-input" id="lb-attack-threshold" min="1" max="20" value="${attackFailThreshold}">
+								</div>
+							</div>
+							<div class="fw-cfg-row">
+								<label class="fw-cfg-label">检测窗口</label>
+								<div class="fw-cfg-input-wrap">
+									<input type="number" class="md-input" id="lb-attack-window" min="30" max="1800" value="${attackWindow}">
+									<span class="fw-cfg-unit">秒</span>
+								</div>
+							</div>
+							</div>
 						</div>
 
 						<div class="fw-cfg-group">
@@ -768,23 +878,19 @@ PicAPI.Security = {
 
 						<div class="lb-node-status-section" id="lb-node-status" style="${nodes.length === 0 ? 'display:none;' : ''}">
 							<div class="fw-cfg-group-title">节点状态</div>
-							<div class="lb-node-status-grid">
-								${nodes.map(n => {
-									const healthy = n.healthy !== false;
-									return '<div class="lb-node-status-item">' +
-										'<span class="lb-node-dot ' + (healthy ? 'lb-dot-ok' : 'lb-dot-fail') + '"></span>' +
-										'<span class="lb-node-status-name">' + esc(n.name || n.url || '') + '</span>' +
-										'<span class="lb-node-status-tag">' + (healthy ? '正常' : '异常') + '</span>' +
-										(n.fail_count > 0 ? '<span class="lb-node-fail-count">失败 ' + n.fail_count + ' 次</span>' : '') +
-										'</div>';
-								}).join('')}
-							</div>
+							<div class="lb-node-status-grid" id="lb-node-status-grid">${this._renderLbStatusGrid(nodes)}</div>
+							<div class="lb-topology-summary" id="lb-topology-summary"></div>
+							<div style="margin-top:6px;font-size:11px;color:var(--md-on-surface-variant);" id="lb-status-updated"></div>
+							<button class="btn btn-sm btn-secondary" id="lb-refresh-status-btn" style="margin-top:8px;">刷新状态</button>
 						</div>
 					</div>
 
 					<div id="lb-cdn-panel" class="lb-mode-panel" style="${strategy !== 'cdn' ? 'display:none;' : ''}">
 						<p class="lb-desc">CDN 模式：消费一次性 token 后跳转到 CDN 节点的 token URL，终点链接同样为一次性，防止刷流量。</p>
-						<p class="lb-desc lb-desc-warn">要求：CDN 节点必须部署相同的 PicAPI 程序，且各节点 storage/.secret_key 文件内容一致。</p>
+						<p class="lb-desc lb-desc-warn">
+							要求：CDN 节点必须部署相同的 PicAPI 程序，且各节点 storage/.secret_key 文件内容一致。<br>
+							建议：CDN 节点应配置为 Proxy 模式回源主节点，或使用 Rsync 等工具保持文件同步。
+						</p>
 
 						<div class="fw-cfg-group">
 							<div class="fw-cfg-group-title">基本设置</div>
@@ -805,6 +911,17 @@ PicAPI.Security = {
 								${nodes.length === 0 ? '<div class="lb-empty-hint">暂无 CDN 节点</div>' : nodes.map((n, i) => this._renderNodeRow(n, i)).join('')}
 							</div>
 							<button class="btn btn-sm" id="lb-cdn-add-node-btn" style="margin-top:8px;">+ 添加 CDN 节点</button>
+							<div class="lb-bulk">
+								<div class="lb-bulk-title">批量导入</div>
+								<div class="lb-bulk-hint" style="font-size:11px;color:var(--md-on-surface-variant);margin-bottom:4px;">
+									格式：名称,URL,权重,分组 或 URL,名称,权重,分组 (每行一个)
+								</div>
+								<textarea id="lb-cdn-bulk-input" class="md-input lb-bulk-input" rows="3" placeholder="cdn-node-1, https://cdn.example.com, 10, default"></textarea>
+								<div class="lb-bulk-actions">
+									<button class="btn btn-sm" id="lb-cdn-bulk-add-btn">导入节点</button>
+									<button class="btn btn-sm" id="lb-cdn-bulk-clear-btn">清空</button>
+								</div>
+							</div>
 						</div>
 					</div>
 
@@ -816,6 +933,146 @@ PicAPI.Security = {
 		`;
 	},
 
+	_renderLbStatusGrid(nodes) {
+		const esc = PicAPI.Utils.escapeHtml;
+		return nodes.map(n => {
+			const enabled = n.enabled !== false;
+			const healthy = enabled && n.healthy !== false;
+			const group = (n.group || '').trim();
+			const latency = typeof n.last_latency === 'number' ? n.last_latency + 'ms' : '-';
+			const lastCheck = n.last_check ? new Date(n.last_check * 1000).toLocaleTimeString() : '未检测';
+			
+			// Status color classes for the row
+			let statusClass = 'disabled';
+			if (enabled) {
+				statusClass = healthy ? 'healthy' : 'unhealthy';
+			}
+
+			return '<div class="lb-node-status-item ' + statusClass + '">' +
+				'<span class="lb-node-dot ' + (enabled ? (healthy ? 'lb-dot-ok' : 'lb-dot-fail') : 'lb-dot-off') + '"></span>' +
+				'<div class="lb-node-status-main">' +
+					'<div class="lb-node-status-title">' +
+						'<span class="lb-node-status-name">' + esc(n.name || n.url || '') + '</span>' +
+						(group ? '<span class="lb-node-group-tag">' + esc(group) + '</span>' : '') +
+					'</div>' +
+					'<div class="lb-node-status-meta">延迟 ' + latency + ' · 上次检测 ' + lastCheck + '</div>' +
+				'</div>' +
+				'<div style="display:flex;align-items:center;gap:8px;">' + 
+					'<span class="lb-node-status-tag ' + (enabled ? (healthy ? 'lb-tag-ok' : 'lb-tag-fail') : 'lb-tag-off') + '">' + (enabled ? (healthy ? '正常' : '异常') : '已禁用') + '</span>' +
+					(n.fail_count > 0 ? '<span class="lb-node-fail-count">失败 ' + n.fail_count + ' 次</span>' : '') +
+				'</div>' +
+				'</div>';
+		}).join('');
+	},
+
+	_setLbUpdatedText(ts) {
+		const el = document.getElementById('lb-status-updated');
+		if (!el) return;
+		const time = ts ? new Date(ts) : new Date();
+		el.textContent = '更新时间: ' + time.toLocaleTimeString();
+	},
+
+	_updateLbStatus(lb) {
+		const nextHash = JSON.stringify({
+			enabled: lb?.enabled,
+			nodes: lb?.nodes || [],
+			topology: lb?.topology || {},
+			attack_groups: lb?.attack_groups || []
+		});
+		if (this._lbStatusHash === nextHash) {
+			this._setLbUpdatedText();
+			return;
+		}
+		this._lbStatusHash = nextHash;
+
+		const badge = document.getElementById('lb-enabled-badge');
+		if (badge) {
+			const enabled = lb?.enabled || false;
+			badge.classList.toggle('lb-status-on', enabled);
+			badge.classList.toggle('lb-status-off', !enabled);
+			badge.textContent = enabled ? '已启用' : '已关闭';
+		}
+
+		const statusSection = document.getElementById('lb-node-status');
+		const statusGrid = document.getElementById('lb-node-status-grid');
+		const nodes = Array.isArray(lb?.nodes) ? lb.nodes : [];
+		if (statusSection && statusGrid) {
+			if (nodes.length === 0) {
+				statusSection.style.display = 'none';
+			} else {
+				statusSection.style.display = '';
+				statusGrid.innerHTML = this._renderLbStatusGrid(nodes);
+			}
+		}
+		const topologySummary = document.getElementById('lb-topology-summary');
+		if (topologySummary) {
+			const enabledCount = nodes.filter(n => n.enabled !== false).length;
+			const groups = Array.from(new Set(nodes.map(n => (n.group || '').trim()).filter(Boolean)));
+			const attackGroups = Array.isArray(lb?.attack_groups) ? lb.attack_groups : [];
+			const summary = [
+				'启用节点 ' + enabledCount + '/' + nodes.length,
+				'分组 ' + (groups.length || 0)
+			];
+			if (attackGroups.length > 0) {
+				summary.push('迁移中 ' + attackGroups.join(', '));
+			}
+			topologySummary.textContent = summary.join(' · ');
+		}
+		this._setLbUpdatedText();
+	},
+
+	_startLbStatusPolling() {
+		this._stopLbStatusPolling();
+		// Initial fetch immediately
+		this.refreshLoadBalancerStatus(false);
+		this._lbRefreshTimer = setInterval(() => {
+			if (PicAPI.State.currentView !== 'access-control') {
+				this._stopLbStatusPolling();
+				return;
+			}
+			this.refreshLoadBalancerStatus(false);
+		}, 10000); // Poll every 10s (reduced from 20s for better responsiveness)
+	},
+
+	_stopLbStatusPolling() {
+		if (this._lbRefreshTimer) {
+			clearInterval(this._lbRefreshTimer);
+			this._lbRefreshTimer = null;
+		}
+	},
+
+	async refreshLoadBalancerStatus(manual) {
+		if (this._lbRefreshBusy) return;
+		this._lbRefreshBusy = true;
+		const btn = document.getElementById('lb-refresh-status-btn');
+		if (btn) {
+			btn.disabled = true;
+			btn.textContent = '刷新中';
+		}
+		try {
+			const res = manual
+				? await PicAPI.API.post('/api/admin/load-balancer/refresh', {})
+				: await PicAPI.API.get('/api/admin/load-balancer');
+			const data = res?.data || res?.lb || res;
+			if (data) {
+				this._updateLbStatus(data);
+			}
+			if (manual && PicAPI.UI) {
+				PicAPI.UI.showToast('节点状态已刷新', 'success');
+			}
+		} catch (error) {
+			if (manual && PicAPI.UI) {
+				PicAPI.UI.showToast('刷新失败: ' + (error?.message || '网络错误'), 'error');
+			}
+		} finally {
+			this._lbRefreshBusy = false;
+			if (btn) {
+				btn.disabled = false;
+				btn.textContent = '刷新状态';
+			}
+		}
+	},
+
 	/**
 	 * Render a single node row
 	 * @private
@@ -825,11 +1082,15 @@ PicAPI.Security = {
 		const name = node?.name || '';
 		const url = node?.url || '';
 		const weight = node?.weight || 1;
+		const enabled = node?.enabled !== false;
+		const group = node?.group || '';
 
 		return '<div class="lb-node-row" data-node-index="' + index + '">' +
+			'<label class="lb-node-enabled-wrap"><input type="checkbox" class="lb-node-enabled" ' + (enabled ? 'checked' : '') + '>启用</label>' +
 			'<input type="text" class="md-input lb-node-name" placeholder="名称" value="' + esc(name) + '">' +
 			'<input type="text" class="md-input lb-node-url" placeholder="https://cdn.example.com" value="' + esc(url) + '">' +
 			'<input type="number" class="md-input lb-node-weight" placeholder="权重" value="' + weight + '" min="1" max="100">' +
+			'<input type="text" class="md-input lb-node-group" placeholder="分组" value="' + esc(group) + '">' +
 			'<button class="btn btn-sm btn-danger lb-node-remove-btn" title="删除">✕</button>' +
 			'</div>';
 	},
@@ -858,14 +1119,93 @@ PicAPI.Security = {
 			cdnAddBtn.addEventListener('click', () => this._addNodeRow('lb-cdn-nodes-list'));
 		}
 
-		// Remove node buttons (delegate)
-		this._bindRemoveNodeButtons();
+		const bulkAddBtn = document.getElementById('lb-bulk-add-btn');
+		if (bulkAddBtn) {
+			bulkAddBtn.addEventListener('click', () => this._applyBulkNodes('lb-nodes-list', 'lb-bulk-input'));
+		}
+		const bulkClearBtn = document.getElementById('lb-bulk-clear-btn');
+		if (bulkClearBtn) {
+			bulkClearBtn.addEventListener('click', () => this._clearBulkInput('lb-bulk-input'));
+		}
+		const cdnBulkAddBtn = document.getElementById('lb-cdn-bulk-add-btn');
+		if (cdnBulkAddBtn) {
+			cdnBulkAddBtn.addEventListener('click', () => this._applyBulkNodes('lb-cdn-nodes-list', 'lb-cdn-bulk-input'));
+		}
+		const cdnBulkClearBtn = document.getElementById('lb-cdn-bulk-clear-btn');
+		if (cdnBulkClearBtn) {
+			cdnBulkClearBtn.addEventListener('click', () => this._clearBulkInput('lb-cdn-bulk-input'));
+		}
 
 		// Save button
 		const saveBtn = document.getElementById('lb-save-btn');
 		if (saveBtn) {
 			saveBtn.addEventListener('click', () => this.saveLoadBalancerConfig());
 		}
+
+		const refreshBtn = document.getElementById('lb-refresh-status-btn');
+		if (refreshBtn) {
+			refreshBtn.addEventListener('click', () => this.refreshLoadBalancerStatus(true));
+		}
+
+		this._bindNodeContainerRemove('lb-nodes-list');
+		this._bindNodeContainerRemove('lb-cdn-nodes-list');
+		this._bindLbInputTrim();
+		this._bindTextareaAutoResize(['lb-bulk-input', 'lb-cdn-bulk-input']);
+	},
+
+	_clearBulkInput(inputId) {
+		const input = document.getElementById(inputId);
+		if (input) {
+			input.value = '';
+			this._autoResizeTextarea(input);
+		}
+	},
+
+	_applyBulkNodes(containerId, inputId) {
+		const input = document.getElementById(inputId);
+		if (!input) return;
+		const raw = input.value || '';
+		const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+		if (lines.length === 0) {
+			PicAPI.UI.showToast('请先输入节点列表', 'error');
+			return;
+		}
+		const batch = [];
+		lines.forEach((line) => {
+			const parts = line.split(',').map(p => p.trim()).filter(p => p !== '');
+			if (parts.length === 0) return;
+			let name = '';
+			let url = '';
+			let weight = 1;
+			let group = '';
+			if (/^https?:\/\//i.test(parts[0])) {
+				url = parts[0];
+				name = parts[1] || '';
+				if (parts[2]) weight = parseInt(parts[2], 10);
+				if (parts[3]) group = parts[3];
+			} else {
+				name = parts[0] || '';
+				url = parts[1] || '';
+				if (parts[2]) weight = parseInt(parts[2], 10);
+				if (parts[3]) group = parts[3];
+			}
+			if (!url || !/^https?:\/\//i.test(url)) return;
+			if (isNaN(weight) || weight < 1) weight = 1;
+			batch.push({
+				name: name,
+				url: url,
+				weight: Math.min(weight, 100),
+				enabled: true,
+				group: group
+			});
+		});
+		if (batch.length === 0) {
+			PicAPI.UI.showToast('没有可导入的有效节点', 'error');
+			return;
+		}
+		const added = this._appendNodeRows(containerId, batch);
+		this._clearBulkInput(inputId);
+		PicAPI.UI.showToast('已导入 ' + added + ' 个节点', 'success');
 	},
 
 	/**
@@ -883,6 +1223,18 @@ PicAPI.Security = {
 			}
 		}
 
+		// Sync nodes from current active panel to the new panel
+		const currentPanelId = mode === 'proxy' ? 'lb-cdn-panel' : 'lb-proxy-panel'; // The one we are leaving
+		// const targetPanelId = mode === 'proxy' ? 'lb-proxy-panel' : 'lb-cdn-panel'; // The one we are entering
+		const sourceContainerId = mode === 'proxy' ? 'lb-cdn-nodes-list' : 'lb-nodes-list';
+		const targetContainerId = mode === 'proxy' ? 'lb-nodes-list' : 'lb-cdn-nodes-list';
+
+		// Only sync if the source panel was actually visible (to avoid overwriting with empty if init state is weird)
+		const sourcePanel = document.getElementById(currentPanelId);
+		if (sourcePanel && sourcePanel.style.display !== 'none') {
+			this._syncNodes(sourceContainerId, targetContainerId);
+		}
+
 		const proxyPanel = document.getElementById('lb-proxy-panel');
 		const cdnPanel = document.getElementById('lb-cdn-panel');
 		if (proxyPanel) proxyPanel.style.display = mode === 'proxy' ? '' : 'none';
@@ -890,38 +1242,92 @@ PicAPI.Security = {
 	},
 
 	/**
+	 * Sync nodes from one container to another
+	 * @private
+	 */
+	_syncNodes(sourceContainerId, targetContainerId) {
+		const nodes = this._collectNodes(sourceContainerId);
+		const targetContainer = document.getElementById(targetContainerId);
+		if (!targetContainer) return;
+
+		if (nodes.length === 0) {
+			targetContainer.innerHTML = '<div class="lb-empty-hint">暂无节点</div>';
+			return;
+		}
+
+		targetContainer.innerHTML = nodes.map((n, i) => this._renderNodeRow(n, i)).join('');
+		
+		// Rebind remove buttons in the target container
+		this._bindNodeContainerRemove(targetContainerId);
+	},
+
+	/**
 	 * Add a new empty node row
 	 * @private
 	 */
-	_addNodeRow(containerId) {
-		const container = document.getElementById(containerId);
-		if (!container) return;
-
-		// Remove empty hint if present
-		const hint = container.querySelector('.lb-empty-hint');
-		if (hint) hint.remove();
-
-		const index = container.querySelectorAll('.lb-node-row').length;
-		const html = this._renderNodeRow({ name: '', url: '', weight: 1 }, index);
-		container.insertAdjacentHTML('beforeend', html);
-		this._bindRemoveNodeButtons();
+	_addNodeRow(containerId, data) {
+		this._appendNodeRows(containerId, [data || { name: '', url: '', weight: 1, enabled: true, group: '' }]);
 	},
 
 	/**
 	 * Bind remove buttons on all node rows
 	 * @private
 	 */
-	_bindRemoveNodeButtons() {
-		const btns = document.querySelectorAll('.lb-node-remove-btn');
-		for (let i = 0; i < btns.length; i++) {
-			const btn = btns[i];
-			if (btn._lbBound) continue;
-			btn._lbBound = true;
-			btn.addEventListener('click', (e) => {
-				const row = e.currentTarget.closest('.lb-node-row');
-				if (row) row.remove();
-			});
+	_bindNodeContainerRemove(containerId) {
+		const container = document.getElementById(containerId);
+		if (!container || container._lbRemoveBound) return;
+		container._lbRemoveBound = true;
+		container.addEventListener('click', (e) => {
+			const btn = e.target.closest('.lb-node-remove-btn');
+			if (!btn || !container.contains(btn)) return;
+			const row = btn.closest('.lb-node-row');
+			if (row) row.remove();
+		});
+	},
+
+	_appendNodeRows(containerId, nodes) {
+		const container = document.getElementById(containerId);
+		if (!container || !Array.isArray(nodes) || nodes.length === 0) return 0;
+		const hint = container.querySelector('.lb-empty-hint');
+		if (hint) hint.remove();
+		const startIndex = container.querySelectorAll('.lb-node-row').length;
+		let html = '';
+		for (let i = 0; i < nodes.length; i++) {
+			html += this._renderNodeRow(nodes[i], startIndex + i);
 		}
+		container.insertAdjacentHTML('beforeend', html);
+		this._bindNodeContainerRemove(containerId);
+		return nodes.length;
+	},
+
+	_bindLbInputTrim() {
+		const container = document.getElementById('load-balancer-panel');
+		if (!container || container._lbTrimBound) return;
+		container._lbTrimBound = true;
+		container.addEventListener('blur', (e) => {
+			const el = e.target;
+			if (!el || !el.classList) return;
+			if (el.classList.contains('lb-node-name') || el.classList.contains('lb-node-url') || el.classList.contains('lb-node-group') || el.id === 'lb-primary-groups' || el.id === 'lb-backup-groups' || el.id === 'lb-attack-group') {
+				el.value = (el.value || '').trim();
+			}
+		}, true);
+	},
+
+	_bindTextareaAutoResize(ids) {
+		if (!Array.isArray(ids)) return;
+		ids.forEach((id) => {
+			const el = document.getElementById(id);
+			if (!el || el._autoResizeBound) return;
+			el._autoResizeBound = true;
+			this._autoResizeTextarea(el);
+			el.addEventListener('input', () => this._autoResizeTextarea(el));
+		});
+	},
+
+	_autoResizeTextarea(el) {
+		if (!el) return;
+		el.style.height = 'auto';
+		el.style.height = Math.min(el.scrollHeight, 240) + 'px';
 	},
 
 	/**
@@ -939,12 +1345,16 @@ PicAPI.Security = {
 			const name = (row.querySelector('.lb-node-name')?.value || '').trim();
 			const url = (row.querySelector('.lb-node-url')?.value || '').trim();
 			const weight = parseInt(row.querySelector('.lb-node-weight')?.value || '1', 10);
+			const enabled = row.querySelector('.lb-node-enabled')?.checked !== false;
+			const group = (row.querySelector('.lb-node-group')?.value || '').trim();
 
 			if (!url) continue;
 			nodes.push({
 				name: name || ('node-' + (i + 1)),
 				url: url,
-				weight: isNaN(weight) || weight < 1 ? 1 : Math.min(weight, 100)
+				weight: isNaN(weight) || weight < 1 ? 1 : Math.min(weight, 100),
+				enabled: enabled,
+				group: group
 			});
 		}
 		return nodes;
@@ -954,6 +1364,12 @@ PicAPI.Security = {
 	 * Save load balancer configuration
 	 */
 	async saveLoadBalancerConfig() {
+		const saveBtn = document.getElementById('lb-save-btn');
+		if (saveBtn) {
+			saveBtn.disabled = true;
+			saveBtn.textContent = '保存中...';
+		}
+
 		// Determine active mode
 		const cdnPanel = document.getElementById('lb-cdn-panel');
 		const isCdnMode = cdnPanel && cdnPanel.style.display !== 'none';
@@ -979,25 +1395,62 @@ PicAPI.Security = {
 		for (let i = 0; i < nodes.length; i++) {
 			if (!/^https?:\/\//i.test(nodes[i].url)) {
 				PicAPI.UI.showToast('节点 ' + (i + 1) + ' URL 必须以 http:// 或 https:// 开头', 'error');
+				if (saveBtn) {
+					saveBtn.disabled = false;
+					saveBtn.textContent = '保存配置';
+				}
 				return;
 			}
 		}
 
 		if (enabled && nodes.length === 0) {
 			PicAPI.UI.showToast('启用负载均衡需要至少添加一个节点', 'error');
+			if (saveBtn) {
+				saveBtn.disabled = false;
+				saveBtn.textContent = '保存配置';
+			}
+			return;
+		}
+		const enabledNodes = nodes.filter(n => n.enabled !== false);
+		if (enabled && enabledNodes.length === 0) {
+			PicAPI.UI.showToast('启用负载均衡需要至少启用一个节点', 'error');
+			if (saveBtn) {
+				saveBtn.disabled = false;
+				saveBtn.textContent = '保存配置';
+			}
 			return;
 		}
 
 		// Read force_secure toggle
 		const forceSecureEl = document.getElementById('lb-force-secure');
 		const forceSecure = forceSecureEl ? forceSecureEl.checked : false;
+		const topologyModeEl = document.getElementById('lb-topology-mode');
+		const primaryGroupsEl = document.getElementById('lb-primary-groups');
+		const backupGroupsEl = document.getElementById('lb-backup-groups');
+		const attackMigrationEl = document.getElementById('lb-attack-migration');
+		const attackGroupEl = document.getElementById('lb-attack-group');
+		const attackThresholdEl = document.getElementById('lb-attack-threshold');
+		const attackWindowEl = document.getElementById('lb-attack-window');
+
+		const topology = {
+			mode: topologyModeEl ? topologyModeEl.value : 'flat',
+			primary_groups: (primaryGroupsEl?.value || '').split(',').map(v => v.trim()).filter(Boolean),
+			backup_groups: (backupGroupsEl?.value || '').split(',').map(v => v.trim()).filter(Boolean),
+			attack_migration: attackMigrationEl ? attackMigrationEl.checked : false,
+			attack_group: (attackGroupEl?.value || '').trim(),
+			attack_fail_threshold: parseInt(attackThresholdEl?.value || '5', 10),
+			attack_window: parseInt(attackWindowEl?.value || '120', 10)
+		};
+		if (isNaN(topology.attack_fail_threshold)) topology.attack_fail_threshold = 5;
+		if (isNaN(topology.attack_window)) topology.attack_window = 120;
 
 		try {
 			await PicAPI.API.post('/api/admin/load-balancer', {
 				enabled: enabled,
 				strategy: strategy,
 				nodes: nodes,
-				force_secure: forceSecure
+				force_secure: forceSecure,
+				topology: topology
 			});
 			PicAPI.UI.showToast('负载均衡配置已保存', 'success');
 			// Refresh to show updated status
@@ -1005,6 +1458,10 @@ PicAPI.Security = {
 		} catch (error) {
 			console.error('Save LB config failed:', error);
 			PicAPI.UI.showToast('保存失败: ' + (error?.message || '未知错误'), 'error');
+			if (saveBtn) {
+				saveBtn.disabled = false;
+				saveBtn.textContent = '保存配置';
+			}
 		}
 	},
 
@@ -1175,6 +1632,19 @@ PicAPI.Security = {
 					.filter(function(line) { return line.length > 0; });
 			} else {
 				config.trusted_cdn_ips = [];
+			}
+		}
+
+		// Collect Bad UAs
+		const badUaEl = document.getElementById('fw-cfg-bad-ua');
+		if (badUaEl) {
+			const raw = badUaEl.value.trim();
+			if (raw.length > 0) {
+				config.bad_user_agents = raw.split('\n')
+					.map(function(line) { return line.trim(); })
+					.filter(function(line) { return line.length > 0; });
+			} else {
+				config.bad_user_agents = [];
 			}
 		}
 
@@ -1992,18 +2462,34 @@ PicAPI.Security = {
 
 			// Use PicAPI.API.post for consistent security headers
 			// (CSRF, Security-Token, fingerprint, HMAC, auto client-encrypt)
-			const data = await PicAPI.API.post('/api/admin/security/token/renew', requestData);
+			// But skip X-Security-Token header because it might be expired (server will validate token in body)
+			const data = await PicAPI.API.post('/api/admin/security/token/renew', requestData, { skipToken: true });
 
 			if (data && data.success) {
 				this._applyRenewalResponse(data);
 			} else {
 				const reason = data?.reason || data?.error || '未知错误';
 				console.error('Token renewal failed:', reason);
-				PicAPI.UI.showToast('令牌续签失败: ' + reason, 'error');
+				// If server explicitly says token invalid/expired, handle it
+				if (reason.includes('失效') || reason.includes('过期') || reason.includes('无效')) {
+					this._stopTokenRenewal();
+					this._clearTokenState();
+					this._showSSLExpiredPrompt();
+				} else {
+					PicAPI.UI.showToast('令牌续签失败: ' + reason, 'error');
+				}
 			}
 		} catch (e) {
 			console.error('Token renewal error:', e);
-			PicAPI.UI.showToast('令牌续签失败: 网络错误', 'error');
+			if (e.status === 401) {
+				this._handleSessionExpired();
+			} else if (e.message && (e.message.includes('失效') || e.message.includes('过期') || e.message.includes('无效'))) {
+				this._stopTokenRenewal();
+				this._clearTokenState();
+				this._showSSLExpiredPrompt();
+			} else {
+				PicAPI.UI.showToast('令牌续签失败: 网络错误', 'error');
+			}
 		}
 
 		this._renewalBusy = false;
@@ -2046,6 +2532,14 @@ PicAPI.Security = {
 				expirationTime: newExpiry
 			});
 		}
+	},
+
+	_handleSessionExpired() {
+		this._stopTokenRenewal();
+		this._clearTokenState();
+		this._accessControlInitialized = false;
+		PicAPI.UI.showToast('会话已过期，请重新登录', 'error');
+		window.location.href = '/imgadmin/login?reason=expired';
 	},
 
 	/**

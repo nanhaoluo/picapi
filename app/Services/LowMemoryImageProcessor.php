@@ -94,7 +94,10 @@ class LowMemoryImageProcessor
         
         // 设置内存限制
         $oldLimit = ini_get('memory_limit');
-        @ini_set('memory_limit', '256M');
+        $memoryLimit = \App\Config\Security::getMemoryLimit();
+        if ($memoryLimit) {
+            @ini_set('memory_limit', $memoryLimit);
+        }
         
         // 设置执行时间限制
         $oldTimeLimit = ini_get('max_execution_time');

@@ -8,6 +8,11 @@
 PicAPI.UI = {
     // ==================== 模态框 ====================
     showModal(id) {
+        // Ensure modal exists in DOM
+        if (PicAPI.Modals && PicAPI.Modals.ensure) {
+            PicAPI.Modals.ensure(id);
+        }
+
         const modal = document.getElementById(id);
         if (modal) {
             modal.classList.add('active');
@@ -30,6 +35,24 @@ PicAPI.UI = {
     closeModal(id) {
         const modal = document.getElementById(id);
         if (!modal) return;
+
+        // Special handling for previewModal
+        if (id === 'previewModal') {
+            const container = document.getElementById('previewContainer');
+            if (container) {
+                container.classList.add('closing');
+                container.classList.remove('active');
+            }
+            modal.classList.add('closing');
+            modal.classList.remove('active');
+            
+            setTimeout(() => {
+                if (container) container.classList.remove('closing');
+                modal.classList.remove('closing');
+                modal.dispatchEvent(new CustomEvent('modal:close'));
+            }, 300); // Match CSS transition duration
+            return;
+        }
 
         const content = modal.querySelector('.modal-content');
         if (content && !document.body.classList.contains('power-save')) {

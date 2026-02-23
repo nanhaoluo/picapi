@@ -1,5 +1,9 @@
 User-agent: *
-Disallow: /imgadmin/
 Disallow: /api/
-Disallow: /temp/
-Allow: /
+Disallow: /imgadmin
+Disallow: /install.php
+Disallow: /storage/
+Allow: /uploads/
+Allow: /i/
+
+Sitemap: /sitemap.xml

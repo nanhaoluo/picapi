@@ -116,7 +116,7 @@ PicAPI.API = {
 
         // Attach security token if available
         const secToken = PicAPI.State?.securityToken;
-        if (secToken) {
+        if (secToken && !options.skipToken) {
             mergedOptions.headers['X-Security-Token'] = secToken;
         }
 
@@ -176,7 +176,9 @@ PicAPI.API = {
             // 处理HTTP错误
             if (!response.ok) {
                 const errorData = await response.json().catch(() => ({}));
-                throw new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
+                const error = new Error(errorData.error || `HTTP ${response.status}: ${response.statusText}`);
+                error.status = response.status;
+                throw error;
             }
             
             let data = await response.json();
@@ -195,7 +197,6 @@ PicAPI.API = {
 
             return data;
         } catch (error) {
-            console.error('API请求失败:', url, error);
             throw error;
         }
     },
@@ -206,26 +207,29 @@ PicAPI.API = {
     },
     
     // POST请求
-    async post(url, data) {
+    async post(url, data, options = {}) {
         return this.request(url, {
             method: 'POST',
-            body: JSON.stringify(data)
+            body: JSON.stringify(data),
+            ...options
         });
     },
     
     // PUT请求
-    async put(url, data) {
+    async put(url, data, options = {}) {
         return this.request(url, {
             method: 'PUT',
-            body: JSON.stringify(data)
+            body: JSON.stringify(data),
+            ...options
         });
     },
     
     // DELETE请求
-    async delete(url, data) {
+    async delete(url, data, options = {}) {
         return this.request(url, {
             method: 'DELETE',
-            body: JSON.stringify(data)
+            body: JSON.stringify(data),
+            ...options
         });
     },
     
@@ -294,7 +298,7 @@ PicAPI.API = {
         return this.post('/api/admin/security/token/renew', {
             token: token,
             fingerprint: fingerprint
-        });
+        }, { skipToken: true });
     },
 
     async revokeSecurityToken(tokenId) {

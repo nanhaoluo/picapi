@@ -9,7 +9,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PicAPI 管理后台</title>
-    <style>
+    <style nonce="<?= \App\Core\SecurityMiddleware::getCspNonce() ?>">
         :root {
             --md-primary: #6750A4;
             --md-on-primary: #FFFFFF;
@@ -1520,7 +1520,7 @@
         </div>
     </div>
 
-    <script>
+    <script nonce="<?= \App\Core\SecurityMiddleware::getCspNonce() ?>">
         // 全局状态
         let currentView = 'dashboard';
         let isTrashMode = false;

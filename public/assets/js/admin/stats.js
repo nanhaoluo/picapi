@@ -284,529 +284,528 @@ window.PicAPI.Queue = PicAPI.Queue;
 
 // ==================== Access Stats Module ====================
 PicAPI.AccessStats = {
-	initialized: false,
-	logsPage: 1,
-	LOGS_LIMIT: 50,
-
-	init() {
-		const container = document.getElementById('stats-view');
-		if (!container) return;
-
-		if (this.initialized) {
-			this.loadStats();
-			return;
-		}
-
-		container.innerHTML = this.generateHTML();
-		this._populateCategoryFilter();
-		this.initialized = true;
-		this.loadStats();
-	},
-
-	destroy() {
-		const container = document.getElementById('stats-view');
-		if (container) container.innerHTML = '';
-		this.initialized = false;
-		this.logsPage = 1;
-	},
-
-	/**
-	 * Populate category filter from current user list
-	 * @private
-	 */
-	_populateCategoryFilter() {
-		const sel = document.getElementById('stats-category');
-		if (!sel) return;
-		const users = PicAPI.State?.users;
-		if (!Array.isArray(users) || users.length === 0) return;
-		users.forEach(function(u) {
-			const opt = document.createElement('option');
-			opt.value = u.username || '';
-			opt.textContent = u.username || '-';
-			sel.appendChild(opt);
-		});
-	},
-
-	generateHTML() {
-		return '<div class="view-header">' +
-			'<button class="btn menu-toggle" onclick="PicAPI.ViewManager.toggleSidebar()">' +
-			'<span class="hamburger"><span></span><span></span><span></span></span></button>' +
-			'<h2>访问统计</h2>' +
-			'<div class="view-header-actions">' +
-			'<select id="stats-period" class="md-select" onchange="PicAPI.AccessStats.loadStats()">' +
-			'<option value="today">今天</option><option value="yesterday">昨天</option>' +
-			'<option value="week" selected>本周</option><option value="month">本月</option>' +
-			'<option value="all">全部</option></select>' +
-			'<select id="stats-category" class="md-select" onchange="PicAPI.AccessStats.loadStats()">' +
-			'<option value="">全部分类</option></select>' +
-			'<button class="btn btn-sm btn-primary" onclick="PicAPI.AccessStats.loadStats()">' +
-			'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>' +
-			' 刷新</button>' +
-			'<button class="btn btn-sm btn-danger" onclick="PicAPI.AccessStats.cleanupLogs()">' +
-			'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>' +
-			' 清理</button>' +
-			'</div></div>' +
-			'<div class="view-scroll-no-pad" style="padding:0 24px 24px;overflow-y:auto;">' +
-
-			// Summary stat cards
-			'<div class="access-stats-grid" id="access-stats-summary">' +
-			this._summaryCardHTML('总请求', '0', 'stat-icon-primary', '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>') +
-			this._summaryCardHTML('独立 IP', '0', 'stat-icon-secondary', '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>') +
-			this._summaryCardHTML('独立图片', '0', 'stat-icon-tertiary', '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>') +
-			'</div>' +
-
-			// Charts row: Trend + Endpoints
-			'<div class="access-stats-cards-grid" style="grid-template-columns:1fr 1fr;">' +
-			this._sectionCardHTML('每日趋势', '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>', 'access-trend') +
-			this._sectionCardHTML('端点分布', '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>', 'access-endpoints') +
-			'</div>' +
-
-			// Stats row: Browsers + Devices + Referers
-			'<div class="access-stats-cards-grid" style="grid-template-columns:1fr 1fr 1fr;">' +
-			this._sectionCardHTML('浏览器', '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>', 'access-browsers') +
-			this._sectionCardHTML('设备类型', '<rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>', 'access-devices') +
-			this._sectionCardHTML('来源', '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>', 'access-referers') +
-			'</div>' +
-
-			// Top IPs table
-			this._sectionCardHTML('热门 IP', '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>', null,
-				'<div class="table-container"><table><thead><tr><th>IP</th><th>请求数</th><th class="mobile-hide">客户端</th></tr></thead>' +
-				'<tbody id="access-top-ips"></tbody></table></div>') +
-
-			// Access logs table
-			this._sectionCardHTML('访问日志', '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>', null,
-				'<div class="table-container"><table><thead><tr><th>时间</th><th>分类</th><th class="mobile-hide">端点</th>' +
-				'<th class="mobile-hide">类型</th><th>IP</th><th class="mobile-hide">客户端</th><th class="mobile-hide">来源</th></tr></thead>' +
-				'<tbody id="access-logs-tbody"></tbody></table></div>' +
-				'<div id="access-logs-pagination" class="pagination" style="margin-top:12px;"></div>') +
-
-			// Health check
-			this._sectionCardHTML('健康检查', '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>', null,
-				'<div id="access-health-content"><button class="btn btn-sm" onclick="PicAPI.AccessStats.loadHealthCheck()">' +
-				'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>' +
-				' 运行检查</button></div>') +
-
-			'</div>';
-	},
-
-	/**
-	 * Generate summary stat card HTML
-	 * @private
-	 */
-	_summaryCardHTML(label, value, iconClass, svgPath) {
-		return '<div class="glass-card stat-card">' +
-			'<div class="stat-card-header">' +
-			'<div class="stat-icon ' + iconClass + '">' +
-			'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + svgPath + '</svg>' +
-			'</div></div>' +
-			'<div class="stat-value">' + value + '</div>' +
-			'<div class="stat-label">' + label + '</div>' +
-			'</div>';
-	},
-
-	/**
-	 * Generate section card wrapper HTML
-	 * @private
-	 */
-	_sectionCardHTML(title, svgPath, contentId, innerHTML) {
-		const contentAttr = contentId ? ' id="' + contentId + '"' : '';
-		const body = innerHTML || '<div' + contentAttr + '><div class="as-placeholder">加载中...</div></div>';
-		const wrappedBody = innerHTML ? body : '<div' + contentAttr + '><div class="as-placeholder">加载中...</div></div>';
-		return '<div class="glass-card section-card"><div class="section-card-header"><div class="section-card-title">' +
-			'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + svgPath + '</svg>' +
-			'<h3>' + title + '</h3></div></div>' +
-			(innerHTML ? innerHTML : '<div' + contentAttr + '><div class="as-placeholder">加载中...</div></div>') +
-			'</div>';
-	},
-
-	async loadStats() {
-		const periodEl = document.getElementById('stats-period');
-		const catEl = document.getElementById('stats-category');
-		const period = periodEl ? periodEl.value : 'week';
-		const category = catEl ? catEl.value : '';
-
-		try {
-			let url = '/api/admin/access-stats?period=' + encodeURIComponent(period);
-			if (category) url += '&category=' + encodeURIComponent(category);
-
-			const data = await PicAPI.API.get(url);
-			if (!data) throw new Error('Empty response');
-
-			this.renderStats(data);
-			this.renderEndpoints(data.by_endpoint || []);
-			this.renderTrend(data.trend || []);
-			this.renderTopIPs(data.top_ips || []);
-			this.renderBrowserStats(data.top_browsers || []);
-			this.renderDeviceStats(data.device_stats || []);
-			this.renderRefererStats(data.top_referers || []);
-			this.loadAccessLogs(1);
-		} catch (e) {
-			console.error('loadStats failed:', e);
-			PicAPI.UI.showToast('加载统计失败', 'error');
-		}
-	},
-
-	renderStats(data) {
-		const el = document.getElementById('access-stats-summary');
-		if (!el) return;
-		const s = data.summary || data;
-
-		const values = [
-			s.total_requests || s.total || 0,
-			s.unique_ips || 0,
-			s.unique_images || 0
-		];
-
-		const valueEls = el.querySelectorAll('.stat-value');
-		for (let i = 0; i < valueEls.length && i < values.length; i++) {
-			const v = values[i];
-			if (typeof v === 'number' && PicAPI.Animations) {
-				PicAPI.Animations.countUp(valueEls[i], v);
-			} else {
-				valueEls[i].textContent = String(v);
-			}
-		}
-
-		if (PicAPI.Animations) {
-			PicAPI.Animations.staggerFadeIn(el);
-		}
-	},
-
-	/**
-	 * Render bar list for endpoints/browsers/devices/referers
-	 * @private
-	 */
-	_renderBarList(el, items, nameKey, countKey, color) {
-		if (!el) return;
-		if (!items || items.length === 0) {
-			el.innerHTML = '<div class="as-empty">暂无数据</div>';
-			return;
-		}
-
-		el.innerHTML = '';
-		const max = Math.max.apply(null, items.map(function(i) {
-			return i[countKey] || i.cnt || i.count || 0;
-		}));
-
-		items.forEach(function(item) {
-			const name = item[nameKey] || item.name || '-';
-			const cnt = item[countKey] || item.cnt || item.count || 0;
-			const pct = max > 0 ? (cnt / max * 100) : 0;
-
-			const row = document.createElement('div');
-			row.className = 'as-bar-row';
-
-			const info = document.createElement('div');
-			info.className = 'as-bar-info';
-
-			const nameEl = document.createElement('span');
-			nameEl.className = 'as-bar-name';
-			nameEl.textContent = name;
-			nameEl.title = name;
-			info.appendChild(nameEl);
-
-			const cntEl = document.createElement('span');
-			cntEl.className = 'as-bar-count';
-			cntEl.textContent = String(cnt);
-			info.appendChild(cntEl);
-
-			row.appendChild(info);
-
-			const track = document.createElement('div');
-			track.className = 'as-bar-track';
-			const bar = document.createElement('div');
-			bar.className = 'as-bar-fill';
-			bar.style.width = pct + '%';
-			if (color) bar.style.background = color;
-			track.appendChild(bar);
-			row.appendChild(track);
-
-			el.appendChild(row);
-		});
-	},
-
-	renderEndpoints(endpoints) {
-		const el = document.getElementById('access-endpoints');
-		this._renderBarList(el, endpoints.slice(0, 10), 'endpoint', 'cnt', 'var(--md-primary)');
-	},
-
-	renderTrend(trend) {
-		const el = document.getElementById('access-trend');
-		if (!el) return;
-		if (!trend || trend.length === 0) {
-			el.innerHTML = '<div class="as-empty">暂无数据</div>';
-			return;
-		}
-
-		el.innerHTML = '';
-		const max = Math.max.apply(null, trend.map(function(t) { return t.cnt || t.count || 0; }));
-
-		// Build a mini bar chart
-		const chart = document.createElement('div');
-		chart.className = 'as-trend-chart';
-
-		trend.forEach(function(t) {
-			const cnt = t.cnt || t.count || 0;
-			const pct = max > 0 ? (cnt / max * 100) : 0;
-
-			const col = document.createElement('div');
-			col.className = 'as-trend-col';
-			col.title = (t.date || '-') + ': ' + cnt;
-
-			const bar = document.createElement('div');
-			bar.className = 'as-trend-bar';
-			bar.style.height = Math.max(pct, 2) + '%';
-			col.appendChild(bar);
-
-			const label = document.createElement('div');
-			label.className = 'as-trend-label';
-			// Show short date (MM-DD)
-			const dateStr = t.date || '';
-			label.textContent = dateStr.length > 5 ? dateStr.substring(5) : dateStr;
-			col.appendChild(label);
-
-			chart.appendChild(col);
-		});
-
-		el.appendChild(chart);
-	},
-
-	renderTopIPs(ips) {
-		const el = document.getElementById('access-top-ips');
-		if (!el) return;
-		if (!ips || ips.length === 0) {
-			el.innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--md-on-surface-variant);padding:20px;">暂无数据</td></tr>';
-			return;
-		}
-		el.innerHTML = '';
-		ips.slice(0, 20).forEach(function(ip) {
-			const tr = document.createElement('tr');
-			const tdIp = document.createElement('td');
-			tdIp.textContent = ip.ip || '-';
-			tr.appendChild(tdIp);
-			const tdCnt = document.createElement('td');
-			tdCnt.style.fontWeight = '600';
-			tdCnt.textContent = String(ip.cnt || ip.count || 0);
-			tr.appendChild(tdCnt);
-			const tdUa = document.createElement('td');
-			tdUa.className = 'mobile-hide';
-			tdUa.style.cssText = 'max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-			tdUa.textContent = (ip.user_agent || '-').substring(0, 60);
-			tr.appendChild(tdUa);
-			el.appendChild(tr);
-		});
-	},
-
-	renderBrowserStats(browsers) {
-		const el = document.getElementById('access-browsers');
-		this._renderBarList(el, browsers.slice(0, 8), 'browser', 'cnt', 'var(--md-secondary)');
-	},
-
-	renderDeviceStats(devices) {
-		const el = document.getElementById('access-devices');
-		if (!el) return;
-		if (!devices || devices.length === 0) {
-			el.innerHTML = '<div class="as-empty">暂无数据</div>';
-			return;
-		}
-
-		el.innerHTML = '';
-		const total = devices.reduce(function(sum, d) { return sum + (d.cnt || d.count || 0); }, 0);
-		const colors = ['var(--md-primary)', 'var(--md-secondary)', 'var(--md-tertiary)', 'var(--md-error)'];
-		const icons = {
-			desktop: '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>',
-			mobile: '<rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>',
-			tablet: '<rect x="4" y="2" width="16" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>',
-			bot: '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/>'
-		};
-
-		devices.forEach(function(d, idx) {
-			const name = d.device_type || d.device || d.name || '-';
-			const cnt = d.cnt || d.count || 0;
-			const pct = total > 0 ? Math.round(cnt / total * 100) : 0;
-			const color = colors[idx % colors.length];
-			const iconPath = icons[name.toLowerCase()] || icons.desktop;
-
-			const row = document.createElement('div');
-			row.className = 'as-device-row';
-
-			row.innerHTML = '<div class="as-device-icon" style="color:' + color + ';">' +
-				'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + iconPath + '</svg>' +
-				'</div>' +
-				'<div class="as-device-info">' +
-				'<div class="as-device-name">' + name + '</div>' +
-				'<div class="as-device-meta">' + cnt + ' 次 · ' + pct + '%</div>' +
-				'</div>' +
-				'<div class="as-device-pct" style="color:' + color + ';">' + pct + '%</div>';
-
-			el.appendChild(row);
-		});
-	},
-
-	renderRefererStats(referers) {
-		const el = document.getElementById('access-referers');
-		this._renderBarList(el, referers.slice(0, 8), 'referer_domain', 'cnt', 'var(--md-tertiary)');
-	},
-
-	async loadAccessLogs(page) {
-		if (!page || page < 1) page = 1;
-		this.logsPage = page;
-
-		const periodEl = document.getElementById('stats-period');
-		const catEl = document.getElementById('stats-category');
-		const period = periodEl ? periodEl.value : 'week';
-		const category = catEl ? catEl.value : '';
-
-		const tbody = document.getElementById('access-logs-tbody');
-		if (!tbody) return;
-
-		tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:20px;"><div class="spinner" style="margin:0 auto;"></div></td></tr>';
-
-		try {
-			let url = '/api/admin/access-logs?page=' + page + '&limit=' + this.LOGS_LIMIT +
-				'&period=' + encodeURIComponent(period);
-			if (category) url += '&category=' + encodeURIComponent(category);
-
-			const data = await PicAPI.API.get(url);
-			if (!data) throw new Error('Empty response');
-			const logs = Array.isArray(data.logs) ? data.logs : (Array.isArray(data) ? data : []);
-
-			tbody.innerHTML = '';
-			if (logs.length === 0) {
-				tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--on-surface-variant);">暂无日志</td></tr>';
-			} else {
-				logs.forEach(function(log) {
-					const tr = document.createElement('tr');
-					const fields = [
-						log.created_at || log.time || '-',
-						log.category || log.username || '-',
-						log.endpoint || '-',
-						log.type || '-',
-						log.ip || '-',
-						(log.user_agent || '-').substring(0, 40),
-						(log.referer || '-').substring(0, 40)
-					];
-					const hideClasses = ['', '', 'mobile-hide', 'mobile-hide', '', 'mobile-hide', 'mobile-hide'];
-					fields.forEach(function(val, idx) {
-						const td = document.createElement('td');
-						if (hideClasses[idx]) td.className = hideClasses[idx];
-						td.textContent = val;
-						tr.appendChild(td);
-					});
-					tbody.appendChild(tr);
-				});
-			}
-
-			// Pagination
-			const totalPages = data.pages || Math.ceil((data.total || 0) / this.LOGS_LIMIT) || 1;
-			const paginationEl = document.getElementById('access-logs-pagination');
-			if (paginationEl) {
-				if (totalPages <= 1) {
-					paginationEl.innerHTML = '';
-				} else {
-					let html = '';
-					if (page > 1) html += '<button class="page-item" onclick="PicAPI.AccessStats.loadAccessLogs(' + (page - 1) + ')">上一页</button>';
-					const start = Math.max(1, page - 3);
-					const end = Math.min(totalPages, page + 3);
-					for (let i = start; i <= end; i++) {
-						html += '<button class="page-item ' + (i === page ? 'active' : '') + '" onclick="PicAPI.AccessStats.loadAccessLogs(' + i + ')">' + i + '</button>';
-					}
-					if (page < totalPages) html += '<button class="page-item" onclick="PicAPI.AccessStats.loadAccessLogs(' + (page + 1) + ')">下一页</button>';
-					paginationEl.innerHTML = html;
-				}
-			}
-		} catch (e) {
-			console.error('loadAccessLogs failed:', e);
-			tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--md-error);">加载失败</td></tr>';
-		}
-	},
-
-	async cleanupLogs() {
-		if (!confirm('确定清理30天前的访问日志？')) return;
-
-		try {
-			const data = await PicAPI.API.post('/api/admin/access-logs/cleanup', {});
-
-			if (data && data.success) {
-				PicAPI.UI.showToast('已清理 ' + (data.deleted || 0) + ' 条过期日志', 'success');
-				this.loadStats();
-			} else {
-				PicAPI.UI.showToast(data.error || '清理失败', 'error');
-			}
-		} catch (e) {
-			console.error('cleanupLogs failed:', e);
-			PicAPI.UI.showToast('网络错误', 'error');
-		}
-	},
-
-	async loadHealthCheck() {
-		const el = document.getElementById('access-health-content');
-		if (!el) return;
-
-		el.innerHTML = '<div class="spinner" style="margin:8px 0;"></div>';
-
-		try {
-			const data = await PicAPI.API.get('/api/admin/health');
-			if (!data) throw new Error('Empty response');
-
-			el.innerHTML = '';
-
-			// Overall status banner
-			const overallStatus = data.status || 'unknown';
-			const overallOk = overallStatus === 'healthy';
-			const banner = document.createElement('div');
-			banner.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 12px;margin-bottom:8px;border-radius:8px;font-size:13px;font-weight:600;' +
-				'background:' + (overallOk ? 'var(--md-success-container, #e8f5e9)' : 'var(--md-error-container, #ffebee)') + ';' +
-				'color:' + (overallOk ? 'var(--md-on-success-container, #2e7d32)' : 'var(--md-on-error-container, #d32f2f)') + ';';
-			banner.textContent = overallOk ? '系统状态正常' : '系统存在异常';
-			el.appendChild(banner);
-
-			// Render each check item from checks object
-			const checks = data.checks || {};
-			const checkNames = {
-				database: '数据库',
-				storage: '磁盘存储',
-				directories: '目录权限',
-				extensions: 'PHP 扩展',
-				queue: '任务队列',
-				php: 'PHP 配置'
-			};
-
-			const keys = Object.keys(checks);
-			for (let i = 0; i < keys.length; i++) {
-				const key = keys[i];
-				const item = checks[key];
-				if (!item || typeof item !== 'object') continue;
-
-				const row = document.createElement('div');
-				row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:8px 0;font-size:13px;border-bottom:1px solid var(--md-outline-variant);';
-
-				const nameEl = document.createElement('span');
-				nameEl.textContent = checkNames[key] || key;
-				row.appendChild(nameEl);
-
-				const statusEl = document.createElement('span');
-				const itemOk = item.status === 'healthy';
-				const itemWarn = item.status === 'warning';
-				statusEl.style.cssText = 'font-weight:600;color:' +
-					(itemOk ? 'var(--md-success, #2e7d32)' : (itemWarn ? 'var(--md-warning, #f57c00)' : 'var(--md-error, #d32f2f)')) + ';';
-				statusEl.textContent = itemOk ? '正常' : (item.message || (itemWarn ? '警告' : '异常'));
-				row.appendChild(statusEl);
-
-				el.appendChild(row);
-			}
-
-			const refreshBtn = document.createElement('button');
-			refreshBtn.className = 'btn btn-sm';
-			refreshBtn.style.marginTop = '12px';
-			refreshBtn.textContent = '重新检查';
-			refreshBtn.onclick = function() { PicAPI.AccessStats.loadHealthCheck(); };
-			el.appendChild(refreshBtn);
-		} catch (e) {
-			console.error('loadHealthCheck failed:', e);
-			el.innerHTML = '<p style="color:var(--md-error);">健康检查失败</p>';
-		}
-	}
+    initialized: false,
+    logsPage: 1,
+    LOGS_LIMIT: 50,
+
+    init() {
+        const container = document.getElementById('stats-view');
+        if (!container) return;
+
+        if (this.initialized) {
+            this.loadStats();
+            return;
+        }
+
+        container.innerHTML = this.generateHTML();
+        
+        // Bind events
+        const btnHealth = document.getElementById('btn-health-check');
+        if (btnHealth) btnHealth.addEventListener('click', () => this.loadHealthCheck());
+
+        this._populateCategoryFilter();
+        if (PicAPI.Animations) {
+            const cards = container.querySelectorAll('.card, .stat-card, .glass-card');
+            if (cards.length > 0) {
+                PicAPI.Animations.observeScrollFadeIn({ children: cards });
+            }
+        }
+        this.initialized = true;
+        this.loadStats();
+    },
+
+    destroy() {
+        const container = document.getElementById('stats-view');
+        if (container) container.innerHTML = '';
+        this.initialized = false;
+        this.logsPage = 1;
+    },
+
+    /**
+     * Populate category filter from current user list
+     * @private
+     */
+    _populateCategoryFilter() {
+        const sel = document.getElementById('stats-category');
+        if (!sel) return;
+        const users = PicAPI.State?.users;
+        if (!Array.isArray(users) || users.length === 0) return;
+        users.forEach(function(u) {
+            const opt = document.createElement('option');
+            opt.value = u.username || '';
+            opt.textContent = u.username || '-';
+            sel.appendChild(opt);
+        });
+    },
+
+    generateHTML() {
+        const icon = PicAPI.Icons ? PicAPI.Icons.getSVG.bind(PicAPI.Icons) : (name) => '';
+        
+        return (
+            // Summary stat cards
+            '<div class="access-stats-grid" id="access-stats-summary">' +
+            this._summaryCardHTML('总请求', '0', 'stat-icon-primary', 'activity') +
+            this._summaryCardHTML('独立 IP', '0', 'stat-icon-secondary', 'mapPin') +
+            this._summaryCardHTML('独立图片', '0', 'stat-icon-tertiary', 'image') +
+            '</div>' +
+
+            // Charts row: Trend + Endpoints
+            '<div class="access-stats-cards-grid" style="grid-template-columns:1fr 1fr;">' +
+            this._sectionCardHTML('每日趋势', 'trend', 'access-trend') +
+            this._sectionCardHTML('端点分布', 'network', 'access-endpoints') +
+            '</div>' +
+
+            // Stats row: Browsers + Devices + Referers
+            '<div class="access-stats-cards-grid" style="grid-template-columns:1fr 1fr 1fr;">' +
+            this._sectionCardHTML('浏览器', 'browser', 'access-browsers') +
+            this._sectionCardHTML('设备类型', 'mobile', 'access-devices') +
+            this._sectionCardHTML('来源', 'link', 'access-referers') +
+            '</div>' +
+
+            // Top IPs table
+            this._sectionCardHTML('热门 IP', 'mapPin', null,
+                '<div class="table-container"><table><thead><tr><th>IP</th><th>请求数</th><th class="mobile-hide">客户端</th></tr></thead>' +
+                '<tbody id="access-top-ips"></tbody></table></div>') +
+
+            // Access logs table
+            this._sectionCardHTML('访问日志', 'fileText', null,
+                '<div class="table-container"><table><thead><tr><th>时间</th><th>分类</th><th class="mobile-hide">端点</th>' +
+                '<th class="mobile-hide">类型</th><th>IP</th><th class="mobile-hide">客户端</th><th class="mobile-hide">来源</th></tr></thead>' +
+                '<tbody id="access-logs-tbody"></tbody></table></div>' +
+                '<div id="access-logs-pagination" class="pagination" style="margin-top:12px;"></div>') +
+
+            // Health check
+            this._sectionCardHTML('健康检查', 'activity', null,
+                '<div id="access-health-content"><button class="btn btn-sm" id="btn-health-check">' +
+                icon('activity', 14) +
+                ' 运行检查</button></div>') +
+
+            '</div>'
+        );
+    },
+
+    /**
+     * Generate summary stat card HTML
+     * @private
+     */
+    _summaryCardHTML(label, value, iconClass, iconName) {
+        const svg = PicAPI.Icons ? PicAPI.Icons.getSVG(iconName, 18) : '';
+        return '<div class="glass-card stat-card">' +
+            '<div class="stat-card-header">' +
+            '<div class="stat-icon ' + iconClass + '">' +
+            svg +
+            '</div></div>' +
+            '<div class="stat-value">' + value + '</div>' +
+            '<div class="stat-label">' + label + '</div>' +
+            '</div>';
+    },
+
+    /**
+     * Generate section card wrapper HTML
+     * @private
+     */
+    _sectionCardHTML(title, iconName, contentId, innerHTML) {
+        const svg = PicAPI.Icons ? PicAPI.Icons.getSVG(iconName, 16) : '';
+        const contentAttr = contentId ? ' id="' + contentId + '"' : '';
+        const body = innerHTML || '<div' + contentAttr + '><div class="as-placeholder">加载中...</div></div>';
+        const wrappedBody = innerHTML ? body : '<div' + contentAttr + '><div class="as-placeholder">加载中...</div></div>';
+        return '<div class="glass-card section-card"><div class="section-card-header"><div class="section-card-title">' +
+            svg +
+            '<h3>' + title + '</h3></div></div>' +
+            (innerHTML ? innerHTML : '<div' + contentAttr + '><div class="as-placeholder">加载中...</div></div>') +
+            '</div>';
+    },
+
+    async loadStats() {
+        const periodEl = document.getElementById('stats-period');
+        const catEl = document.getElementById('stats-category');
+        const period = periodEl ? periodEl.value : 'week';
+        const category = catEl ? catEl.value : '';
+
+        try {
+            let url = '/api/admin/access-stats?period=' + encodeURIComponent(period);
+            if (category) url += '&category=' + encodeURIComponent(category);
+
+            const data = await PicAPI.API.get(url);
+            if (!data) throw new Error('Empty response');
+
+            this.renderStats(data);
+            this.renderEndpoints(data.by_endpoint || []);
+            this.renderTrend(data.trend || []);
+            this.renderTopIPs(data.top_ips || []);
+            this.renderBrowserStats(data.top_browsers || []);
+            this.renderDeviceStats(data.device_stats || []);
+            this.renderRefererStats(data.top_referers || []);
+            this.loadAccessLogs(1);
+        } catch (e) {
+            console.error('loadStats failed:', e);
+            PicAPI.UI.showToast('加载统计失败', 'error');
+        }
+    },
+
+    renderStats(data) {
+        const el = document.getElementById('access-stats-summary');
+        if (!el) return;
+        const s = data.summary || data;
+
+        const values = [
+            s.total_requests || s.total || 0,
+            s.unique_ips || 0,
+            s.unique_images || 0
+        ];
+
+        const valueEls = el.querySelectorAll('.stat-value');
+        for (let i = 0; i < valueEls.length && i < values.length; i++) {
+            const v = values[i];
+            if (typeof v === 'number' && PicAPI.Animations) {
+                PicAPI.Animations.countUp(valueEls[i], v);
+            } else {
+                valueEls[i].textContent = String(v);
+            }
+        }
+
+        if (PicAPI.Animations) {
+            PicAPI.Animations.staggerFadeIn(el, { force: true });
+        }
+    },
+
+    /**
+     * Render bar list for endpoints/browsers/devices/referers
+     * @private
+     */
+    _renderBarList(el, items, nameKey, countKey, color) {
+        if (!el) return;
+        if (!items || items.length === 0) {
+            el.innerHTML = '<div class="as-empty">暂无数据</div>';
+            return;
+        }
+
+        el.innerHTML = '';
+        const max = Math.max.apply(null, items.map(function(i) {
+            return i[countKey] || i.cnt || i.count || 0;
+        }));
+
+        items.forEach(function(item) {
+            const name = item[nameKey] || item.name || '-';
+            const cnt = item[countKey] || item.cnt || item.count || 0;
+            const pct = max > 0 ? (cnt / max * 100) : 0;
+
+            const row = document.createElement('div');
+            row.className = 'as-bar-row';
+
+            const info = document.createElement('div');
+            info.className = 'as-bar-info';
+
+            const nameEl = document.createElement('span');
+            nameEl.className = 'as-bar-name';
+            nameEl.textContent = name;
+            nameEl.title = name;
+            info.appendChild(nameEl);
+
+            const cntEl = document.createElement('span');
+            cntEl.className = 'as-bar-count';
+            cntEl.textContent = String(cnt);
+            info.appendChild(cntEl);
+
+            row.appendChild(info);
+
+            const track = document.createElement('div');
+            track.className = 'as-bar-track';
+            const bar = document.createElement('div');
+            bar.className = 'as-bar-fill';
+            bar.style.width = pct + '%';
+            if (color) bar.style.background = color;
+            track.appendChild(bar);
+            row.appendChild(track);
+
+            el.appendChild(row);
+        });
+    },
+
+    renderEndpoints(endpoints) {
+        const el = document.getElementById('access-endpoints');
+        this._renderBarList(el, endpoints.slice(0, 10), 'endpoint', 'cnt', 'var(--md-primary)');
+    },
+
+    renderTrend(trend) {
+        const el = document.getElementById('access-trend');
+        if (!el) return;
+        if (!trend || trend.length === 0) {
+            el.innerHTML = '<div class="as-empty">暂无数据</div>';
+            return;
+        }
+
+        el.innerHTML = '';
+        const max = Math.max.apply(null, trend.map(function(t) { return t.cnt || t.count || 0; }));
+
+        // Build a mini bar chart
+        const chart = document.createElement('div');
+        chart.className = 'as-trend-chart';
+
+        trend.forEach(function(t) {
+            const cnt = t.cnt || t.count || 0;
+            const pct = max > 0 ? (cnt / max * 100) : 0;
+
+            const col = document.createElement('div');
+            col.className = 'as-trend-col';
+            col.title = (t.date || '-') + ': ' + cnt;
+
+            const bar = document.createElement('div');
+            bar.className = 'as-trend-bar';
+            bar.style.height = Math.max(pct, 2) + '%';
+            col.appendChild(bar);
+
+            const label = document.createElement('div');
+            label.className = 'as-trend-label';
+            // Show short date (MM-DD)
+            const dateStr = t.date || '';
+            label.textContent = dateStr.length > 5 ? dateStr.substring(5) : dateStr;
+            col.appendChild(label);
+
+            chart.appendChild(col);
+        });
+
+        el.appendChild(chart);
+    },
+
+    renderTopIPs(ips) {
+        const el = document.getElementById('access-top-ips');
+        if (!el) return;
+        if (!ips || ips.length === 0) {
+            el.innerHTML = '<tr><td colspan="3" style="text-align:center;color:var(--md-on-surface-variant);padding:20px;">暂无数据</td></tr>';
+            return;
+        }
+        el.innerHTML = '';
+        ips.slice(0, 20).forEach(function(ip) {
+            const tr = document.createElement('tr');
+            const tdIp = document.createElement('td');
+            tdIp.textContent = ip.ip || '-';
+            tr.appendChild(tdIp);
+            const tdCnt = document.createElement('td');
+            tdCnt.style.fontWeight = '600';
+            tdCnt.textContent = String(ip.cnt || ip.count || 0);
+            tr.appendChild(tdCnt);
+            const tdUa = document.createElement('td');
+            tdUa.className = 'mobile-hide';
+            tdUa.style.cssText = 'max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+            tdUa.textContent = (ip.user_agent || '-').substring(0, 60);
+            tr.appendChild(tdUa);
+            el.appendChild(tr);
+        });
+    },
+
+    renderBrowserStats(browsers) {
+        const el = document.getElementById('access-browsers');
+        this._renderBarList(el, browsers.slice(0, 8), 'browser', 'cnt', 'var(--md-secondary)');
+    },
+
+    renderDeviceStats(devices) {
+        const el = document.getElementById('access-devices');
+        if (!el) return;
+        if (!devices || devices.length === 0) {
+            el.innerHTML = '<div class="as-empty">暂无数据</div>';
+            return;
+        }
+
+        el.innerHTML = '';
+        const total = devices.reduce(function(sum, d) { return sum + (d.cnt || d.count || 0); }, 0);
+        const colors = ['var(--md-primary)', 'var(--md-secondary)', 'var(--md-tertiary)', 'var(--md-error)'];
+        
+        const getIcon = (name) => {
+            const n = (name || '').toLowerCase();
+            if (n.includes('mobile')) return PicAPI.Icons ? PicAPI.Icons.get('mobile') : '';
+            if (n.includes('tablet')) return PicAPI.Icons ? PicAPI.Icons.get('tablet') : '';
+            if (n.includes('bot')) return PicAPI.Icons ? PicAPI.Icons.get('bot') : '';
+            return PicAPI.Icons ? PicAPI.Icons.get('desktop') : '';
+        };
+
+        devices.forEach(function(d, idx) {
+            const name = d.device_type || d.device || d.name || '-';
+            const cnt = d.cnt || d.count || 0;
+            const pct = total > 0 ? Math.round(cnt / total * 100) : 0;
+            const color = colors[idx % colors.length];
+            const iconPath = getIcon(name);
+
+            const row = document.createElement('div');
+            row.className = 'as-device-row';
+
+            row.innerHTML = '<div class="as-device-icon" style="color:' + color + ';">' +
+                '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + iconPath + '</svg>' +
+                '</div>' +
+                '<div class="as-device-info">' +
+                '<div class="as-device-name">' + name + '</div>' +
+                '<div class="as-device-meta">' + cnt + ' 次 · ' + pct + '%</div>' +
+                '</div>' +
+                '<div class="as-device-pct" style="color:' + color + ';">' + pct + '%</div>';
+
+            el.appendChild(row);
+        });
+    },
+
+    renderRefererStats(referers) {
+        const el = document.getElementById('access-referers');
+        this._renderBarList(el, referers.slice(0, 8), 'referer_domain', 'cnt', 'var(--md-tertiary)');
+    },
+
+    async loadAccessLogs(page) {
+        if (!page || page < 1) page = 1;
+        this.logsPage = page;
+
+        const periodEl = document.getElementById('stats-period');
+        const catEl = document.getElementById('stats-category');
+        const period = periodEl ? periodEl.value : 'week';
+        const category = catEl ? catEl.value : '';
+
+        const tbody = document.getElementById('access-logs-tbody');
+        if (!tbody) return;
+
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:20px;"><div class="spinner" style="margin:0 auto;"></div></td></tr>';
+
+        try {
+            let url = '/api/admin/access-logs?page=' + page + '&limit=' + this.LOGS_LIMIT +
+                '&period=' + encodeURIComponent(period);
+            if (category) url += '&category=' + encodeURIComponent(category);
+
+            const data = await PicAPI.API.get(url);
+            if (!data) throw new Error('Empty response');
+            const logs = Array.isArray(data.logs) ? data.logs : (Array.isArray(data) ? data : []);
+
+            tbody.innerHTML = '';
+            if (logs.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--on-surface-variant);">暂无日志</td></tr>';
+            } else {
+                logs.forEach(function(log) {
+                    const tr = document.createElement('tr');
+                    const fields = [
+                        log.created_at || log.time || '-',
+                        log.category || log.username || '-',
+                        log.endpoint || '-',
+                        log.type || '-',
+                        log.ip || '-',
+                        (log.user_agent || '-').substring(0, 40),
+                        (log.referer || '-').substring(0, 40)
+                    ];
+                    const hideClasses = ['', '', 'mobile-hide', 'mobile-hide', '', 'mobile-hide', 'mobile-hide'];
+                    fields.forEach(function(val, idx) {
+                        const td = document.createElement('td');
+                        if (hideClasses[idx]) td.className = hideClasses[idx];
+                        td.textContent = val;
+                        tr.appendChild(td);
+                    });
+                    tbody.appendChild(tr);
+                });
+            }
+
+            // Pagination
+            const totalPages = data.pages || Math.ceil((data.total || 0) / this.LOGS_LIMIT) || 1;
+            const paginationEl = document.getElementById('access-logs-pagination');
+            if (paginationEl) {
+                if (totalPages <= 1) {
+                    paginationEl.innerHTML = '';
+                } else {
+                    let html = '';
+                    if (page > 1) html += '<button class="page-item" onclick="PicAPI.AccessStats.loadAccessLogs(' + (page - 1) + ')">上一页</button>';
+                    const start = Math.max(1, page - 3);
+                    const end = Math.min(totalPages, page + 3);
+                    for (let i = start; i <= end; i++) {
+                        html += '<button class="page-item ' + (i === page ? 'active' : '') + '" onclick="PicAPI.AccessStats.loadAccessLogs(' + i + ')">' + i + '</button>';
+                    }
+                    if (page < totalPages) html += '<button class="page-item" onclick="PicAPI.AccessStats.loadAccessLogs(' + (page + 1) + ')">下一页</button>';
+                    paginationEl.innerHTML = html;
+                }
+            }
+        } catch (e) {
+            console.error('loadAccessLogs failed:', e);
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--md-error);">加载失败</td></tr>';
+        }
+    },
+
+    async cleanupLogs() {
+        if (!confirm('确定清理30天前的访问日志？')) return;
+
+        try {
+            const data = await PicAPI.API.post('/api/admin/access-logs/cleanup', {});
+
+            if (data && data.success) {
+                PicAPI.UI.showToast('已清理 ' + (data.deleted || 0) + ' 条过期日志', 'success');
+                this.loadStats();
+            } else {
+                PicAPI.UI.showToast(data.error || '清理失败', 'error');
+            }
+        } catch (e) {
+            console.error('cleanupLogs failed:', e);
+            PicAPI.UI.showToast('网络错误', 'error');
+        }
+    },
+
+    async loadHealthCheck() {
+        const el = document.getElementById('access-health-content');
+        if (!el) return;
+
+        el.innerHTML = '<div class="spinner" style="margin:8px 0;"></div>';
+
+        try {
+            const data = await PicAPI.API.get('/api/admin/health');
+            if (!data) throw new Error('Empty response');
+
+            el.innerHTML = '';
+
+            // Overall status banner
+            const overallStatus = data.status || 'unknown';
+            const overallOk = overallStatus === 'healthy';
+            const banner = document.createElement('div');
+            banner.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 12px;margin-bottom:8px;border-radius:8px;font-size:13px;font-weight:600;' +
+                'background:' + (overallOk ? 'var(--md-success-container, #e8f5e9)' : 'var(--md-error-container, #ffebee)') + ';' +
+                'color:' + (overallOk ? 'var(--md-on-success-container, #2e7d32)' : 'var(--md-on-error-container, #d32f2f)') + ';';
+            banner.textContent = overallOk ? '系统状态正常' : '系统存在异常';
+            el.appendChild(banner);
+
+            // Render each check item from checks object
+            const checks = data.checks || {};
+            const checkNames = {
+                database: '数据库',
+                storage: '磁盘存储',
+                directories: '目录权限',
+                extensions: 'PHP 扩展',
+                queue: '任务队列',
+                php: 'PHP 配置'
+            };
+
+            const keys = Object.keys(checks);
+            for (let i = 0; i < keys.length; i++) {
+                const key = keys[i];
+                const item = checks[key];
+                if (!item || typeof item !== 'object') continue;
+
+                const row = document.createElement('div');
+                row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:8px 0;font-size:13px;border-bottom:1px solid var(--md-outline-variant);';
+
+                const nameEl = document.createElement('span');
+                nameEl.textContent = checkNames[key] || key;
+                row.appendChild(nameEl);
+
+                const statusEl = document.createElement('span');
+                const itemOk = item.status === 'healthy';
+                const itemWarn = item.status === 'warning';
+                statusEl.style.cssText = 'font-weight:600;color:' +
+                    (itemOk ? 'var(--md-success, #2e7d32)' : (itemWarn ? 'var(--md-warning, #f57c00)' : 'var(--md-error, #d32f2f)')) + ';';
+                statusEl.textContent = itemOk ? '正常' : (item.message || (itemWarn ? '警告' : '异常'));
+                row.appendChild(statusEl);
+
+                el.appendChild(row);
+            }
+
+            const refreshBtn = document.createElement('button');
+            refreshBtn.className = 'btn btn-sm';
+            refreshBtn.style.marginTop = '12px';
+            refreshBtn.textContent = '重新检查';
+            refreshBtn.onclick = function() { PicAPI.AccessStats.loadHealthCheck(); };
+            el.appendChild(refreshBtn);
+        } catch (e) {
+            console.error('loadHealthCheck failed:', e);
+            el.innerHTML = '<p style="color:var(--md-error);">健康检查失败</p>';
+        }
+    }
 };
 
 window.PicAPI.AccessStats = PicAPI.AccessStats;

@@ -24,16 +24,17 @@ if (session_status() === PHP_SESSION_NONE) {
 
 $basePath = dirname(__DIR__);
 $lockFile = $basePath . '/storage/.installed';
+$configFile = $basePath . '/storage/config.php';
 
-// Already installed guard
-if (file_exists($lockFile)) {
-	renderPage('已安装', '<div class="result-icon">🔒</div>
-		<h2>系统已安装</h2>
-		<p class="hint">如需重新安装，请删除 <code>storage/.installed</code> 文件后刷新页面。</p>
-		<div class="actions" style="justify-content:center">
-			<a href="/imgadmin" class="btn btn-filled">进入管理后台</a>
-		</div>');
-	exit;
+// Check if upgrade is requested
+$isUpgrade = (isset($_GET['mode']) && $_GET['mode'] === 'upgrade') || (isset($_POST['mode']) && $_POST['mode'] === 'upgrade');
+
+// Already installed guard (unless upgrading)
+if (file_exists($lockFile) && !$isUpgrade) {
+    http_response_code(403);
+    header('Content-Type: text/plain');
+    echo 'System already installed. Access denied.';
+    exit;
 }
 
 // Step & CSRF
@@ -77,6 +78,57 @@ function sanitizeInput(string $value, int $maxLen = 255): string
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 	if (!validateCsrf()) {
 		$error = '安全验证失败，请刷新页面重试';
+    } elseif ($isUpgrade) {
+        // Handle Upgrade
+        if (file_exists($configFile)) {
+            $config = require $configFile;
+            try {
+                $dbConfig = $config['db'];
+                $dsn = sprintf(
+                    'mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4',
+                    $dbConfig['host'],
+                    $dbConfig['port'],
+                    $dbConfig['name']
+                );
+                $pdo = new PDO($dsn, $dbConfig['user'], $dbConfig['pass'], [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                ]);
+                
+                // Verify admin credentials if users table exists and has admins
+                try {
+                    $stmt = $pdo->query("SELECT count(*) FROM users WHERE role = 'admin'");
+                    if ($stmt && $stmt->fetchColumn() > 0) {
+                        $authUser = trim($_POST['auth_user'] ?? '');
+                        $authPass = $_POST['auth_pass'] ?? '';
+                        
+                        $stmt = $pdo->prepare("SELECT password FROM users WHERE username = ? AND role = 'admin'");
+                        $stmt->execute([$authUser]);
+                        $hash = $stmt->fetchColumn();
+                        
+                        if (!$hash || !password_verify($authPass, $hash)) {
+                            throw new Exception("管理员认证失败：用户名或密码错误");
+                        }
+                    }
+                } catch (PDOException $e) {
+                    // Table might not exist, proceed with upgrade/repair
+                }
+                
+                upgradeDatabase($pdo);
+                
+                $pdo = null;
+                renderPage('升级完成', '<div class="result-icon">✨</div>
+                    <h2 style="text-align:center">升级/修复完成</h2>
+                    <p class="hint" style="text-align:center">数据库结构已更新至最新版本。</p>
+                    <div class="actions" style="justify-content:center">
+                        <a href="/imgadmin" class="btn btn-filled">进入管理后台</a>
+                    </div>');
+                exit;
+            } catch (Exception $e) {
+                $error = '升级失败: ' . $e->getMessage();
+            }
+        } else {
+            $error = '配置文件不存在，无法升级';
+        }
 	} elseif ($step === 2) {
 		// Database config
 		$_SESSION['db_config'] = [
@@ -218,6 +270,161 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 /**
  * Create all required database tables
  */
+function upgradeDatabase(PDO $pdo): void
+{
+    // 1. Ensure all tables exist (create missing ones)
+    createTables($pdo);
+
+    // 2. Add missing columns to 'users' table
+    $userCols = [
+        'is_account' => "TINYINT(1) DEFAULT 1 COMMENT '是否为账号(1=账号,0=仅分类)'",
+        'first_login_reset_required' => "TINYINT(1) DEFAULT 0 COMMENT '是否需要首次登录重置密码'",
+        'temp_password' => "VARCHAR(255) DEFAULT NULL COMMENT '临时密码显示'",
+        'adaptive_enabled' => "TINYINT(1) DEFAULT 1 COMMENT '是否启用自适应(1=区分横竖屏,0=不区分)'",
+        'secure_mode' => "TINYINT(1) DEFAULT 1 COMMENT '安全模式(1=开启一次性链接,0=直接跳转)'",
+        'storage_quota' => "BIGINT UNSIGNED DEFAULT 1073741824 COMMENT '存储配额(字节)，默认1GB'",
+        'storage_used' => "BIGINT UNSIGNED DEFAULT 0 COMMENT '已用存储(字节)'",
+        'keep_original' => "TINYINT(1) DEFAULT 0 COMMENT '是否保留原图(1=是,0=否)'"
+    ];
+    checkAndAddColumns($pdo, 'users', $userCols);
+
+    // 3. Add missing columns to 'images' table
+    $imageCols = [
+        'title' => "VARCHAR(255) DEFAULT NULL COMMENT '图片标题'",
+        'description' => "TEXT DEFAULT NULL COMMENT '图片描述'",
+        'is_public' => "TINYINT(1) DEFAULT 0 COMMENT '是否公开(1=是,0=否)'",
+        'has_original' => "TINYINT(1) DEFAULT 0 COMMENT '是否存在原图(1=是,0=否)'"
+    ];
+    checkAndAddColumns($pdo, 'images', $imageCols);
+
+    // 4. Add missing columns to 'api_keys' table
+    $apiKeyCols = [
+        'permissions' => "TEXT DEFAULT NULL COMMENT '权限列表(JSON)'",
+        'revoked_at' => "DATETIME DEFAULT NULL"
+    ];
+    checkAndAddColumns($pdo, 'api_keys', $apiKeyCols);
+
+    // 5. Add missing columns to 'api_access_logs' table
+    $logCols = [
+        'browser' => "VARCHAR(64) NOT NULL DEFAULT '' COMMENT '浏览器/客户端名称'",
+        'device_type' => "VARCHAR(16) NOT NULL DEFAULT '' COMMENT '设备类型(mobile/tablet/desktop/bot)'",
+        'referer_domain' => "VARCHAR(255) NOT NULL DEFAULT '' COMMENT '来源域名'",
+        'image_hash' => "CHAR(64) DEFAULT NULL COMMENT '命中的图片哈希'"
+    ];
+    checkAndAddColumns($pdo, 'api_access_logs', $logCols);
+
+    // 6. Add missing columns to 'api_keys' (New Requirements)
+    $apiKeyCols2 = [
+        'key_hash' => "CHAR(64) DEFAULT NULL COMMENT 'API Key Hash'",
+        'scopes' => "TEXT DEFAULT NULL COMMENT '权限范围(JSON)'",
+        'expires_at' => "DATETIME DEFAULT NULL COMMENT '过期时间'",
+        'daily_limit' => "INT DEFAULT 1000 COMMENT '每日调用上限'",
+        'daily_usage' => "INT DEFAULT 0 COMMENT '今日已用'",
+        'usage_date' => "DATE DEFAULT NULL COMMENT '统计日期'",
+        'qps_limit' => "INT DEFAULT 5 COMMENT 'QPS限制'"
+    ];
+    checkAndAddColumns($pdo, 'api_keys', $apiKeyCols2);
+
+    // 7. Create User Quotas table
+    $pdo->exec("CREATE TABLE IF NOT EXISTS user_quotas (
+        user_id INT PRIMARY KEY,
+        max_size_bytes BIGINT UNSIGNED NOT NULL DEFAULT 1073741824,
+        used_size_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        CONSTRAINT fk_user_quotas_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    // 8. Update Images table for versioning
+    $imageCols2 = [
+        'original_path' => "VARCHAR(255) DEFAULT NULL COMMENT '原图存储路径'",
+        'version' => "INT DEFAULT 1 COMMENT '版本号'",
+        'category_id' => "INT DEFAULT NULL COMMENT '分类ID'"
+    ];
+    checkAndAddColumns($pdo, 'images', $imageCols2);
+
+    // 8.5 Create categories table and migrate data
+    $pdo->exec("CREATE TABLE IF NOT EXISTS categories (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        name VARCHAR(50) NOT NULL,
+        slug VARCHAR(50) NOT NULL,
+        description VARCHAR(255) DEFAULT '',
+        is_public TINYINT DEFAULT 1,
+        sort_order INT DEFAULT 0,
+        image_count INT DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uk_user_slug (user_id, slug),
+        KEY idx_public (is_public, user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    // Migrate existing type data to categories (idempotent)
+    try {
+        $rows = $pdo->query(
+            "SELECT DISTINCT i.user_id, i.type FROM images i WHERE i.type IS NOT NULL AND i.type != '' AND i.category_id IS NULL"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as $row) {
+            $slug = $row['type'];
+            $name = $slug === 'pc' ? 'PC壁纸' : ($slug === 'mobile' ? '手机壁纸' : $slug);
+            $stmt = $pdo->prepare("INSERT IGNORE INTO categories (user_id, name, slug) VALUES (?, ?, ?)");
+            $stmt->execute([$row['user_id'], $name, $slug]);
+        }
+        $pdo->exec("UPDATE images i JOIN categories c ON i.user_id = c.user_id AND i.type = c.slug SET i.category_id = c.id WHERE i.category_id IS NULL");
+        $pdo->exec("UPDATE categories c SET image_count = (SELECT COUNT(*) FROM images i WHERE i.category_id = c.id)");
+    } catch (PDOException $e) {
+        // Non-fatal: migration may have already run
+    }
+
+    // 9. Create Galleries and Albums tables
+    $pdo->exec("CREATE TABLE IF NOT EXISTS galleries (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(64) NOT NULL,
+        is_public TINYINT(1) DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS albums (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        name VARCHAR(64) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT fk_albums_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS album_images (
+        album_id INT NOT NULL,
+        image_id INT NOT NULL,
+        sort_order INT DEFAULT 0,
+        PRIMARY KEY (album_id, image_id),
+        CONSTRAINT fk_album_images_album FOREIGN KEY (album_id) REFERENCES albums(id) ON DELETE CASCADE,
+        CONSTRAINT fk_album_images_image FOREIGN KEY (image_id) REFERENCES images(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+
+function checkAndAddColumns(PDO $pdo, string $table, array $columns): void
+{
+    try {
+        // Get existing columns
+        $stmt = $pdo->prepare("DESCRIBE `$table`");
+        $stmt->execute();
+        $existing = $stmt->fetchAll(PDO::FETCH_COLUMN);
+
+        foreach ($columns as $col => $def) {
+            if (!in_array($col, $existing)) {
+                try {
+                    $pdo->exec("ALTER TABLE `$table` ADD COLUMN `$col` $def");
+                } catch (PDOException $e) {
+                    // Ignore if error (logging could be added here)
+                }
+            }
+        }
+    } catch (PDOException $e) {
+        // Table might not exist, but createTables should have handled it
+    }
+}
+
+/**
+ * Create all required database tables
+ */
 function createTables(PDO $pdo): void
 {
 	$pdo->exec("CREATE TABLE IF NOT EXISTS users (
@@ -230,6 +437,9 @@ function createTables(PDO $pdo): void
 		temp_password VARCHAR(255) DEFAULT NULL COMMENT '临时密码显示',
 		adaptive_enabled TINYINT(1) DEFAULT 1 COMMENT '是否启用自适应(1=区分横竖屏,0=不区分)',
 		secure_mode TINYINT(1) DEFAULT 1 COMMENT '安全模式(1=开启一次性链接,0=直接跳转)',
+		storage_quota BIGINT UNSIGNED DEFAULT 1073741824 COMMENT '存储配额(字节)，默认1GB',
+		storage_used BIGINT UNSIGNED DEFAULT 0 COMMENT '已用存储(字节)',
+		keep_original TINYINT(1) DEFAULT 0 COMMENT '是否保留原图(1=是,0=否)',
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
@@ -241,13 +451,53 @@ function createTables(PDO $pdo): void
 		original_name VARCHAR(255) NOT NULL,
 		mime_type VARCHAR(64) NOT NULL,
 		size INT NOT NULL,
+		title VARCHAR(255) DEFAULT NULL COMMENT '图片标题',
+		description TEXT DEFAULT NULL COMMENT '图片描述',
+		is_public TINYINT(1) DEFAULT 0 COMMENT '是否公开(1=是,0=否)',
+		has_original TINYINT(1) DEFAULT 0 COMMENT '是否存在原图(1=是,0=否)',
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		deleted_at DATETIME DEFAULT NULL,
 		INDEX idx_user_type (user_id, type),
 		INDEX idx_deleted (deleted_at),
 		INDEX idx_images_user_type_active (user_id, type, deleted_at, id),
 		INDEX idx_images_deleted_at (deleted_at),
+		INDEX idx_public (is_public),
 		CONSTRAINT fk_images_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+	$pdo->exec("CREATE TABLE IF NOT EXISTS api_keys (
+		id INT AUTO_INCREMENT PRIMARY KEY,
+		user_id INT NOT NULL,
+		name VARCHAR(64) NOT NULL COMMENT '密钥名称',
+		api_key CHAR(64) NOT NULL UNIQUE COMMENT 'API密钥',
+		permissions TEXT DEFAULT NULL COMMENT '权限列表(JSON)',
+		last_used_at DATETIME DEFAULT NULL,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		revoked_at DATETIME DEFAULT NULL,
+		key_hash CHAR(64) DEFAULT NULL COMMENT 'API Key Hash',
+		scopes TEXT DEFAULT NULL COMMENT '权限范围(JSON)',
+		expires_at DATETIME DEFAULT NULL COMMENT '过期时间',
+		daily_limit INT DEFAULT 1000 COMMENT '每日调用上限',
+		daily_usage INT DEFAULT 0 COMMENT '今日已用',
+		usage_date DATE DEFAULT NULL COMMENT '统计日期',
+		qps_limit INT DEFAULT 5 COMMENT 'QPS限制',
+		INDEX idx_user_key (user_id),
+		INDEX idx_api_key (api_key),
+		CONSTRAINT fk_api_keys_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+	$pdo->exec("CREATE TABLE IF NOT EXISTS tags (
+		id INT AUTO_INCREMENT PRIMARY KEY,
+		name VARCHAR(64) NOT NULL UNIQUE,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+	$pdo->exec("CREATE TABLE IF NOT EXISTS image_tags (
+		image_id INT NOT NULL,
+		tag_id INT NOT NULL,
+		PRIMARY KEY (image_id, tag_id),
+		CONSTRAINT fk_image_tags_image FOREIGN KEY (image_id) REFERENCES images(id) ON DELETE CASCADE,
+		CONSTRAINT fk_image_tags_tag FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
 	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
 	$pdo->exec("CREATE TABLE IF NOT EXISTS rate_limits (
@@ -296,6 +546,8 @@ function writeConfig(string $basePath, array $cfg, string $title): bool
 		. "\t\t'pass' => " . var_export($cfg['pass'] ?? '', true) . ",\n"
 		. "\t],\n"
 		. "\t'title' => " . var_export($title, true) . ",\n"
+		. "\t'memory_limit' => '256M',\n"
+		. "\t'admin_memory_limit' => '512M',\n"
 		. "];\n";
 
 	$result = @file_put_contents($storageDir . '/config.php', $content);
@@ -317,7 +569,7 @@ function checkEnvironment(string $basePath): array
 	];
 
 	// Required extensions
-	$requiredExts = ['pdo', 'pdo_mysql', 'gd', 'fileinfo', 'mbstring', 'json'];
+	$requiredExts = ['pdo', 'pdo_mysql', 'gd', 'mbstring', 'json'];
 	foreach ($requiredExts as $ext) {
 		$loaded = extension_loaded($ext);
 		$checks[$ext] = [
@@ -328,7 +580,7 @@ function checkEnvironment(string $basePath): array
 	}
 
 	// Optional extensions
-	$optionalExts = ['imagick', 'curl'];
+	$optionalExts = ['imagick', 'curl', 'fileinfo'];
 	foreach ($optionalExts as $ext) {
 		$loaded = extension_loaded($ext);
 		$checks[$ext] = [
@@ -380,7 +632,31 @@ foreach ($checks as $c) {
 // Step content
 $stepContent = '';
 
-if ($step === 1) {
+if ($isUpgrade) {
+    // Show Upgrade Confirmation
+    $stepContent = '<div class="result-icon">🔄</div>
+        <h2 style="text-align:center">系统升级 / 数据库修复</h2>
+        <p class="hint" style="text-align:center">将检查并修复缺失的数据表和字段。<br>操作是安全的，不会删除现有数据。</p>
+        <form method="POST" action="?mode=upgrade" autocomplete="off">
+        <input type="hidden" name="_csrf" value="' . htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') . '">
+        <input type="hidden" name="mode" value="upgrade">
+        
+        <div class="field" style="max-width:300px; margin:0 auto 12px;">
+            <label>管理员账号</label>
+            <input name="auth_user" required placeholder="请输入管理员用户名">
+        </div>
+        <div class="field" style="max-width:300px; margin:0 auto 12px;">
+            <label>管理员密码</label>
+            <input type="password" name="auth_pass" required placeholder="请输入管理员密码">
+        </div>
+
+        <div class="actions" style="justify-content:center">
+            <a href="/imgadmin" class="btn btn-tonal">取消</a>
+            <button type="submit" class="btn btn-filled">开始升级</button>
+        </div>
+        </form>';
+
+} elseif ($step === 1) {
 	$tableRows = '';
 	foreach ($checks as $name => $c) {
 		$cls = ($c['pass'] ?? false) ? 'pass' : (($c['req'] ?? false) ? 'fail' : 'warn');

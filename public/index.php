@@ -27,7 +27,7 @@ set_error_handler(function ($severity, $message, $file, $line) {
         E_ERROR => 'E_ERROR', E_WARNING => 'E_WARNING', E_PARSE => 'E_PARSE', E_NOTICE => 'E_NOTICE',
         E_CORE_ERROR => 'E_CORE_ERROR', E_CORE_WARNING => 'E_CORE_WARNING', E_COMPILE_ERROR => 'E_COMPILE_ERROR',
         E_COMPILE_WARNING => 'E_COMPILE_WARNING', E_USER_ERROR => 'E_USER_ERROR', E_USER_WARNING => 'E_USER_WARNING',
-        E_USER_NOTICE => 'E_USER_NOTICE', E_STRICT => 'E_STRICT', E_RECOVERABLE_ERROR => 'E_RECOVERABLE_ERROR',
+        E_USER_NOTICE => 'E_USER_NOTICE', E_RECOVERABLE_ERROR => 'E_RECOVERABLE_ERROR',
         E_DEPRECATED => 'E_DEPRECATED', E_USER_DEPRECATED => 'E_USER_DEPRECATED'
     ];
     $lvl = $levels[$severity] ?? (string) $severity;
@@ -87,6 +87,39 @@ $router->get('/', ['App\Controllers\HomeController', 'index']);
 // API 路由
 $router->post('/api/upload', ['App\Controllers\ImageController', 'upload']);
 $router->delete('/api/delete/{hash}', ['App\Controllers\ImageController', 'delete']);
+$router->get('/api/gallery', ['App\Controllers\ImageController', 'gallery']);
+$router->get('/api/galleries', ['App\Controllers\ImageController', 'listGalleries']);
+$router->get('/api/images/{id}/versions', ['App\Controllers\ImageController', 'imageVersions']);
+
+// Auth & API Keys
+$router->get('/login', ['App\Controllers\UserDashboardController', 'login']);
+$router->post('/login', ['App\Controllers\UserDashboardController', 'doLogin']);
+$router->get('/logout', ['App\Controllers\UserDashboardController', 'logout']);
+$router->get('/register', ['App\Controllers\UserDashboardController', 'register']);
+$router->post('/register', ['App\Controllers\UserDashboardController', 'doRegister']);
+$router->get('/dashboard', ['App\Controllers\UserDashboardController', 'index']);
+
+// User profile page
+$router->get('/u/{username}', ['App\Controllers\UserDashboardController', 'userProfile']);
+
+// User API Routes
+$router->get('/api/user/keys', ['App\Controllers\UserApiController', 'getKeys']);
+$router->post('/api/user/keys', ['App\Controllers\UserApiController', 'createKey']);
+$router->delete('/api/user/keys/{id}', ['App\Controllers\UserApiController', 'revokeKey']);
+$router->get('/api/user/images', ['App\Controllers\UserApiController', 'getImages']);
+$router->post('/api/user/images', ['App\Controllers\UserApiController', 'uploadImage']);
+$router->delete('/api/user/images/{hash}', ['App\Controllers\UserApiController', 'deleteImage']);
+$router->get('/api/user/categories', ['App\Controllers\UserApiController', 'getCategories']);
+$router->post('/api/user/categories', ['App\Controllers\UserApiController', 'createCategory']);
+$router->post('/api/user/categories/{id}', ['App\Controllers\UserApiController', 'updateCategory']);
+$router->delete('/api/user/categories/{id}', ['App\Controllers\UserApiController', 'deleteCategory']);
+$router->post('/api/user/categories/{id}/toggle', ['App\Controllers\UserApiController', 'toggleCategory']);
+$router->post('/api/user/images/{id}/move', ['App\Controllers\UserApiController', 'moveImage']);
+
+// Auth & API Keys
+$router->post('/auth/api-keys', ['App\Controllers\AuthController', 'createApiKey']);
+$router->get('/auth/api-keys', ['App\Controllers\AuthController', 'listApiKeys']);
+$router->delete('/auth/api-keys/{id}', ['App\Controllers\AuthController', 'revokeApiKey']);
 
 // 管理后台路由
 $router->get('/imgadmin', ['App\Controllers\AdminController', 'index']);
@@ -217,6 +250,7 @@ $router->post('/api/admin/site-config', ['App\\Controllers\\AdminApiController',
 // 负载均衡 API
 $router->get('/api/admin/load-balancer', ['App\\Controllers\\AdminApiController', 'getLoadBalancerStatus']);
 $router->post('/api/admin/load-balancer', ['App\\Controllers\\AdminApiController', 'updateLoadBalancerConfig']);
+$router->post('/api/admin/load-balancer/refresh', ['App\\Controllers\\AdminApiController', 'refreshLoadBalancerHealth']);
 
 // 防火墙配置 API
 $router->get('/api/admin/firewall/config', ['App\\Controllers\\AdminApiController', 'getFirewallConfig']);
@@ -224,6 +258,13 @@ $router->post('/api/admin/firewall/config', ['App\\Controllers\\AdminApiControll
 $router->post('/api/admin/firewall/config/reset', ['App\\Controllers\\AdminApiController', 'resetFirewallConfig']);
 $router->get('/api/admin/firewall/config/export', ['App\\Controllers\\AdminApiController', 'exportFirewallConfig']);
 $router->post('/api/admin/firewall/config/import', ['App\\Controllers\\AdminApiController', 'importFirewallConfig']);
+
+// 分类管理 API
+$router->get('/api/admin/categories', ['App\\Controllers\\AdminApiController', 'getCategories']);
+$router->post('/api/admin/categories/create', ['App\\Controllers\\AdminApiController', 'createCategory']);
+$router->post('/api/admin/categories/update', ['App\\Controllers\\AdminApiController', 'updateCategory']);
+$router->post('/api/admin/categories/delete', ['App\\Controllers\\AdminApiController', 'deleteCategory']);
+$router->post('/api/admin/categories/sort', ['App\\Controllers\\AdminApiController', 'updateCategorySort']);
 
 // 访问统计 API
 $router->get('/api/admin/access-stats', ['App\\Controllers\\AdminApiController', 'getAccessStats']);
@@ -247,6 +288,10 @@ $router->get('/temp/{filename}', function($filename) {
     http_response_code(404);
     echo 'File not found';
 });
+
+// 单图短链路由
+$router->get('/i/{hash}', ['App\\Controllers\\ImageController', 'showByHash']);
+$router->get('/i/{hash}/info', ['App\\Controllers\\ImageController', 'showByHashInfo']);
 
 // 一次性安全令牌图片路由
 $router->get('/imgs/{token}', ['App\\Controllers\\ImageController', 'serveByToken']);

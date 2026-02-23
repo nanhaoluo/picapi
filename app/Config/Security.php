@@ -8,6 +8,7 @@ namespace App\Config;
  */
 class Security
 {
+    private static ?array $siteConfigCache = null;
     // ==================== 文件上传安全 ====================
     
     /**
@@ -131,9 +132,27 @@ class Security
     
     /**
      * 获取所有安全头部
+     * @param string|null $nonce CSP Nonce
      */
-    public static function getSecurityHeaders(): array
+    public static function getSecurityHeaders(?string $nonce = null): array
     {
+        $csp = self::CSP_HEADER;
+        
+        if ($nonce) {
+            // Inject nonce into script-src and style-src
+            foreach ($csp as &$policy) {
+                if (strpos($policy, "script-src") === 0) {
+                    $policy = str_replace("'unsafe-inline'", "'nonce-$nonce'", $policy);
+                    // Also ensure we don't have duplicate 'unsafe-inline' if it was there
+                }
+                if (strpos($policy, "style-src") === 0) {
+                    // Don't inject nonce into style-src: per CSP spec, nonce causes
+                    // 'unsafe-inline' to be ignored, breaking all inline style="" attributes
+                }
+            }
+            unset($policy); // Break reference
+        }
+
         $headers = [
             'X-Content-Type-Options' => 'nosniff',
             'X-Frame-Options' => 'DENY',
@@ -141,7 +160,7 @@ class Security
             'Strict-Transport-Security' => 'max-age=31536000; includeSubDomains',
             'Referrer-Policy' => 'strict-origin-when-cross-origin',
             'Permissions-Policy' => 'geolocation=(), microphone=(), camera=()',
-            'Content-Security-Policy' => implode('; ', self::CSP_HEADER)
+            'Content-Security-Policy' => implode('; ', $csp)
         ];
         
         return $headers;
@@ -154,26 +173,65 @@ class Security
      */
     public static function validatePath(string $path): bool
     {
-        // 规范化路径
         $realPath = realpath($path);
         if ($realPath === false) {
             return false;
         }
-        
-        // 检查禁止的模式
-        foreach (self::FORBIDDEN_PATH_PATTERNS as $pattern) {
-            if (preg_match($pattern, $path)) {
-                return false;
-            }
-        }
-        
-        // 检查是否在允许的目录内
+
         $publicDir = realpath(__DIR__ . '/../../public');
-        if (strpos($realPath, $publicDir) !== 0) {
+        if ($publicDir === false) {
+            return false;
+        }
+
+        $publicDir = rtrim($publicDir, DIRECTORY_SEPARATOR);
+        $realPath = rtrim($realPath, DIRECTORY_SEPARATOR);
+
+        if (strpos($realPath, $publicDir . DIRECTORY_SEPARATOR) !== 0) {
+            return false;
+        }
+
+        $relative = ltrim(substr($realPath, strlen($publicDir)), DIRECTORY_SEPARATOR);
+        if ($relative === '') {
+            return false;
+        }
+
+        $segments = explode(DIRECTORY_SEPARATOR, $relative);
+        $topDir = $segments[0] ?? '';
+        if (!in_array($topDir, self::ALLOWED_UPLOAD_DIRS, true)) {
             return false;
         }
         
         return true;
+    }
+
+    private static function loadSiteConfig(): array
+    {
+        if (self::$siteConfigCache !== null) {
+            return self::$siteConfigCache;
+        }
+
+        $configFile = __DIR__ . '/../../storage/config.php';
+        if (file_exists($configFile)) {
+            $config = require $configFile;
+            if (is_array($config)) {
+                self::$siteConfigCache = $config;
+                return $config;
+            }
+        }
+
+        self::$siteConfigCache = [];
+        return [];
+    }
+
+    public static function getMemoryLimit(?string $context = null): ?string
+    {
+        $config = self::loadSiteConfig();
+        $key = ($context === 'admin') ? 'admin_memory_limit' : 'memory_limit';
+        $limit = $config[$key] ?? null;
+        if (!is_string($limit) || $limit === '') {
+            return null;
+        }
+        return $limit;
     }
     
     /**
