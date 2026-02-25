@@ -131,24 +131,29 @@ const AdminSecurity = {
 			throw new Error('PEM公钥格式无效');
 		}
 
-		const pemContents = pem
-			.replace('-----BEGIN PUBLIC KEY-----', '')
-			.replace('-----END PUBLIC KEY-----', '')
-			.replace(/\s/g, '');
+		try {
+			const pemContents = pem
+				.replace('-----BEGIN PUBLIC KEY-----', '')
+				.replace('-----END PUBLIC KEY-----', '')
+				.replace(/\s/g, '');
 
-		if (pemContents.length === 0) {
-			throw new Error('PEM公钥内容为空');
+			if (pemContents.length === 0) {
+				throw new Error('PEM公钥内容为空');
+			}
+
+			const binaryDer = this.base64ToArrayBuffer(pemContents);
+
+			return await crypto.subtle.importKey(
+				'spki',
+				binaryDer,
+				{ name: 'RSA-OAEP', hash: 'SHA-256' },
+				true,
+				['encrypt']
+			);
+		} catch (error) {
+			console.error('导入公钥失败:', error);
+			throw new Error('公钥导入失败');
 		}
-
-		const binaryDer = this.base64ToArrayBuffer(pemContents);
-
-		return crypto.subtle.importKey(
-			'spki',
-			binaryDer,
-			{ name: 'RSA-OAEP', hash: 'SHA-256' },
-			true,
-			['encrypt']
-		);
 	},
 
 	/**
@@ -267,12 +272,17 @@ const AdminSecurity = {
 		if (!base64 || typeof base64 !== 'string') {
 			return new ArrayBuffer(0);
 		}
-		const binaryString = atob(base64);
-		const bytes = new Uint8Array(binaryString.length);
-		for (let i = 0; i < binaryString.length; i++) {
-			bytes[i] = binaryString.charCodeAt(i);
+		try {
+			const binaryString = atob(base64);
+			const bytes = new Uint8Array(binaryString.length);
+			for (let i = 0; i < binaryString.length; i++) {
+				bytes[i] = binaryString.charCodeAt(i);
+			}
+			return bytes.buffer;
+		} catch (error) {
+			console.error('Base64 解码失败:', error);
+			return new ArrayBuffer(0);
 		}
-		return bytes.buffer;
 	},
 
 	/**
@@ -294,11 +304,15 @@ const AdminSecurity = {
 	 * Cleanup expired token cache entries
 	 */
 	cleanupExpiredTokens() {
-		const now = Date.now();
-		for (const [tokenId, data] of this.rsaKeyCache.entries()) {
-			if (data.expiresAt < now) {
-				this.rsaKeyCache.delete(tokenId);
+		try {
+			const now = Date.now();
+			for (const [tokenId, data] of this.rsaKeyCache.entries()) {
+				if (data.expiresAt < now) {
+					this.rsaKeyCache.delete(tokenId);
+				}
 			}
+		} catch (error) {
+			console.error('清理过期令牌失败:', error);
 		}
 	}
 };

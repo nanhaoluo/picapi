@@ -112,15 +112,15 @@
 - [x] 7. Checkpoint - 确保后端核心改动通过
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 8. 统一日志语言为中文
-  - [-] 8.1 扫描所有 `Logger::` 调用，将英文日志消息改为中文
+- [x] 8. 统一日志语言为中文
+  - [x] 8.1 扫描所有 `Logger::` 调用，将英文日志消息改为中文
     - 保留技术术语英文原文（GD、Imagick、WebP、CSRF、RSA、SQL、HTTP 等）
     - 确保日志包含足够上下文信息（用户名、文件名、错误码）
     - 涉及文件：app/Controllers/、app/Services/、app/Core/ 下所有 PHP 文件
     - _Requirements: 9.1, 9.2, 9.3_
 
 - [ ] 9. 前端代码质量优化
-  - [~] 9.1 修复 `public/assets/js/admin-security.js` 代码质量
+  - [-] 9.1 修复 `public/assets/js/admin-security.js` 代码质量
     - var → const/let，== → ===，添加 try/catch 错误处理
     - _Requirements: 13.2, 13.3, 13.4_
   - [~] 9.2 修复 `public/assets/js/client-image-processor.js` 代码质量
