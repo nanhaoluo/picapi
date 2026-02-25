@@ -27,6 +27,9 @@ PicAPI.UserManager = {
             const search = searchEl?.value || '';
 
             const res = await fetch('/api/admin/users?page=' + page + '&limit=10&search=' + encodeURIComponent(search));
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
             const data = await res.json();
 
             this.users = (data.users || []).filter(u => u.role !== 'admin');
@@ -54,7 +57,7 @@ PicAPI.UserManager = {
 
             // Password display for first-login accounts
             let passwordDisplay = '';
-            if (u.first_login_reset_required == 1 && u.temp_password) {
+            if (u.first_login_reset_required === 1 && u.temp_password) {
                 passwordDisplay = ' <span style="color:#d32f2f;font-weight:bold;font-size:12px;margin-left:8px;background:#ffebee;padding:2px 6px;border-radius:4px;">密码：' + this.escapeHtml(u.temp_password) + '</span>';
             }
 
@@ -70,13 +73,13 @@ PicAPI.UserManager = {
                 : '';
 
             // Adaptive toggle
-            const adaptiveChecked = u.adaptive_enabled == 1 ? ' checked' : '';
+            const adaptiveChecked = u.adaptive_enabled === 1 ? ' checked' : '';
             const adaptiveToggle = '<label class="toggle-switch">' +
                 '<input type="checkbox" data-toggle="adaptive" data-user-id="' + uid + '"' + adaptiveChecked + '>' +
                 '<span class="toggle-slider"></span></label>';
 
             // Secure mode toggle
-            const secureChecked = u.secure_mode == 1 ? ' checked' : '';
+            const secureChecked = u.secure_mode === 1 ? ' checked' : '';
             const secureToggle = '<label class="toggle-switch">' +
                 '<input type="checkbox" data-toggle="secure-mode" data-user-id="' + uid + '"' + secureChecked + '>' +
                 '<span class="toggle-slider"></span></label>';
@@ -617,13 +620,19 @@ PicAPI.UserManager = {
         try {
             const res = await fetch('/api/admin/users/create', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
                 body: JSON.stringify({
                     username,
                     is_account: isAccount,
                     password: password
                 })
             });
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
             const data = await res.json();
 
             if (data.success) {
@@ -675,9 +684,15 @@ PicAPI.UserManager = {
         try {
             const res = await fetch('/api/admin/users/update', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
                 body: JSON.stringify({ id, username })
             });
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
             const data = await res.json();
 
             if (data.success) {
@@ -702,9 +717,15 @@ PicAPI.UserManager = {
         try {
             const res = await fetch('/api/admin/users/delete', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
                 body: JSON.stringify({ id })
             });
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
             const data = await res.json();
 
             if (data.success) {
@@ -724,16 +745,23 @@ PicAPI.UserManager = {
         try {
             const res = await fetch('/api/admin/users/impersonate', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': PicAPI.State?.csrfToken || '' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
                 body: JSON.stringify({ user_id: id })
             });
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
             const data = await res.json();
             if (data.success) {
                 location.href = '/dashboard';
             } else {
                 PicAPI.UI.showToast(data.error || '模拟登录失败', 'error');
             }
-        } catch (e) {
+        } catch (error) {
+            console.error('impersonateUser failed:', error);
             PicAPI.UI.showToast('网络错误', 'error');
         }
     },
@@ -744,9 +772,15 @@ PicAPI.UserManager = {
         try {
             const res = await fetch('/api/admin/users/status', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': PicAPI.State?.csrfToken || '' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
                 body: JSON.stringify({ id, status })
             });
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
             const data = await res.json();
             if (data.success) {
                 PicAPI.UI.showToast(status === 'suspended' ? '已禁用' : '已启用', 'success');
@@ -754,7 +788,8 @@ PicAPI.UserManager = {
             } else {
                 PicAPI.UI.showToast(data.error || '操作失败', 'error');
             }
-        } catch (e) {
+        } catch (error) {
+            console.error('toggleUserStatus failed:', error);
             PicAPI.UI.showToast('网络错误', 'error');
         }
     },
@@ -764,16 +799,23 @@ PicAPI.UserManager = {
         try {
             const res = await fetch('/api/admin/users/cleanup-deleted', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': PicAPI.State?.csrfToken || '' }
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                }
             });
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
             const data = await res.json();
             if (data.success) {
-                PicAPI.UI.showToast(`清理完成：${data.users_cleaned} 个用户，${data.images_deleted} 张图片`, 'success');
+                PicAPI.UI.showToast('清理完成：' + (data.users_cleaned || 0) + ' 个用户，' + (data.images_deleted || 0) + ' 张图片', 'success');
                 this.loadUsers(1);
             } else {
                 PicAPI.UI.showToast(data.error || '清理失败', 'error');
             }
-        } catch (e) {
+        } catch (error) {
+            console.error('cleanupDeletedUsers failed:', error);
             PicAPI.UI.showToast('网络错误', 'error');
         }
     },
@@ -816,9 +858,15 @@ PicAPI.UserManager = {
         try {
             const res = await fetch('/api/admin/users/batch', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+                },
                 body: JSON.stringify({ ids, action })
             });
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
             const data = await res.json();
             if (data.success) {
                 PicAPI.UI.showToast('批量操作成功，影响 ' + (data.affected || 0) + ' 个用户', 'success');
@@ -826,7 +874,8 @@ PicAPI.UserManager = {
             } else {
                 PicAPI.UI.showToast(data.error || '操作失败', 'error');
             }
-        } catch (e) {
+        } catch (error) {
+            console.error('batchAction failed:', error);
             PicAPI.UI.showToast('网络错误', 'error');
         }
     },

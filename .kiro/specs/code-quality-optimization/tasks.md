@@ -144,10 +144,10 @@
   - [x] 9.8 修复 `public/assets/js/admin/images.js` 代码质量
     - var → const/let，== → ===，API 响应错误检查
     - _Requirements: 13.2, 13.3, 13.4, 13.5_
-  - [-] 9.9 修复 `public/assets/js/admin/upload.js` 代码质量
+  - [x] 9.9 修复 `public/assets/js/admin/upload.js` 代码质量
     - var → const/let，== → ===，API 响应错误检查
     - _Requirements: 13.2, 13.3, 13.4, 13.5_
-  - [~] 9.10 修复 `public/assets/js/admin/users.js` 代码质量
+  - [-] 9.10 修复 `public/assets/js/admin/users.js` 代码质量
     - var → const/let，== → ===，API 响应错误检查
     - _Requirements: 13.2, 13.3, 13.4, 13.5_
   - [~] 9.11 修复 `public/assets/js/admin/security.js` 和 `security-hardening.js` 代码质量
