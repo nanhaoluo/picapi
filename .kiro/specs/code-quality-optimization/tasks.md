@@ -82,11 +82,11 @@
     - 确认 processZipEntry 有 beginTransaction/commit/rollback
     - 如缺失则补充事务保护逻辑
     - _Requirements: 12.4_
-  - [-] 5.4 编写 Property 8 属性测试：上传事务原子性
+  - [x] 5.4 编写 Property 8 属性测试：上传事务原子性
     - **Property 8: 上传事务原子性**
     - 模拟数据库失败，验证事务回滚且存储文件被清理
     - **Validates: Requirements 12.1, 12.2**
-  - [~] 5.5 编写 Property 6 属性测试：WebP 转换有效性
+  - [-] 5.5 编写 Property 6 属性测试：WebP 转换有效性
     - **Property 6: WebP 转换有效性**
     - 验证支持的图片格式转换后生成有效 WebP 文件
     - **Validates: Requirements 7.3**
