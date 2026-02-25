@@ -59,11 +59,11 @@
     - 确认 ImageController 不包含独立的 WebP 转换逻辑
     - 确认 AdminApiController 的 convertToWebP() 也委托给 ImageUploader
     - _Requirements: 7.1, 7.2, 7.3_
-  - [-] 4.4 编写 Property 3 属性测试：IP 限流正确性
+  - [x] 4.4 编写 Property 3 属性测试：IP 限流正确性
     - **Property 3: IP 限流正确性**
     - 验证超过阈值时返回 allowed: false，未超过时返回 allowed: true
     - **Validates: Requirements 3.3, 3.4**
-  - [~] 4.5 编写 Property 7 属性测试：随机图片方法行为等价
+  - [-] 4.5 编写 Property 7 属性测试：随机图片方法行为等价
     - **Property 7: 随机图片方法行为等价**
     - 验证重构后的方法通过公共方法产生与重构前相同的功能行为
     - **Validates: Requirements 8.4**
