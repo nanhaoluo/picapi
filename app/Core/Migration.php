@@ -158,13 +158,14 @@ class Migration
                 continue;
             }
             try {
-                $this->db->beginTransaction();
+                // DDL (CREATE/DROP TABLE) causes implicit commit in MySQL,
+                // so wrapping in transaction is unreliable. Execute directly.
                 call_user_func($handlers['up']);
                 $this->recordMigration($name, $batch);
-                $this->db->commit();
                 $results[$name] = true;
                 Logger::info("迁移执行成功: $name (batch $batch)");
             } catch (\Exception $e) {
+                // Safely end any dangling transaction from implicit DDL commit
                 if ($this->db->inTransaction()) {
                     $this->db->rollBack();
                 }
@@ -221,10 +222,9 @@ class Migration
                 continue;
             }
             try {
-                $this->db->beginTransaction();
+                // DDL causes implicit commit, no transaction wrapping
                 call_user_func($this->migrations[$name]['down']);
                 $this->removeMigration($name);
-                $this->db->commit();
                 $results[$name] = true;
                 Logger::info("迁移回滚成功: $name");
             } catch (\Exception $e) {

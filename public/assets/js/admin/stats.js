@@ -861,7 +861,17 @@ PicAPI.MigrationManager = {
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const data = await res.json();
             if (data.success) {
-                PicAPI.UI.showToast('迁移执行完成', 'success');
+                const s = data.summary;
+                if (s) {
+                    const parts = [];
+                    if (s.applied > 0) parts.push('执行 ' + s.applied + ' 个');
+                    if (s.skipped > 0) parts.push('跳过 ' + s.skipped + ' 个');
+                    if (s.failed > 0) parts.push('失败 ' + s.failed + ' 个');
+                    const msg = parts.length > 0 ? parts.join('，') : '无待执行迁移';
+                    PicAPI.UI.showToast(msg, s.failed > 0 ? 'warning' : 'success');
+                } else {
+                    PicAPI.UI.showToast('迁移执行完成', 'success');
+                }
                 this.loadStatus();
             } else {
                 PicAPI.UI.showToast(data.error || '执行失败', 'error');

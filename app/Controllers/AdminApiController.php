@@ -4587,8 +4587,9 @@ class AdminApiController extends Controller
             $migration = new \App\Core\Migration();
             $status = $migration->status();
             $this->json(['success' => true, 'migrations' => $status]);
-        } catch (\Exception $e) {
-            $this->json(['error' => '获取迁移状态失败: ' . $e->getMessage()], 500);
+        } catch (\Throwable $e) {
+            $result = \App\Core\DatabaseErrorHandler::handleException($e, '获取迁移状态', true);
+            $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -4601,9 +4602,30 @@ class AdminApiController extends Controller
         try {
             $migration = new \App\Core\Migration();
             $results = $migration->runAll();
-            $this->json(['success' => true, 'results' => $results]);
-        } catch (\Exception $e) {
-            $this->json(['error' => '执行迁移失败: ' . $e->getMessage()], 500);
+
+            // Check for any failures and build summary
+            $failed = array_filter($results, function ($v) {
+                return $v === false;
+            });
+            $applied = array_filter($results, function ($v) {
+                return $v === true;
+            });
+
+            $this->json([
+                'success' => true,
+                'results' => $results,
+                'summary' => [
+                    'applied' => count($applied),
+                    'skipped' => count(array_filter($results, function ($v) {
+                        return $v === 'skipped';
+                    })),
+                    'failed' => count($failed),
+                    'failed_names' => array_keys($failed),
+                ],
+            ]);
+        } catch (\Throwable $e) {
+            $result = \App\Core\DatabaseErrorHandler::handleException($e, '执行迁移', true);
+            $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -4613,19 +4635,21 @@ class AdminApiController extends Controller
     public function rollbackMigration()
     {
         $this->checkAuth();
-        $data = json_decode(file_get_contents('php://input'), true);
-        $name = $data['name'] ?? null;
+        $raw = file_get_contents('php://input');
+        $data = $raw !== false ? json_decode($raw, true) : null;
+        $name = is_array($data) ? ($data['name'] ?? null) : null;
 
         try {
             $migration = new \App\Core\Migration();
-            if ($name) {
+            if ($name !== null && is_string($name) && $name !== '') {
                 $results = $migration->rollbackOne($name);
             } else {
                 $results = $migration->rollback();
             }
             $this->json(['success' => true, 'results' => $results]);
-        } catch (\Exception $e) {
-            $this->json(['error' => '回滚失败: ' . $e->getMessage()], 500);
+        } catch (\Throwable $e) {
+            $result = \App\Core\DatabaseErrorHandler::handleException($e, '回滚迁移', true);
+            $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
