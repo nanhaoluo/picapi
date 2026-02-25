@@ -113,6 +113,10 @@ PicAPI.Security = {
 				return;
 			}
 
+			if (!res.ok) {
+				throw new Error('HTTP ' + res.status);
+			}
+
 			const data = await res.json();
 			if (!data.success && !data.token_id) {
 				throw new Error(data.error || 'SSL握手失败');
@@ -2067,6 +2071,9 @@ PicAPI.Security = {
 						encrypted_password: encrypted.encrypted_password
 					})
 				});
+				if (!res.ok) {
+					throw new Error('HTTP ' + res.status);
+				}
 				const data = await res.json();
 				if (data.success) {
 					PicAPI.UI.showToast('管理员创建成功', 'success');
@@ -2175,6 +2182,9 @@ PicAPI.Security = {
 						encrypted_password: encrypted.encrypted_password
 					})
 				});
+				if (!res.ok) {
+					throw new Error('HTTP ' + res.status);
+				}
 				const data = await res.json();
 				if (data.success) {
 					PicAPI.UI.showToast('密码已重置', 'success');
@@ -2237,6 +2247,9 @@ PicAPI.Security = {
 						encrypted_password: encrypted.encrypted_password
 					})
 				});
+				if (!res.ok) {
+					throw new Error('HTTP ' + res.status);
+				}
 				const data = await res.json();
 				if (data.success) {
 					PicAPI.UI.showToast('管理员已删除', 'success');
