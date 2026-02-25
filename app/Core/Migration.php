@@ -170,8 +170,7 @@ class Migration
                 }
                 $results[$name] = false;
                 Logger::error("迁移执行失败: $name - " . $e->getMessage());
-                // 遇到失败停止后续迁移
-                break;
+                // 继续执行后续迁移，不因单个失败阻断全部
             }
         }
 

@@ -385,7 +385,27 @@ function upgradeDatabase(PDO $pdo): void
     ];
     checkAndAddColumns($pdo, 'api_keys', $apiKeyCols);
 
-    // 5. Add missing columns to 'api_access_logs' table
+    // 5. Create api_access_logs table and add missing columns
+    $pdo->exec("CREATE TABLE IF NOT EXISTS api_access_logs (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL COMMENT '分类用户ID',
+        endpoint VARCHAR(32) NOT NULL COMMENT '端点(random/adaptive)',
+        ip VARCHAR(45) NOT NULL,
+        ua VARCHAR(512) NOT NULL DEFAULT '',
+        referer VARCHAR(1024) NOT NULL DEFAULT '',
+        browser VARCHAR(64) NOT NULL DEFAULT '' COMMENT '浏览器/客户端名称',
+        device_type VARCHAR(16) NOT NULL DEFAULT '' COMMENT '设备类型(mobile/tablet/desktop/bot)',
+        referer_domain VARCHAR(255) NOT NULL DEFAULT '' COMMENT '来源域名',
+        image_type VARCHAR(16) NOT NULL DEFAULT '' COMMENT 'pc/mobile',
+        image_hash CHAR(64) DEFAULT NULL COMMENT '命中的图片哈希',
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_access_user_date (user_id, created_at),
+        INDEX idx_access_date (created_at),
+        INDEX idx_access_ip (ip, created_at),
+        INDEX idx_access_browser (browser, created_at),
+        INDEX idx_access_referer_domain (referer_domain, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
     $logCols = [
         'browser' => "VARCHAR(64) NOT NULL DEFAULT '' COMMENT '浏览器/客户端名称'",
         'device_type' => "VARCHAR(16) NOT NULL DEFAULT '' COMMENT '设备类型(mobile/tablet/desktop/bot)'",
@@ -478,6 +498,68 @@ function upgradeDatabase(PDO $pdo): void
         PRIMARY KEY (album_id, image_id),
         CONSTRAINT fk_album_images_album FOREIGN KEY (album_id) REFERENCES albums(id) ON DELETE CASCADE,
         CONSTRAINT fk_album_images_image FOREIGN KEY (image_id) REFERENCES images(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    // 10. Create quota system tables (plans, redeem_codes, subscriptions, usage_daily)
+    $pdo->exec("CREATE TABLE IF NOT EXISTS plans (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(50) NOT NULL,
+        slug VARCHAR(50) NOT NULL UNIQUE,
+        storage_limit BIGINT NOT NULL DEFAULT 1073741824 COMMENT '存储限制(字节)',
+        bandwidth_limit BIGINT NOT NULL DEFAULT 10737418240 COMMENT '月流量限制(字节)',
+        upload_limit INT NOT NULL DEFAULT 100 COMMENT '每日上传次数',
+        api_limit INT NOT NULL DEFAULT 1000 COMMENT '每日API调用次数',
+        duration_days INT NOT NULL DEFAULT 30 COMMENT '有效天数',
+        is_default TINYINT(1) DEFAULT 0 COMMENT '是否为默认免费套餐',
+        is_active TINYINT(1) DEFAULT 1,
+        sort_order INT DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    // Insert default plans (idempotent)
+    $pdo->exec("INSERT IGNORE INTO plans (name, slug, storage_limit, bandwidth_limit, upload_limit, api_limit, duration_days, is_default, sort_order) VALUES
+        ('免费版', 'free', 104857600, 1073741824, 20, 200, 0, 1, 0),
+        ('基础版', 'basic', 1073741824, 10737418240, 100, 1000, 30, 0, 1),
+        ('专业版', 'pro', 10737418240, 107374182400, 500, 5000, 30, 0, 2)");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS redeem_codes (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        code VARCHAR(32) NOT NULL UNIQUE,
+        plan_id INT NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'unused' COMMENT 'unused/used/expired/disabled',
+        generated_by INT NOT NULL,
+        redeemed_by INT NULL,
+        redeemed_at TIMESTAMP NULL,
+        expires_at TIMESTAMP NULL COMMENT '卡密过期时间',
+        batch_no VARCHAR(32) DEFAULT NULL COMMENT '批次号',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_code (code),
+        KEY idx_status (status),
+        KEY idx_batch (batch_no)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS subscriptions (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        plan_id INT NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'active' COMMENT 'active/expired',
+        started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        expires_at TIMESTAMP NULL COMMENT 'NULL表示永不过期(免费版)',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_user (user_id),
+        KEY idx_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS usage_daily (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        date DATE NOT NULL,
+        upload_count INT NOT NULL DEFAULT 0,
+        upload_bytes BIGINT NOT NULL DEFAULT 0,
+        bandwidth_bytes BIGINT NOT NULL DEFAULT 0,
+        api_calls INT NOT NULL DEFAULT 0,
+        UNIQUE KEY uk_user_date (user_id, date),
+        KEY idx_date (date)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 }
 
