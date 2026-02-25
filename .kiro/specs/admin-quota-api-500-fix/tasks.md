@@ -93,7 +93,7 @@
     - _Preservation: Business logic errors (400/404) still handled by existing business logic checks before DB operations_
     - _Requirements: 2.1, 2.2, 2.3, 2.11_
 
-  - [-] 3.4 Fix UserApiController.php - Replace catch blocks in 10 quota and category endpoints
+  - [x] 3.4 Fix UserApiController.php - Replace catch blocks in 10 quota and category endpoints
     - 替换以下用户端点的 catch 块，改用 DatabaseErrorHandler (isAdmin: false):
       - 配额端点: `redeemCode()`, `getQuotaInfo()`, `getUsageHistory()`, `getRedeemHistory()` (4 个)
       - 分类端点: `getCategories()`, `createCategory()`, `updateCategory()`, `deleteCategory()`, `toggleCategory()`, `sortCategories()` (6 个)
@@ -104,7 +104,7 @@
     - _Preservation: Normal user operations return same responses as before_
     - _Requirements: 2.4, 2.9, 2.11_
 
-  - [~] 3.5 Fix UserApiController.php - Fix checkUploadQuota() silent exception swallowing
+  - [-] 3.5 Fix UserApiController.php - Fix checkUploadQuota() silent exception swallowing
     - 修改 `checkUploadQuota()` 的 catch 块:
       - 使用 `DatabaseErrorHandler::isTableNotFound($e)` 区分异常类型
       - 表不存在 (42S02): `Logger::warning('配额系统表未创建，配额检查已跳过: ' . $e->getMessage())` + `return true`（降级放行，保持核心上传功能不中断）

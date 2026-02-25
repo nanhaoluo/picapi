@@ -128,8 +128,14 @@ class UserApiController extends Controller
 
             return true;
         } catch (\Throwable $e) {
-            Logger::error('配额检查失败: ' . $e->getMessage());
-            return true; // 检查失败时放行
+            if (DatabaseErrorHandler::isTableNotFound($e)) {
+                Logger::warning('配额系统表未创建，配额检查已跳过: ' . $e->getMessage());
+            } elseif (DatabaseErrorHandler::isConnectionError($e)) {
+                Logger::error('数据库连接失败，配额检查已跳过: ' . $e->getMessage());
+            } else {
+                Logger::error('配额检查异常: ' . $e->getMessage());
+            }
+            return true; // 降级放行，保持核心上传功能不中断
         }
     }
 
