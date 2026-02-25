@@ -163,7 +163,7 @@
     - var → const/let，== → ===
     - _Requirements: 13.3, 13.4_
 
-- [-] 10. Final Checkpoint - 全部测试通过，代码质量验证
+- [x] 10. Final Checkpoint - 全部测试通过，代码质量验证
   - Ensure all tests pass, ask the user if questions arise.
 
 ## Notes
