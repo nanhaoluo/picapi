@@ -68,7 +68,7 @@
     - 验证重构后的方法通过公共方法产生与重构前相同的功能行为
     - **Validates: Requirements 8.4**
 
-- [ ] 5. 流式上传与事务保护
+- [x] 5. 流式上传与事务保护
   - [x] 5.1 验证 `ImageUploader::processImageFile()` 使用 `putStream()` 流式上传
     - 确认使用 fopen/fclose 而非 file_get_contents
     - 确认 finally 块中释放文件句柄
@@ -86,25 +86,25 @@
     - **Property 8: 上传事务原子性**
     - 模拟数据库失败，验证事务回滚且存储文件被清理
     - **Validates: Requirements 12.1, 12.2**
-  - [-] 5.5 编写 Property 6 属性测试：WebP 转换有效性
+  - [x] 5.5 编写 Property 6 属性测试：WebP 转换有效性
     - **Property 6: WebP 转换有效性**
     - 验证支持的图片格式转换后生成有效 WebP 文件
     - **Validates: Requirements 7.3**
 
 - [ ] 6. SecurityMiddleware 概率清理与依赖清理
-  - [~] 6.1 验证 `SecurityMiddleware::checkFirewallCleanup()` 概率触发与去重
+  - [x] 6.1 验证 `SecurityMiddleware::checkFirewallCleanup()` 概率触发与去重
     - 确认 mt_rand(1, 200) 概率触发
     - 确认 self::$cleanupChecked 静态标志防重复
     - 确认 try/catch 捕获异常不影响请求
     - _Requirements: 6.1, 6.2, 6.3_
-  - [~] 6.2 验证 `composer.json` 的 autoload.files 不包含 `stubs/Imagick.php`
+  - [x] 6.2 验证 `composer.json` 的 autoload.files 不包含 `stubs/Imagick.php`
     - 如存在则移除
     - _Requirements: 10.1, 10.2_
-  - [~] 6.3 验证 `AdminApiController` 无 `require_once autoload.php` 兜底代码
+  - [x] 6.3 验证 `AdminApiController` 无 `require_once autoload.php` 兜底代码
     - 如存在则移除
     - 确认 public/index.php 入口文件正确加载 autoload
     - _Requirements: 11.1, 11.2_
-  - [~] 6.4 编写 Property 5 属性测试：防火墙清理概率触发与去重
+  - [-] 6.4 编写 Property 5 属性测试：防火墙清理概率触发与去重
     - **Property 5: 防火墙清理概率触发与去重**
     - 验证同一请求内多次调用最多执行一次清理
     - **Validates: Requirements 6.1, 6.2**
