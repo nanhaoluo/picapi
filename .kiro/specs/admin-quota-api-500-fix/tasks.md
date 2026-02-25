@@ -104,7 +104,7 @@
     - _Preservation: Normal user operations return same responses as before_
     - _Requirements: 2.4, 2.9, 2.11_
 
-  - [-] 3.5 Fix UserApiController.php - Fix checkUploadQuota() silent exception swallowing
+  - [x] 3.5 Fix UserApiController.php - Fix checkUploadQuota() silent exception swallowing
     - 修改 `checkUploadQuota()` 的 catch 块:
       - 使用 `DatabaseErrorHandler::isTableNotFound($e)` 区分异常类型
       - 表不存在 (42S02): `Logger::warning('配额系统表未创建，配额检查已跳过: ' . $e->getMessage())` + `return true`（降级放行，保持核心上传功能不中断）
@@ -117,7 +117,7 @@
     - _Preservation: When tables exist, checkUploadQuota() returns same boolean result based on actual quota logic_
     - _Requirements: 2.5_
 
-  - [~] 3.6 Verify bug condition exploration test now passes
+  - [x] 3.6 Verify bug condition exploration test now passes
     - **Property 1: Expected Behavior** - 表缺失时端点返回 503 + 迁移提示
     - **IMPORTANT**: Re-run the SAME test from task 1 - do NOT write a new test
     - The test from task 1 encodes the expected behavior
@@ -131,13 +131,13 @@
     - **EXPECTED OUTCOME**: Test PASSES (confirms bug is fixed)
     - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 2.10, 2.11, 2.12_
 
-  - [~] 3.7 Verify preservation tests still pass
+  - [x] 3.7 Verify preservation tests still pass
     - **Property 2: Preservation** - 正常数据库状态下端点行为不变
     - **IMPORTANT**: Re-run the SAME tests from task 2 - do NOT write new tests
     - Run preservation property tests from step 2
     - **EXPECTED OUTCOME**: Tests PASS (confirms no regressions)
     - Confirm all tests still pass after fix (no regressions)
 
-- [~] 4. Checkpoint - Ensure all tests pass
+- [-] 4. Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
   - Run full test suite to confirm no regressions across the codebase.

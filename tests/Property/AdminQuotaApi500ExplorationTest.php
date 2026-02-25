@@ -75,7 +75,6 @@ class AdminQuotaApi500ExplorationTest extends TestCase
 		$exception = new \PDOException($message, 0);
 		// PDOException 的 code 是字符串类型的 SQLSTATE
 		$ref = new \ReflectionProperty(\Exception::class, 'code');
-		$ref->setAccessible(true);
 		$ref->setValue($exception, '42S02');
 		return $exception;
 	}
