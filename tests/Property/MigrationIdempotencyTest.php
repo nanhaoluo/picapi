@@ -10,75 +10,76 @@ use Eris\Generators;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Property 2: Migration 执行幂等性
+ * Property 2: Migration repair() 幂等性
  *
  * Validates: Requirements 2.4
  *
- * Tests the core idempotency logic of Migration::runAll():
- * Given a set of already-executed migrations, calling the migration filter
- * logic again should not re-execute any already-completed migration.
+ * Tests the core idempotency logic of Migration::repair():
+ * Given a set of already-existing tables/columns, calling the diff-based
+ * repair logic should only add missing pieces and never duplicate.
  *
  * Since Migration depends on a real database, we extract and test the core
- * filtering algorithm: in_array($name, $executed, true) skip logic.
+ * diff algorithm: "existing vs schema" filtering logic.
  */
 class MigrationIdempotencyTest extends TestCase
 {
 	use TestTrait;
 
 	/**
-	 * All known migration names from Migration::registerMigrations()
+	 * All known table names from Migration schema definition.
 	 */
-	private const ALL_MIGRATIONS = [
-		'add_is_account_field',
-		'update_api_keys_table',
-		'create_user_quotas_table',
-		'update_images_table',
-		'create_gallery_tables',
-		'create_categories_table',
-		'add_user_status_field',
-		'create_quota_system_tables',
-		'add_image_dimensions',
-		'add_user_adaptive_and_secure',
-		'add_user_quota_and_token',
-		'create_access_logs_table',
-		'create_performance_indexes',
+	private const ALL_TABLES = [
+		'users',
+		'images',
+		'api_keys',
+		'api_access_logs',
+		'tags',
+		'image_tags',
+		'rate_limits',
+		'categories',
+		'user_quotas',
+		'galleries',
+		'albums',
+		'album_images',
+		'plans',
+		'redeem_codes',
+		'subscriptions',
+		'usage_daily',
 	];
 
 	/**
-	 * Simulate the core runAll() filtering logic.
+	 * Simulate the core repair() diff logic for table creation.
 	 *
-	 * This replicates the exact algorithm from Migration::runAll():
-	 *   $executed = $this->getExecuted();
-	 *   foreach ($this->migrations as $name => $handlers) {
-	 *       if (in_array($name, $executed, true)) { skip }
-	 *       else { execute }
+	 * This replicates the algorithm from Migration::repair():
+	 *   foreach ($schema as $table => $def) {
+	 *       if (!$this->tableExists($table)) { create }
 	 *   }
 	 *
-	 * @param string[] $allMigrations  All registered migration names
-	 * @param string[] $executed       Already-executed migration names
-	 * @return string[] Names of migrations that would be executed
+	 * @param string[] $allTables     All schema-defined table names
+	 * @param string[] $existing      Already-existing table names
+	 * @return string[] Names of tables that would be created
 	 */
-	private function simulateRunAll(array $allMigrations, array $executed): array
+	private function simulateRepair(array $allTables, array $existing): array
 	{
-		$toExecute = [];
-		foreach ($allMigrations as $name) {
-			if (in_array($name, $executed, true)) {
+		$toCreate = [];
+		foreach ($allTables as $name) {
+			if (in_array($name, $existing, true)) {
 				continue;
 			}
-			$toExecute[] = $name;
+			$toCreate[] = $name;
 		}
-		return $toExecute;
+		return $toCreate;
 	}
 
 	/**
-	 * Generator: random subset of migration names (simulates "already executed" set)
+	 * Generator: random subset of table names (simulates "already existing" set)
 	 */
-	private function migrationSubsetGenerator(): \Eris\Generator
+	private function tableSubsetGenerator(): \Eris\Generator
 	{
 		return Generators::map(
 			function (array $flags): array {
 				$subset = [];
-				foreach (self::ALL_MIGRATIONS as $i => $name) {
+				foreach (self::ALL_TABLES as $i => $name) {
 					if ($flags[$i] ?? false) {
 						$subset[] = $name;
 					}
@@ -86,42 +87,37 @@ class MigrationIdempotencyTest extends TestCase
 				return $subset;
 			},
 			Generators::tuple(
-				...array_fill(0, count(self::ALL_MIGRATIONS), Generators::elements(true, false))
+				...array_fill(0, count(self::ALL_TABLES), Generators::elements(true, false))
 			)
 		);
 	}
 
 	/**
-	 * Property: After executing migrations, calling runAll() again produces
-	 * zero new migrations to execute (idempotency).
-	 *
-	 * For any subset of already-executed migrations:
-	 *   1. First call: determines which migrations to run (the complement set)
-	 *   2. After "executing" those, the executed set becomes ALL_MIGRATIONS
-	 *   3. Second call: should return empty array (nothing to execute)
+	 * Property: After repair creates missing tables, calling repair() again
+	 * produces zero new tables to create (idempotency).
 	 *
 	 * **Validates: Requirements 2.4**
 	 */
-	public function testRunAllIsIdempotent(): void
+	public function testRepairIsIdempotent(): void
 	{
 		$this->limitTo(100)
-			->forAll($this->migrationSubsetGenerator())
-			->then(function (array $alreadyExecuted): void {
-				// First pass: determine what would be executed
-				$firstRun = $this->simulateRunAll(self::ALL_MIGRATIONS, $alreadyExecuted);
+			->forAll($this->tableSubsetGenerator())
+			->then(function (array $alreadyExisting): void {
+				// First pass: determine what would be created
+				$firstRun = $this->simulateRepair(self::ALL_TABLES, $alreadyExisting);
 
-				// After first pass, all executed = already + newly executed
-				$allExecuted = array_merge($alreadyExecuted, $firstRun);
+				// After first pass, all existing = already + newly created
+				$allExisting = array_merge($alreadyExisting, $firstRun);
 
-				// Second pass: should execute nothing (idempotency)
-				$secondRun = $this->simulateRunAll(self::ALL_MIGRATIONS, $allExecuted);
+				// Second pass: should create nothing (idempotency)
+				$secondRun = $this->simulateRepair(self::ALL_TABLES, $allExisting);
 
 				$this->assertSame(
 					[],
 					$secondRun,
 					sprintf(
-						'runAll() should be idempotent. Already executed: [%s], first run executed: [%s], but second run wants to execute: [%s]',
-						implode(', ', $alreadyExecuted),
+						'repair() should be idempotent. Already existing: [%s], first run created: [%s], but second run wants to create: [%s]',
+						implode(', ', $alreadyExisting),
 						implode(', ', $firstRun),
 						implode(', ', $secondRun)
 					)
@@ -130,79 +126,72 @@ class MigrationIdempotencyTest extends TestCase
 	}
 
 	/**
-	 * Property: The union of "already executed" and "to execute" always equals
-	 * the full migration set (no migrations are lost or duplicated).
-	 *
-	 * For any subset of already-executed migrations:
-	 *   executed ∪ toExecute = ALL_MIGRATIONS (as sets)
-	 *   executed ∩ toExecute = ∅ (no overlap)
+	 * Property: The union of "existing" and "to create" always equals
+	 * the full table set (no tables are lost or duplicated).
 	 *
 	 * **Validates: Requirements 2.4**
 	 */
-	public function testExecutedAndPendingPartitionAllMigrations(): void
+	public function testExistingAndPendingPartitionAllTables(): void
 	{
 		$this->limitTo(100)
-			->forAll($this->migrationSubsetGenerator())
-			->then(function (array $alreadyExecuted): void {
-				$toExecute = $this->simulateRunAll(self::ALL_MIGRATIONS, $alreadyExecuted);
+			->forAll($this->tableSubsetGenerator())
+			->then(function (array $alreadyExisting): void {
+				$toCreate = $this->simulateRepair(self::ALL_TABLES, $alreadyExisting);
 
-				// No overlap between executed and pending
-				$overlap = array_intersect($alreadyExecuted, $toExecute);
+				// No overlap
+				$overlap = array_intersect($alreadyExisting, $toCreate);
 				$this->assertSame(
 					[],
 					$overlap,
 					sprintf(
-						'Executed and pending must not overlap. Overlap: [%s]',
+						'Existing and pending must not overlap. Overlap: [%s]',
 						implode(', ', $overlap)
 					)
 				);
 
-				// Union should equal all migrations
-				$union = array_unique(array_merge($alreadyExecuted, $toExecute));
+				// Union should equal all tables
+				$union = array_unique(array_merge($alreadyExisting, $toCreate));
 				sort($union);
-				$allSorted = self::ALL_MIGRATIONS;
+				$allSorted = self::ALL_TABLES;
 				sort($allSorted);
 
 				$this->assertSame(
 					$allSorted,
 					$union,
-					'Union of executed and pending must equal all migrations'
+					'Union of existing and pending must equal all tables'
 				);
 			});
 	}
 
 	/**
-	 * Property: When all migrations are already executed, runAll() executes nothing.
-	 *
-	 * This is the boundary case: if every migration is in the executed list,
-	 * the result must be empty.
+	 * Property: When all tables exist, repair() creates nothing.
 	 *
 	 * **Validates: Requirements 2.4**
 	 */
-	public function testAllExecutedMeansNothingToRun(): void
+	public function testAllExistingMeansNothingToCreate(): void
 	{
-		$result = $this->simulateRunAll(self::ALL_MIGRATIONS, self::ALL_MIGRATIONS);
+		$result = $this->simulateRepair(self::ALL_TABLES, self::ALL_TABLES);
 
 		$this->assertSame(
 			[],
 			$result,
-			'When all migrations are executed, runAll() should execute nothing'
+			'When all tables exist, repair() should create nothing'
 		);
 	}
 
 	/**
-	 * Property: When no migrations are executed, runAll() executes all of them.
+	 * Property: When no tables exist, repair() creates all of them.
 	 *
 	 * **Validates: Requirements 2.4**
 	 */
-	public function testNoneExecutedMeansAllToRun(): void
+	public function testNoneExistingMeansAllToCreate(): void
 	{
-		$result = $this->simulateRunAll(self::ALL_MIGRATIONS, []);
+		$result = $this->simulateRepair(self::ALL_TABLES, []);
 
 		$this->assertSame(
-			self::ALL_MIGRATIONS,
+			self::ALL_TABLES,
 			$result,
-			'When no migrations are executed, runAll() should execute all'
+			'When no tables exist, repair() should create all'
 		);
 	}
 }
