@@ -31,18 +31,31 @@ class ClientImageProcessor {
 	 * 检测 WebP 支持
 	 */
 	checkWebPSupport() {
-		const canvas = document.createElement('canvas');
-		canvas.width = 1;
-		canvas.height = 1;
-		return canvas.toDataURL('image/webp').indexOf('data:image/webp') === 0;
+		try {
+			const canvas = document.createElement('canvas');
+			canvas.width = 1;
+			canvas.height = 1;
+			return canvas.toDataURL('image/webp').indexOf('data:image/webp') === 0;
+		} catch (error) {
+			console.error('[客户端] WebP 支持检测失败:', error);
+			return false;
+		}
 	}
 
 	/**
 	 * 主处理函数 - 压缩并转换为 WebP
 	 */
 	async processImage(file, options = {}) {
+		if (!file) {
+			return {
+				success: false,
+				error: '文件参数不能为空',
+				fallbackToServer: true
+			};
+		}
+
 		const capabilities = this.detectCapabilities();
-		
+
 		if (!capabilities.canvas || !capabilities.webp) {
 			return {
 				success: false,
@@ -56,20 +69,20 @@ class ClientImageProcessor {
 
 			// 1. 读取图片
 			const img = await this.loadImage(file);
-			
+
 			// 2. 计算目标尺寸
 			const dimensions = this.calculateDimensions(img.width, img.height, options.type);
-			
+
 			// 3. 压缩并转换为 WebP
 			const result = await this.compressToWebP(img, dimensions, options);
-			
+
 			if (!result.success) {
 				return result;
 			}
 
 			// 4. 计算哈希
 			const hash = await this.calculateHash(result.blob);
-			
+
 			// 5. 创建新文件对象
 			const processedFile = new File([result.blob], `${hash}.webp`, {
 				type: 'image/webp'
@@ -103,6 +116,11 @@ class ClientImageProcessor {
 	 */
 	loadImage(file) {
 		return new Promise((resolve, reject) => {
+			if (!file) {
+				reject(new Error('文件参数不能为空'));
+				return;
+			}
+
 			const img = new Image();
 			const url = URL.createObjectURL(file);
 
@@ -153,6 +171,13 @@ class ClientImageProcessor {
 		const canvas = document.createElement('canvas');
 		const ctx = canvas.getContext('2d');
 
+		if (!ctx) {
+			return {
+				success: false,
+				error: 'Canvas 2D 上下文创建失败'
+			};
+		}
+
 		canvas.width = dimensions.target.width;
 		canvas.height = dimensions.target.height;
 
@@ -163,10 +188,10 @@ class ClientImageProcessor {
 
 		// 尝试不同质量级别
 		const qualities = [0.92, 0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25];
-		
+
 		for (const quality of qualities) {
 			const blob = await this.canvasToBlob(canvas, 'image/webp', quality);
-			
+
 			if (blob.size <= this.maxSize && blob.size >= this.minSize) {
 				return {
 					success: true,
@@ -191,13 +216,13 @@ class ClientImageProcessor {
 		for (const scale of scales) {
 			const scaledWidth = Math.round(dimensions.target.width * scale);
 			const scaledHeight = Math.round(dimensions.target.height * scale);
-			
+
 			canvas.width = scaledWidth;
 			canvas.height = scaledHeight;
 			ctx.drawImage(img, 0, 0, scaledWidth, scaledHeight);
 
 			const blob = await this.canvasToBlob(canvas, 'image/webp', 0.75);
-			
+
 			if (blob.size <= this.maxAllowedSize && blob.size >= this.minSize) {
 				return {
 					success: true,
@@ -219,17 +244,21 @@ class ClientImageProcessor {
 	 */
 	canvasToBlob(canvas, type, quality) {
 		return new Promise((resolve, reject) => {
-			canvas.toBlob(
-				(blob) => {
-					if (blob) {
-						resolve(blob);
-					} else {
-						reject(new Error('Canvas 转换失败'));
-					}
-				},
-				type,
-				quality
-			);
+			try {
+				canvas.toBlob(
+					(blob) => {
+						if (blob) {
+							resolve(blob);
+						} else {
+							reject(new Error('Canvas 转换失败'));
+						}
+					},
+					type,
+					quality
+				);
+			} catch (error) {
+				reject(new Error('Canvas toBlob 调用失败: ' + error.message));
+			}
 		});
 	}
 
@@ -237,30 +266,49 @@ class ClientImageProcessor {
 	 * 计算 SHA-256 哈希
 	 */
 	async calculateHash(blob) {
-		const arrayBuffer = await blob.arrayBuffer();
-		const hashBuffer = await crypto.subtle.digest('SHA-256', arrayBuffer);
-		const hashArray = Array.from(new Uint8Array(hashBuffer));
-		return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+		try {
+			const arrayBuffer = await blob.arrayBuffer();
+			const hashBuffer = await crypto.subtle.digest('SHA-256', arrayBuffer);
+			const hashArray = Array.from(new Uint8Array(hashBuffer));
+			return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+		} catch (error) {
+			console.error('[客户端] 哈希计算失败:', error);
+			// 降级为时间戳+随机数
+			return Date.now().toString(36) + Math.random().toString(36).substring(2);
+		}
 	}
 
 	/**
 	 * 批量处理图片
 	 */
 	async processBatch(files, options = {}, onProgress = null) {
+		if (!files || files.length === 0) {
+			return [];
+		}
+
 		const results = [];
 		const total = files.length;
 
 		for (let i = 0; i < total; i++) {
 			const file = files[i];
-			const result = await this.processImage(file, options);
-			results.push(result);
+			try {
+				const result = await this.processImage(file, options);
+				results.push(result);
+			} catch (error) {
+				console.error(`[客户端] 批量处理第 ${i + 1} 个文件失败:`, error);
+				results.push({
+					success: false,
+					error: error.message,
+					fallbackToServer: true
+				});
+			}
 
 			if (onProgress) {
 				onProgress({
 					current: i + 1,
 					total: total,
 					file: file.name,
-					result: result
+					result: results[results.length - 1]
 				});
 			}
 		}
@@ -272,6 +320,10 @@ class ClientImageProcessor {
 	 * 分片上传大文件
 	 */
 	async uploadLargeFile(file, uploadUrl, options = {}) {
+		if (!file || !uploadUrl) {
+			throw new Error('文件和上传地址不能为空');
+		}
+
 		const totalChunks = Math.ceil(file.size / this.chunkSize);
 		const uploadId = this.generateUploadId();
 
@@ -285,17 +337,22 @@ class ClientImageProcessor {
 			const formData = new FormData();
 			formData.append('chunk', chunk);
 			formData.append('uploadId', uploadId);
-			formData.append('chunkIndex', i);
-			formData.append('totalChunks', totalChunks);
+			formData.append('chunkIndex', i.toString());
+			formData.append('totalChunks', totalChunks.toString());
 			formData.append('fileName', file.name);
 
-			const response = await fetch(uploadUrl, {
-				method: 'POST',
-				body: formData
-			});
+			try {
+				const response = await fetch(uploadUrl, {
+					method: 'POST',
+					body: formData
+				});
 
-			if (!response.ok) {
-				throw new Error(`分片 ${i + 1}/${totalChunks} 上传失败`);
+				if (!response.ok) {
+					throw new Error(`HTTP ${response.status}`);
+				}
+			} catch (error) {
+				console.error(`[分片上传] 分片 ${i + 1}/${totalChunks} 上传失败:`, error);
+				throw new Error(`分片 ${i + 1}/${totalChunks} 上传失败: ${error.message}`);
 			}
 
 			if (options.onProgress) {
@@ -314,24 +371,37 @@ class ClientImageProcessor {
 	 * 生成上传 ID
 	 */
 	generateUploadId() {
-		return Date.now().toString(36) + Math.random().toString(36).substr(2);
+		return Date.now().toString(36) + Math.random().toString(36).substring(2);
 	}
 
 	/**
 	 * 预览图片
 	 */
 	async generatePreview(file, maxWidth = 300) {
-		const img = await this.loadImage(file);
-		const canvas = document.createElement('canvas');
-		const ctx = canvas.getContext('2d');
+		if (!file) {
+			throw new Error('文件参数不能为空');
+		}
 
-		const ratio = Math.min(maxWidth / img.width, maxWidth / img.height);
-		canvas.width = Math.round(img.width * ratio);
-		canvas.height = Math.round(img.height * ratio);
+		try {
+			const img = await this.loadImage(file);
+			const canvas = document.createElement('canvas');
+			const ctx = canvas.getContext('2d');
 
-		ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+			if (!ctx) {
+				throw new Error('Canvas 2D 上下文创建失败');
+			}
 
-		return canvas.toDataURL('image/jpeg', 0.8);
+			const ratio = Math.min(maxWidth / img.width, maxWidth / img.height);
+			canvas.width = Math.round(img.width * ratio);
+			canvas.height = Math.round(img.height * ratio);
+
+			ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+			return canvas.toDataURL('image/jpeg', 0.8);
+		} catch (error) {
+			console.error('[客户端] 预览生成失败:', error);
+			throw error;
+		}
 	}
 }
 

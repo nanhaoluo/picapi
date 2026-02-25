@@ -120,10 +120,10 @@
     - _Requirements: 9.1, 9.2, 9.3_
 
 - [ ] 9. 前端代码质量优化
-  - [-] 9.1 修复 `public/assets/js/admin-security.js` 代码质量
+  - [x] 9.1 修复 `public/assets/js/admin-security.js` 代码质量
     - var → const/let，== → ===，添加 try/catch 错误处理
     - _Requirements: 13.2, 13.3, 13.4_
-  - [~] 9.2 修复 `public/assets/js/client-image-processor.js` 代码质量
+  - [-] 9.2 修复 `public/assets/js/client-image-processor.js` 代码质量
     - var → const/let，== → ===，添加 try/catch 错误处理
     - _Requirements: 13.2, 13.3, 13.4_
   - [~] 9.3 修复 `public/assets/js/optimized-uploader.js` 代码质量
