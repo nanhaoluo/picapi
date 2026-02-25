@@ -708,12 +708,12 @@ class ImageUploader
             try {
                 $this->storage->putStream($targetWebpRel, $webpStream);
             } catch (\Throwable $e) {
-                fclose($webpStream);
                 @unlink($tempWebP);
                 Logger::error("保存 WebP 到存储失败: $targetWebpRel - " . $e->getMessage());
                 return ['success' => false, 'error' => '保存文件失败'];
+            } finally {
+                fclose($webpStream);
             }
-            fclose($webpStream);
             
             // 最终大小
             $finalSize = filesize($tempWebP);

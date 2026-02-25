@@ -46,7 +46,7 @@
 - [x] 3. Checkpoint - 确保架构基础验证通过
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 4. ImageController 重构：限流、随机图片公共方法、WebP 委托
+- [x] 4. ImageController 重构：限流、随机图片公共方法、WebP 委托
   - [x] 4.1 验证 `adaptive()` 方法使用 Firewall SQLite 限流，无 session_start()
     - 确认 `checkIpRateLimit()` 基于 Firewall 实现
     - 确认返回 429 状态码当请求超限
@@ -63,13 +63,13 @@
     - **Property 3: IP 限流正确性**
     - 验证超过阈值时返回 allowed: false，未超过时返回 allowed: true
     - **Validates: Requirements 3.3, 3.4**
-  - [-] 4.5 编写 Property 7 属性测试：随机图片方法行为等价
+  - [x] 4.5 编写 Property 7 属性测试：随机图片方法行为等价
     - **Property 7: 随机图片方法行为等价**
     - 验证重构后的方法通过公共方法产生与重构前相同的功能行为
     - **Validates: Requirements 8.4**
 
 - [ ] 5. 流式上传与事务保护
-  - [~] 5.1 验证 `ImageUploader::processImageFile()` 使用 `putStream()` 流式上传
+  - [-] 5.1 验证 `ImageUploader::processImageFile()` 使用 `putStream()` 流式上传
     - 确认使用 fopen/fclose 而非 file_get_contents
     - 确认 finally 块中释放文件句柄
     - _Requirements: 5.1, 5.2, 5.3, 5.4_
