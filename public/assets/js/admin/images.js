@@ -44,6 +44,18 @@ window.PicAPI.Images = {
         this.resetSelection();
     },
 
+    // Reset selection state
+    resetSelection() {
+        this.selectedImages.clear();
+        this.isSelectMode = false;
+        const btn = document.getElementById('select-btn');
+        if (btn) {
+            btn.textContent = '多选';
+            btn.classList.remove('btn-active');
+        }
+        this.renderSelectionToolbar();
+    },
+
     async loadImages(page) {
         try {
             const ts = Date.now();
@@ -706,11 +718,13 @@ window.PicAPI.Images = {
             toolbar.innerHTML = `
                 <div class="selection-count">已选择 <span id="selection-num">0</span> 项</div>
                 <div class="selection-actions">
-                    <button class="btn btn-sm" onclick="PicAPI.Images.toggleSelectMode()">取消</button>
-                    <button class="btn btn-sm btn-danger" onclick="PicAPI.Images.batchDeleteSelected()">删除选中</button>
+                    <button class="btn btn-sm" id="selection-cancel-btn">取消</button>
+                    <button class="btn btn-sm btn-danger" id="selection-delete-btn">删除选中</button>
                 </div>
             `;
             document.body.appendChild(toolbar);
+            toolbar.querySelector('#selection-cancel-btn')?.addEventListener('click', () => this.toggleSelectMode());
+            toolbar.querySelector('#selection-delete-btn')?.addEventListener('click', () => this.batchDeleteSelected());
         }
         
         const numEl = document.getElementById('selection-num');

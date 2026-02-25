@@ -187,7 +187,7 @@ PicAPI.Quota = {
         }
 
         try {
-            const data = await PicAPI.API.post('/api/admin/redeem-codes/generate', {
+            const data = await PicAPI.API.post('/api/admin/redeem/generate', {
                 plan_id: parseInt(planId), count, expires_at: expiresAt
             });
             if (!data.success) throw new Error(data.error || 'Unknown error');
@@ -222,7 +222,7 @@ PicAPI.Quota = {
             const params = new URLSearchParams({ page: this.currentPage, limit: this.pageSize });
             if (status) params.set('status', status);
             if (search) params.set('search', search);
-            const data = await PicAPI.API.get('/api/admin/redeem-codes?' + params);
+            const data = await PicAPI.API.get('/api/admin/redeem/list?' + params);
             if (!data.success) throw new Error(data.error || 'Unknown error');
             this.renderCodes(data.codes || []);
             this.renderCodesPagination(data.total || 0);
@@ -278,7 +278,7 @@ PicAPI.Quota = {
     async disableCode(id) {
         if (!confirm('确定禁用此卡密？')) return;
         try {
-            const data = await PicAPI.API.post('/api/admin/redeem-codes/disable', { id });
+            const data = await PicAPI.API.post('/api/admin/redeem/disable', { id });
             if (!data.success) throw new Error(data.error || 'Unknown error');
             PicAPI.UI.showToast('卡密已禁用', 'success');
             this.loadCodes();
@@ -291,7 +291,7 @@ PicAPI.Quota = {
     // ========== Redeem Stats ==========
     async loadStats() {
         try {
-            const data = await PicAPI.API.get('/api/admin/redeem-codes/stats');
+            const data = await PicAPI.API.get('/api/admin/redeem/stats');
             if (!data.success) throw new Error(data.error || 'Unknown error');
             const s = data.stats || {};
             const setEl = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
@@ -308,7 +308,7 @@ PicAPI.Quota = {
     // ========== Usage Stats (Admin) ==========
     async loadUsageStats() {
         try {
-            const data = await PicAPI.API.get('/api/admin/usage-stats');
+            const data = await PicAPI.API.get('/api/admin/usage/stats');
             if (!data.success) return;
             this.renderTopUsers(data.top_users || []);
             this.renderUsageChart(data.global_daily || []);

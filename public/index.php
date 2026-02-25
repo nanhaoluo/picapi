@@ -223,6 +223,7 @@ $router->get('/api/admin/redeem/list', ['App\Controllers\AdminApiController', 'g
 $router->post('/api/admin/redeem/disable', ['App\Controllers\AdminApiController', 'disableRedeemCode']);
 $router->get('/api/admin/redeem/stats', ['App\Controllers\AdminApiController', 'getRedeemStats']);
 $router->get('/api/admin/usage/stats', ['App\Controllers\AdminApiController', 'getUsageStats']);
+$router->get('/api/admin/access-stats', ['App\Controllers\AdminApiController', 'getAccessStats']);
 
 // 管理后台预览（不参与速率限制，不记录访问日志）
 $router->get('/imgadmin/preview/{username}/{type}', ['App\\Controllers\\ImageController', 'previewRandom']);
