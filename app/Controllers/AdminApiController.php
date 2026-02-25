@@ -10,6 +10,7 @@ use App\Core\Queue;
 use App\Core\SecurityMiddleware;
 use App\Config\Security;
 use App\Services\ImageUploader;
+use App\Core\DatabaseErrorHandler;
 
 class AdminApiController extends Controller
 {
@@ -3937,24 +3938,29 @@ class AdminApiController extends Controller
             $userId = (int)$_GET['user_id'];
         }
 
-        $log = new \App\Models\ApiAccessLog();
-        $summary = $log->getSummary($userId, $period);
-        $byEndpoint = $log->getByEndpoint($userId, $period);
-        $trend = $log->getDailyTrend($userId);
-        $topIPs = $log->getTopIPs($userId, $period);
-        $topBrowsers = $log->getTopBrowsers($userId, $period);
-        $deviceStats = $log->getDeviceStats($userId, $period);
-        $topReferers = $log->getTopReferers($userId, $period);
+        try {
+            $log = new \App\Models\ApiAccessLog();
+            $summary = $log->getSummary($userId, $period);
+            $byEndpoint = $log->getByEndpoint($userId, $period);
+            $trend = $log->getDailyTrend($userId);
+            $topIPs = $log->getTopIPs($userId, $period);
+            $topBrowsers = $log->getTopBrowsers($userId, $period);
+            $deviceStats = $log->getDeviceStats($userId, $period);
+            $topReferers = $log->getTopReferers($userId, $period);
 
-        $this->json([
-            'summary' => $summary,
-            'by_endpoint' => $byEndpoint,
-            'trend' => $trend,
-            'top_ips' => $topIPs,
-            'top_browsers' => $topBrowsers,
-            'device_stats' => $deviceStats,
-            'top_referers' => $topReferers,
-        ]);
+            $this->json([
+                'summary' => $summary,
+                'by_endpoint' => $byEndpoint,
+                'trend' => $trend,
+                'top_ips' => $topIPs,
+                'top_browsers' => $topBrowsers,
+                'device_stats' => $deviceStats,
+                'top_referers' => $topReferers,
+            ]);
+        } catch (\Throwable $e) {
+            $result = DatabaseErrorHandler::handleException($e, '获取访问统计', true);
+            $this->json(['error' => $result['message']], $result['statusCode']);
+        }
     }
 
     /**
@@ -3979,16 +3985,21 @@ class AdminApiController extends Controller
             $userId = (int)$_GET['user_id'];
         }
 
-        $log = new \App\Models\ApiAccessLog();
-        $logs = $log->getList($limit, $offset, $userId, $period);
-        $total = $log->countList($userId, $period);
+        try {
+            $log = new \App\Models\ApiAccessLog();
+            $logs = $log->getList($limit, $offset, $userId, $period);
+            $total = $log->countList($userId, $period);
 
-        $this->json([
-            'logs' => $logs,
-            'total' => $total,
-            'page' => $page,
-            'pages' => $total > 0 ? (int)ceil($total / $limit) : 0,
-        ]);
+            $this->json([
+                'logs' => $logs,
+                'total' => $total,
+                'page' => $page,
+                'pages' => $total > 0 ? (int)ceil($total / $limit) : 0,
+            ]);
+        } catch (\Throwable $e) {
+            $result = DatabaseErrorHandler::handleException($e, '获取访问日志', true);
+            $this->json(['error' => $result['message']], $result['statusCode']);
+        }
     }
 
     /**
@@ -4004,10 +4015,15 @@ class AdminApiController extends Controller
         $data = json_decode(file_get_contents('php://input'), true);
         $days = isset($data['days']) ? max(1, (int)$data['days']) : 30;
 
-        $log = new \App\Models\ApiAccessLog();
-        $deleted = $log->cleanup($days);
+        try {
+            $log = new \App\Models\ApiAccessLog();
+            $deleted = $log->cleanup($days);
 
-        $this->json(['success' => true, 'deleted' => $deleted]);
+            $this->json(['success' => true, 'deleted' => $deleted]);
+        } catch (\Throwable $e) {
+            $result = DatabaseErrorHandler::handleException($e, '清理访问日志', true);
+            $this->json(['error' => $result['message']], $result['statusCode']);
+        }
     }
 
     // --- 自适应开关 API ---
@@ -4427,8 +4443,13 @@ class AdminApiController extends Controller
             $this->json(['error' => '缺少 user_id'], 400);
             return;
         }
-        $catModel = new \App\Models\Category();
-        $this->json(['categories' => $catModel->getByUser($userId)]);
+        try {
+            $catModel = new \App\Models\Category();
+            $this->json(['categories' => $catModel->getByUser($userId)]);
+        } catch (\Throwable $e) {
+            $result = DatabaseErrorHandler::handleException($e, '获取分类列表', true);
+            $this->json(['error' => $result['message']], $result['statusCode']);
+        }
     }
 
     public function createCategory()
@@ -4456,13 +4477,18 @@ class AdminApiController extends Controller
             $this->json(['error' => 'slug 只能包含字母、数字、下划线和连字符'], 400);
             return;
         }
-        $catModel = new \App\Models\Category();
-        if ($catModel->findByUserAndSlug($userId, $slug)) {
-            $this->json(['error' => '该 slug 已存在'], 409);
-            return;
+        try {
+            $catModel = new \App\Models\Category();
+            if ($catModel->findByUserAndSlug($userId, $slug)) {
+                $this->json(['error' => '该 slug 已存在'], 409);
+                return;
+            }
+            $ok = $catModel->create($userId, $name, $slug, $description, $isPublic);
+            $this->json($ok ? ['success' => true] : ['error' => '创建失败'], $ok ? 200 : 500);
+        } catch (\Throwable $e) {
+            $result = DatabaseErrorHandler::handleException($e, '创建分类', true);
+            $this->json(['error' => $result['message']], $result['statusCode']);
         }
-        $ok = $catModel->create($userId, $name, $slug, $description, $isPublic);
-        $this->json($ok ? ['success' => true] : ['error' => '创建失败'], $ok ? 200 : 500);
     }
 
     public function updateCategory()
@@ -4485,9 +4511,14 @@ class AdminApiController extends Controller
             $this->json(['error' => '缺少必填字段'], 400);
             return;
         }
-        $catModel = new \App\Models\Category();
-        $ok = $catModel->update($id, $name, $description, $isPublic);
-        $this->json($ok ? ['success' => true] : ['error' => '更新失败'], $ok ? 200 : 500);
+        try {
+            $catModel = new \App\Models\Category();
+            $ok = $catModel->update($id, $name, $description, $isPublic);
+            $this->json($ok ? ['success' => true] : ['error' => '更新失败'], $ok ? 200 : 500);
+        } catch (\Throwable $e) {
+            $result = DatabaseErrorHandler::handleException($e, '更新分类', true);
+            $this->json(['error' => $result['message']], $result['statusCode']);
+        }
     }
 
     public function deleteCategory()
@@ -4506,9 +4537,14 @@ class AdminApiController extends Controller
             $this->json(['error' => '缺少分类ID'], 400);
             return;
         }
-        $catModel = new \App\Models\Category();
-        $ok = $catModel->delete($id);
-        $this->json($ok ? ['success' => true] : ['error' => '删除失败'], $ok ? 200 : 500);
+        try {
+            $catModel = new \App\Models\Category();
+            $ok = $catModel->delete($id);
+            $this->json($ok ? ['success' => true] : ['error' => '删除失败'], $ok ? 200 : 500);
+        } catch (\Throwable $e) {
+            $result = DatabaseErrorHandler::handleException($e, '删除分类', true);
+            $this->json(['error' => $result['message']], $result['statusCode']);
+        }
     }
 
     public function updateCategorySort()
@@ -4527,11 +4563,16 @@ class AdminApiController extends Controller
             $this->json(['error' => '缺少排序数据'], 400);
             return;
         }
-        $catModel = new \App\Models\Category();
-        foreach ($items as $item) {
-            $catModel->updateSortOrder((int)($item['id'] ?? 0), (int)($item['sort_order'] ?? 0));
+        try {
+            $catModel = new \App\Models\Category();
+            foreach ($items as $item) {
+                $catModel->updateSortOrder((int)($item['id'] ?? 0), (int)($item['sort_order'] ?? 0));
+            }
+            $this->json(['success' => true]);
+        } catch (\Throwable $e) {
+            $result = DatabaseErrorHandler::handleException($e, '更新分类排序', true);
+            $this->json(['error' => $result['message']], $result['statusCode']);
         }
-        $this->json(['success' => true]);
     }
 
     // ─── 迁移管理 ───────────────────────────────────────────

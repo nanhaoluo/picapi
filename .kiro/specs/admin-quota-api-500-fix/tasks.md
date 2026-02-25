@@ -46,7 +46,7 @@
 
 - [ ] 3. Fix: 创建 DatabaseErrorHandler 并修复 28 个端点的数据库异常处理
 
-  - [-] 3.1 Create `app/Core/DatabaseErrorHandler.php` utility class
+  - [x] 3.1 Create `app/Core/DatabaseErrorHandler.php` utility class
     - 创建 `DatabaseErrorHandler` 类，包含以下静态方法和常量：
     - `TABLE_MIGRATION_MAP` 常量: plans/redeem_codes/subscriptions/usage_daily → create_quota_system_tables, api_access_logs → create_access_logs_table, categories → create_categories_table
     - `isTableNotFound(\Throwable $e): bool` — 检测 SQLSTATE 42S02（同时检查 `$e->getCode()` 和异常消息中的 SQLSTATE 模式）
@@ -64,7 +64,7 @@
     - _Preservation: Non-42S02 exceptions and normal DB operations unaffected_
     - _Requirements: 2.10, 2.11, 2.12_
 
-  - [~] 3.2 Fix AdminApiController.php - Add try/catch to 8 unprotected methods
+  - [-] 3.2 Fix AdminApiController.php - Add try/catch to 8 unprotected methods
     - 为以下 8 个完全没有 try/catch 的方法添加 try/catch + DatabaseErrorHandler:
       - 访问日志: `getAccessStats()`, `getAccessLogs()`, `cleanupAccessLogs()` (3 个)
       - 管理员分类: `getCategories()`, `createCategory()`, `updateCategory()`, `deleteCategory()`, `updateCategorySort()` (5 个)
