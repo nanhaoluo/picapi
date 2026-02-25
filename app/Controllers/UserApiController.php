@@ -10,6 +10,7 @@ use App\Models\Category;
 use App\Models\Subscription;
 use App\Models\UsageDaily;
 use App\Core\Logger;
+use App\Core\DatabaseErrorHandler;
 use App\Services\ImageUploader;
 
 class UserApiController extends Controller
@@ -284,8 +285,8 @@ class UserApiController extends Controller
             $categories = (new Category())->getByUser($userId);
             $this->json(['status' => 'success', 'data' => $categories]);
         } catch (\Throwable $e) {
-            Logger::error("获取分类列表失败: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => '获取分类列表失败'], 500);
+            $result = DatabaseErrorHandler::handleException($e, '获取分类列表', false);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -321,8 +322,8 @@ class UserApiController extends Controller
             $catModel->create($userId, $name, $slug, $description, $isPublic);
             $this->json(['status' => 'success']);
         } catch (\Throwable $e) {
-            Logger::error("创建分类失败: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => '创建失败'], 500);
+            $result = DatabaseErrorHandler::handleException($e, '创建分类', false);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -350,8 +351,8 @@ class UserApiController extends Controller
             $catModel->update((int)$id, $name, $description, $isPublic);
             $this->json(['status' => 'success']);
         } catch (\Throwable $e) {
-            Logger::error("更新分类失败: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => '更新失败'], 500);
+            $result = DatabaseErrorHandler::handleException($e, '更新分类', false);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -377,8 +378,8 @@ class UserApiController extends Controller
             $catModel->delete((int)$id);
             $this->json(['status' => 'success']);
         } catch (\Throwable $e) {
-            Logger::error("删除分类失败: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => '删除失败'], 500);
+            $result = DatabaseErrorHandler::handleException($e, '删除分类', false);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -402,8 +403,8 @@ class UserApiController extends Controller
             $catModel->update((int)$id, $cat['name'], $cat['description'] ?? '', $newPublic);
             $this->json(['status' => 'success', 'data' => ['is_public' => $newPublic]]);
         } catch (\Throwable $e) {
-            Logger::error("切换分类状态失败: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => '操作失败'], 500);
+            $result = DatabaseErrorHandler::handleException($e, '切换分类状态', false);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -427,8 +428,8 @@ class UserApiController extends Controller
             }
             $this->json(['status' => 'success']);
         } catch (\Throwable $e) {
-            Logger::error("分类排序失败: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => '排序失败'], 500);
+            $result = DatabaseErrorHandler::handleException($e, '排序分类', false);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -593,8 +594,8 @@ class UserApiController extends Controller
                 ]
             ]);
         } catch (\Throwable $e) {
-            Logger::error("兑换码使用失败: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => '兑换失败'], 500);
+            $result = DatabaseErrorHandler::handleException($e, '兑换卡密', false);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -636,8 +637,8 @@ class UserApiController extends Controller
                 ]
             ]);
         } catch (\Throwable $e) {
-            Logger::error("获取配额信息失败: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => '获取失败'], 500);
+            $result = DatabaseErrorHandler::handleException($e, '获取配额信息', false);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -656,8 +657,8 @@ class UserApiController extends Controller
             $history = $usageModel->getRecentDays($userId, $days);
             $this->json(['status' => 'success', 'data' => $history]);
         } catch (\Throwable $e) {
-            Logger::error("获取用量历史失败: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => '获取失败'], 500);
+            $result = DatabaseErrorHandler::handleException($e, '获取用量历史', false);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -674,8 +675,8 @@ class UserApiController extends Controller
             $history = $subModel->getHistory($userId, 20);
             $this->json(['status' => 'success', 'data' => $history]);
         } catch (\Throwable $e) {
-            Logger::error("获取兑换历史失败: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => '获取失败'], 500);
+            $result = DatabaseErrorHandler::handleException($e, '获取兑换历史', false);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 }

@@ -75,7 +75,7 @@
     - _Preservation: Normal DB operations return same 200 responses as before_
     - _Requirements: 2.6, 2.7, 2.8, 2.9_
 
-  - [-] 3.3 Fix AdminApiController.php - Replace catch blocks in 9 quota endpoints
+  - [x] 3.3 Fix AdminApiController.php - Replace catch blocks in 9 quota endpoints
     - 替换以下 9 个配额端点的 catch 块，改用 DatabaseErrorHandler:
       - `getPlans()`, `createPlan()`, `updatePlan()`, `deletePlan()`
       - `generateRedeemCodes()`, `getRedeemCodes()`, `disableRedeemCode()`
@@ -93,7 +93,7 @@
     - _Preservation: Business logic errors (400/404) still handled by existing business logic checks before DB operations_
     - _Requirements: 2.1, 2.2, 2.3, 2.11_
 
-  - [~] 3.4 Fix UserApiController.php - Replace catch blocks in 10 quota and category endpoints
+  - [-] 3.4 Fix UserApiController.php - Replace catch blocks in 10 quota and category endpoints
     - 替换以下用户端点的 catch 块，改用 DatabaseErrorHandler (isAdmin: false):
       - 配额端点: `redeemCode()`, `getQuotaInfo()`, `getUsageHistory()`, `getRedeemHistory()` (4 个)
       - 分类端点: `getCategories()`, `createCategory()`, `updateCategory()`, `deleteCategory()`, `toggleCategory()`, `sortCategories()` (6 个)
