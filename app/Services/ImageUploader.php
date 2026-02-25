@@ -676,6 +676,7 @@ class ImageUploader
             $relUploadDir = $username . '/' . $type;
             
             $keepOriginal = (int)($user['keep_original'] ?? 0);
+            $origRelPath = null;
             
             // 保存原图逻辑
             if ($keepOriginal) {
@@ -737,6 +738,14 @@ class ImageUploader
                     $this->storage->delete($targetWebpRel);
                 } catch (\Throwable $ignored) {
                     Logger::warning('事务回滚后清理存储文件失败: ' . $targetWebpRel);
+                }
+                // 回滚原图文件（如有）
+                if ($origRelPath !== null) {
+                    try {
+                        $this->storage->delete($origRelPath);
+                    } catch (\Throwable $ignored) {
+                        Logger::warning('事务回滚后清理原图文件失败: ' . $origRelPath);
+                    }
                 }
                 Logger::error('上传事务失败: ' . $e->getMessage());
                 return ['success' => false, 'error' => '保存失败'];

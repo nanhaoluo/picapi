@@ -69,11 +69,11 @@
     - **Validates: Requirements 8.4**
 
 - [ ] 5. 流式上传与事务保护
-  - [-] 5.1 验证 `ImageUploader::processImageFile()` 使用 `putStream()` 流式上传
+  - [x] 5.1 验证 `ImageUploader::processImageFile()` 使用 `putStream()` 流式上传
     - 确认使用 fopen/fclose 而非 file_get_contents
     - 确认 finally 块中释放文件句柄
     - _Requirements: 5.1, 5.2, 5.3, 5.4_
-  - [~] 5.2 验证 `processImageFile()` 的事务保护（beginTransaction/commit/rollback）
+  - [-] 5.2 验证 `processImageFile()` 的事务保护（beginTransaction/commit/rollback）
     - 确认数据库操作包裹在事务中
     - 确认失败时 rollback 并清理存储文件
     - 确认清理失败时记录 warning 日志含文件路径
