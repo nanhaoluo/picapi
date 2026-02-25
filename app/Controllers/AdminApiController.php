@@ -4594,33 +4594,28 @@ class AdminApiController extends Controller
     }
 
     /**
-     * 执行所有待运行的迁移
+     * 执行数据库差异修复
      */
     public function runMigrations()
     {
         $this->checkAuth();
         try {
             $migration = new \App\Core\Migration();
-            $results = $migration->runAll();
+            $results = $migration->repair();
 
-            // Check for any failures and build summary
-            $failed = array_filter($results, function ($v) {
-                return $v === false;
-            });
-            $applied = array_filter($results, function ($v) {
-                return $v === true;
-            });
+            $totalChanges = count($results['created'] ?? [])
+                + count($results['columns_added'] ?? [])
+                + count($results['indexes_added'] ?? [])
+                + count($results['data_migrated'] ?? []);
 
             $this->json([
                 'success' => true,
                 'results' => $results,
                 'summary' => [
-                    'applied' => count($applied),
-                    'skipped' => count(array_filter($results, function ($v) {
-                        return $v === 'skipped';
-                    })),
-                    'failed' => count($failed),
-                    'failed_names' => array_keys($failed),
+                    'applied' => $totalChanges,
+                    'skipped' => 0,
+                    'failed' => count($results['errors'] ?? []),
+                    'failed_names' => $results['errors'] ?? [],
                 ],
             ]);
         } catch (\Throwable $e) {
@@ -4630,27 +4625,15 @@ class AdminApiController extends Controller
     }
 
     /**
-     * 回滚最近一批迁移
+     * 回滚迁移（声明式架构不支持回滚）
      */
     public function rollbackMigration()
     {
         $this->checkAuth();
-        $raw = file_get_contents('php://input');
-        $data = $raw !== false ? json_decode($raw, true) : null;
-        $name = is_array($data) ? ($data['name'] ?? null) : null;
-
-        try {
-            $migration = new \App\Core\Migration();
-            if ($name !== null && is_string($name) && $name !== '') {
-                $results = $migration->rollbackOne($name);
-            } else {
-                $results = $migration->rollback();
-            }
-            $this->json(['success' => true, 'results' => $results]);
-        } catch (\Throwable $e) {
-            $result = \App\Core\DatabaseErrorHandler::handleException($e, '回滚迁移', true);
-            $this->json(['error' => $result['message']], $result['statusCode']);
-        }
+        $this->json([
+            'success' => false,
+            'error' => '声明式架构不支持回滚操作，请通过数据库管理工具手动处理',
+        ]);
     }
 
     // ─── 套餐管理 ───────────────────────────────────────────

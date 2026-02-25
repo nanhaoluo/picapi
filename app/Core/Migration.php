@@ -87,6 +87,71 @@ class Migration
 	}
 
 	/**
+	 * Get schema status: for each table, report whether it exists and any missing columns/indexes.
+	 *
+	 * @return array<int, array{name: string, exists: bool, missing_columns: string[], missing_indexes: string[]}>
+	 */
+	public function status(): array
+	{
+		$status = [];
+		foreach ($this->schema as $table => $def) {
+			$entry = [
+				'name' => $table,
+				'exists' => $this->tableExists($table),
+				'missing_columns' => [],
+				'missing_indexes' => [],
+			];
+
+			if ($entry['exists']) {
+				$entry['missing_columns'] = $this->getMissingColumns($table, $def);
+				$entry['missing_indexes'] = $this->getMissingIndexes($table, $def);
+			}
+
+			$status[] = $entry;
+		}
+		return $status;
+	}
+
+	/**
+	 * Get list of missing columns for a table.
+	 */
+	private function getMissingColumns(string $table, array $def): array
+	{
+		$columns = $def['columns'] ?? [];
+		if (empty($columns)) {
+			return [];
+		}
+
+		$existing = $this->getExistingColumns($table);
+		$missing = [];
+		foreach ($columns as $col => $definition) {
+			if (!in_array($col, $existing, true)) {
+				$missing[] = $col;
+			}
+		}
+		return $missing;
+	}
+
+	/**
+	 * Get list of missing indexes for a table.
+	 */
+	private function getMissingIndexes(string $table, array $def): array
+	{
+		$indexes = $def['indexes'] ?? [];
+		if (empty($indexes)) {
+			return [];
+		}
+
+		$missing = [];
+		foreach ($indexes as $indexName => $sql) {
+			if (!$this->indexExists($table, $indexName)) {
+				$missing[] = $indexName;
+			}
+		}
+		return $missing;
+	}
+
+	/**
 	 * Repair a single table: create if missing, add missing columns and indexes.
 	 */
 	private function repairTable(string $table, array $def, array &$result): void

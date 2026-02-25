@@ -829,25 +829,45 @@ PicAPI.MigrationManager = {
 
     render(migrations, tbody) {
         if (!migrations.length) {
-            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:20px;">暂无迁移</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:20px;">暂无数据表</td></tr>';
             return;
         }
         tbody.innerHTML = '';
         migrations.forEach(m => {
             const tr = document.createElement('tr');
-            const statusBadge = m.ran
-                ? '<span style="color:var(--md-success,#2e7d32);font-weight:600;">✓ 已执行</span>'
-                : '<span style="color:var(--on-surface-variant);">○ 待执行</span>';
+            const missingCols = m.missing_columns || [];
+            const missingIdx = m.missing_indexes || [];
+            const hasMissing = missingCols.length > 0 || missingIdx.length > 0;
+
+            let statusBadge;
+            if (!m.exists) {
+                statusBadge = '<span style="color:var(--md-error,#d32f2f);font-weight:600;">✗ 缺失</span>';
+            } else if (hasMissing) {
+                statusBadge = '<span style="color:var(--md-warning,#ed6c02);font-weight:600;">⚠ 需修复</span>';
+            } else {
+                statusBadge = '<span style="color:var(--md-success,#2e7d32);font-weight:600;">✓ 正常</span>';
+            }
+
+            let details = '-';
+            if (!m.exists) {
+                details = '表不存在';
+            } else if (hasMissing) {
+                const parts = [];
+                if (missingCols.length > 0) {
+                    parts.push('缺失字段: ' + missingCols.join(', '));
+                }
+                if (missingIdx.length > 0) {
+                    parts.push('缺失索引: ' + missingIdx.join(', '));
+                }
+                details = this.esc(parts.join('；'));
+            }
+
             tr.innerHTML =
                 '<td style="font-family:monospace;font-size:13px;">' + this.esc(m.name) + '</td>' +
                 '<td>' + statusBadge + '</td>' +
-                '<td>' + (m.batch ?? '-') + '</td>' +
-                '<td style="font-size:12px;">' + (m.executed_at ? this.esc(m.executed_at) : '-') + '</td>' +
-                '<td>' + (m.ran ? '<button class="btn btn-sm btn-danger" data-rollback="' + this.esc(m.name) + '">回滚</button>' : '-') + '</td>';
+                '<td style="font-size:12px;">' + details + '</td>' +
+                '<td>-</td>';
             tbody.appendChild(tr);
-        });
-        tbody.querySelectorAll('[data-rollback]').forEach(btn => {
-            btn.addEventListener('click', () => this.rollbackOne(btn.dataset.rollback));
         });
     },
 
