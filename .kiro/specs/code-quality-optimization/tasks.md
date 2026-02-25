@@ -119,7 +119,7 @@
     - 涉及文件：app/Controllers/、app/Services/、app/Core/ 下所有 PHP 文件
     - _Requirements: 9.1, 9.2, 9.3_
 
-- [ ] 9. 前端代码质量优化
+- [x] 9. 前端代码质量优化
   - [x] 9.1 修复 `public/assets/js/admin-security.js` 代码质量
     - var → const/let，== → ===，添加 try/catch 错误处理
     - _Requirements: 13.2, 13.3, 13.4_
@@ -159,11 +159,11 @@
   - [x] 9.13 修复 `public/assets/js/admin/quota.js`、`stats.js`、`image-compress.js` 代码质量
     - var → const/let，== → ===，API 响应错误检查
     - _Requirements: 13.2, 13.3, 13.4, 13.5_
-  - [-] 9.14 修复 `public/assets/js/admin/theme.js`、`animations.js`、`particles.js`、`icons.js`、`appearance.js`、`crypto.js` 代码质量
+  - [x] 9.14 修复 `public/assets/js/admin/theme.js`、`animations.js`、`particles.js`、`icons.js`、`appearance.js`、`crypto.js` 代码质量
     - var → const/let，== → ===
     - _Requirements: 13.3, 13.4_
 
-- [ ] 10. Final Checkpoint - 全部测试通过，代码质量验证
+- [-] 10. Final Checkpoint - 全部测试通过，代码质量验证
   - Ensure all tests pass, ask the user if questions arise.
 
 ## Notes

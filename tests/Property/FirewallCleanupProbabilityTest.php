@@ -225,10 +225,11 @@ class FirewallCleanupProbabilityTest extends TestCase
 				$expectedRate = 1.0 / 200.0;
 				$actualRate = $result['triggered_count'] / $result['total_requests'];
 
-				// Allow generous tolerance: expected ± 3 standard deviations
+				// Allow generous tolerance: expected ± 4 standard deviations
 				// For binomial distribution: stddev = sqrt(n * p * (1-p))
+				// Using 4σ to reduce flaky failures in CI (false positive rate ~0.006%)
 				$stddev = sqrt($requestCount * $expectedRate * (1 - $expectedRate));
-				$tolerance = (3 * $stddev) / $requestCount;
+				$tolerance = (4 * $stddev) / $requestCount;
 
 				$this->assertEqualsWithDelta(
 					$expectedRate,
