@@ -34,11 +34,11 @@
     - 确认单条 SQL 同时更新 bandwidth_bytes 和 api_calls
     - 确认 `ImageController::recordAccess()` 调用此合并方法
     - _Requirements: 4.2, 4.1_
-  - [-] 2.4 编写 Property 2 属性测试：Migration 执行幂等性
+  - [x] 2.4 编写 Property 2 属性测试：Migration 执行幂等性
     - **Property 2: Migration 执行幂等性**
     - 验证重复调用 runAll() 不会重复执行已完成的迁移
     - **Validates: Requirements 2.4**
-  - [~] 2.5 编写 Property 4 属性测试：带宽与 API 调用合并递增
+  - [-] 2.5 编写 Property 4 属性测试：带宽与 API 调用合并递增
     - **Property 4: 带宽与 API 调用合并递增**
     - 验证 incrementBandwidthAndApiCalls() 正确递增 bandwidth_bytes 和 api_calls
     - **Validates: Requirements 4.2**
