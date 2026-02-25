@@ -67,22 +67,28 @@ class AdminApiController extends Controller
     }
 
     private function checkAuth()
-    {
-        if (!isset($_SESSION['user_id'])) {
-            \App\Core\Logger::error('未授权访问: ' . ($_SERVER['REQUEST_URI'] ?? ''));
-            $this->json(['error' => '未授权访问'], 401);
-            exit;
+        {
+            if (!isset($_SESSION['user_id'])) {
+                \App\Core\Logger::error('未授权访问: ' . ($_SERVER['REQUEST_URI'] ?? ''));
+                $this->json(['error' => '未授权访问'], 401);
+                exit;
+            }
+            // 模拟状态下仅允许 stop-impersonate 端点
+            if (!empty($_SESSION['impersonating']) && !empty($_SESSION['admin_id'])) {
+                $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: '';
+                if ($requestPath === '/api/admin/users/stop-impersonate') {
+                    return;
+                }
+                \App\Core\Logger::warning('模拟状态下越权访问管理接口: user_id=' . $_SESSION['user_id'] . ' admin_id=' . $_SESSION['admin_id'] . ' uri=' . ($requestPath));
+                $this->json(['error' => '模拟状态下无权访问管理接口'], 403);
+                exit;
+            }
+            if (!User::isSessionAdmin()) {
+                \App\Core\Logger::error('非管理员访问管理接口: user_id=' . $_SESSION['user_id'] . ' uri=' . ($_SERVER['REQUEST_URI'] ?? ''));
+                $this->json(['error' => '权限不足'], 403);
+                exit;
+            }
         }
-        // Allow impersonating users to access stop-impersonate endpoint
-        if (!empty($_SESSION['impersonating']) && !empty($_SESSION['admin_id'])) {
-            return;
-        }
-        if (!User::isSessionAdmin()) {
-            \App\Core\Logger::error('非管理员访问管理接口: user_id=' . $_SESSION['user_id'] . ' uri=' . ($_SERVER['REQUEST_URI'] ?? ''));
-            $this->json(['error' => '权限不足'], 403);
-            exit;
-        }
-    }
 
     // --- 用户管理 ---
 

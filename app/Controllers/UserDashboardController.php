@@ -65,7 +65,9 @@ class UserDashboardController extends Controller
             'category_count' => count($categories),
             'csrf_token' => $this->generateCsrfToken(),
             'current_user_id' => $userId,
-            'current_username' => $_SESSION['username'] ?? ''
+            'current_username' => $_SESSION['username'] ?? '',
+            'is_impersonating' => !empty($_SESSION['impersonating']),
+            'admin_username' => $_SESSION['admin_username'] ?? '',
         ]);
     }
 
