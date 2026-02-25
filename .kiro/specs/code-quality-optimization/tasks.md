@@ -6,7 +6,7 @@
 
 ## Tasks
 
-- [ ] 1. User Model 职责封装与调用方统一
+- [x] 1. User Model 职责封装与调用方统一
   - [x] 1.1 验证 `app/Models/User.php` 的 `isAccount()`, `isAdmin()`, `isCategory()` 静态方法实现
     - 确认方法签名接受 `?array` 参数，null 输入返回 false
     - 确认 `isAccount()` 和 `isCategory()` 互为逻辑反
@@ -15,26 +15,26 @@
     - 搜索所有 `['is_account']`、`['role']`、`$user['is_account']`、`$user['role']` 的直接比较
     - 替换为 `User::isAccount()`、`User::isAdmin()`、`User::isCategory()` 调用
     - _Requirements: 1.4_
-  - [-] 1.3 编写 Property 1 属性测试：User 类型判断方法一致性
+  - [x] 1.3 编写 Property 1 属性测试：User 类型判断方法一致性
     - **Property 1: User 类型判断方法一致性**
     - 使用 Eris 生成随机 user 数组（is_account: 0/1, role: admin/user/null）
     - 验证 isAccount 和 isCategory 互为逻辑反，isAdmin 仅在 role==='admin' 时为 true，null 输入返回 false
     - **Validates: Requirements 1.1, 1.2, 1.3, 1.5**
 
 - [ ] 2. 数据库迁移机制与合并写入验证
-  - [~] 2.1 验证 `app/Core/Database.php` 不包含 DDL 方法
+  - [x] 2.1 验证 `app/Core/Database.php` 不包含 DDL 方法
     - 确认无 `ensureTables()`、`ensureColumns()`、`ensureAccessLogsTable()` 等方法
     - 确认 Database 类仅包含连接管理逻辑
     - _Requirements: 2.1, 2.2_
-  - [~] 2.2 验证 `app/Core/Migration.php` 为唯一 DDL 入口且具备幂等性
+  - [x] 2.2 验证 `app/Core/Migration.php` 为唯一 DDL 入口且具备幂等性
     - 确认 migrations 表记录执行历史
     - 确认 `runAll()` 跳过已执行的迁移
     - _Requirements: 2.3, 2.4_
-  - [~] 2.3 验证 `app/Models/UsageDaily.php` 的 `incrementBandwidthAndApiCalls()` 合并写入
+  - [x] 2.3 验证 `app/Models/UsageDaily.php` 的 `incrementBandwidthAndApiCalls()` 合并写入
     - 确认单条 SQL 同时更新 bandwidth_bytes 和 api_calls
     - 确认 `ImageController::recordAccess()` 调用此合并方法
     - _Requirements: 4.2, 4.1_
-  - [~] 2.4 编写 Property 2 属性测试：Migration 执行幂等性
+  - [-] 2.4 编写 Property 2 属性测试：Migration 执行幂等性
     - **Property 2: Migration 执行幂等性**
     - 验证重复调用 runAll() 不会重复执行已完成的迁移
     - **Validates: Requirements 2.4**
