@@ -40,7 +40,7 @@ class AdminApiController extends Controller
         $isStopImpersonate = !empty($_SESSION['impersonating']) && !empty($_SESSION['admin_id'])
             && $_SERVER['REQUEST_METHOD'] === 'POST'
             && $requestPath === '/api/admin/users/stop-impersonate';
-        Logger::info('stop-impersonate bypass check', [
+        Logger::info('退出模拟登录绕过检查', [
             'path' => $requestPath,
             'impersonating' => !empty($_SESSION['impersonating']),
             'admin_id' => $_SESSION['admin_id'] ?? null,
@@ -344,7 +344,7 @@ class AdminApiController extends Controller
         // Verify old password before allowing reset (skip for first-login forced reset)
         $currentUser = $userModel->findById($userId);
         if ($currentUser === null) {
-            Logger::error('resetPassword: user not found, id=' . $userId);
+            Logger::error('重置密码失败: 用户不存在, id=' . $userId);
             $this->json(['error' => '用户不存在'], 404);
             return;
         }
@@ -359,7 +359,7 @@ class AdminApiController extends Controller
                 return;
             }
             if (!password_verify($oldPassword, $currentUser['password'])) {
-                Logger::warning('resetPassword: old password mismatch, user_id=' . $userId . ', ip=' . SecurityMiddleware::getClientIp());
+                Logger::warning('重置密码失败: 旧密码不匹配, user_id=' . $userId . ', ip=' . SecurityMiddleware::getClientIp());
                 $this->json(['error' => '当前密码错误'], 403);
                 return;
             }
@@ -677,7 +677,7 @@ class AdminApiController extends Controller
                 'pages' => ceil($total / $limit)
             ]);
         } catch (\Throwable $e) {
-            \App\Core\Logger::error("getImagesList failed: " . $e->getMessage());
+            \App\Core\Logger::error("获取图片列表失败: " . $e->getMessage());
             $this->json(['error' => '获取图片列表失败', 'details' => $e->getMessage()], 500);
         }
     }
@@ -1348,10 +1348,10 @@ class AdminApiController extends Controller
     public function downloadImage($hash)
     {
         $hash = preg_replace('/[^a-f0-9]/i', '', $hash);
-        if (!$hash) { \App\Core\Logger::error('downloadImage: Bad Request (missing hash)'); http_response_code(400); echo 'Bad Request'; return; }
+        if (!$hash) { \App\Core\Logger::error('下载图片失败: 缺少 hash 参数'); http_response_code(400); echo 'Bad Request'; return; }
         $imageModel = new Image();
         $row = $imageModel->findByHash($hash);
-        if (!$row) { \App\Core\Logger::error("downloadImage: Image not found for hash $hash"); http_response_code(404); echo 'Not Found'; return; }
+        if (!$row) { \App\Core\Logger::error("下载图片失败: 未找到图片, hash=$hash"); http_response_code(404); echo 'Not Found'; return; }
         $userModel = new User();
         $user = $userModel->findById($row['user_id']);
         $username = $user['username'];
@@ -1360,10 +1360,10 @@ class AdminApiController extends Controller
         $filename = $row['original_name'] ?: ($hash . '.webp');
         if ($mime === 'application/x-url-redirect') {
             $urlFile = $dir . '/' . $hash . '.url';
-            if (!file_exists($urlFile)) { \App\Core\Logger::error("downloadImage: URL file missing for $hash at $urlFile"); http_response_code(404); echo 'Not Found'; return; }
+            if (!file_exists($urlFile)) { \App\Core\Logger::error("下载图片失败: URL文件不存在, hash=$hash, 路径=$urlFile"); http_response_code(404); echo 'Not Found'; return; }
             $url = trim(@file_get_contents($urlFile));
-            if (!$url) { \App\Core\Logger::error("downloadImage: Empty URL in file for $hash"); http_response_code(404); echo 'Not Found'; return; }
-            if (!$this->isSafeRemoteUrl($url)) { \App\Core\Logger::error("downloadImage: Unsafe URL for $hash"); http_response_code(400); echo 'Bad Request'; return; }
+            if (!$url) { \App\Core\Logger::error("下载图片失败: URL文件内容为空, hash=$hash"); http_response_code(404); echo 'Not Found'; return; }
+            if (!$this->isSafeRemoteUrl($url)) { \App\Core\Logger::error("下载图片失败: 不安全的URL, hash=$hash"); http_response_code(400); echo 'Bad Request'; return; }
             $ctype = null;
             $nameFromUrl = basename(parse_url($url, PHP_URL_PATH) ?: $filename);
             $ch = \curl_init($url);
@@ -1386,7 +1386,7 @@ class AdminApiController extends Controller
             header('X-Accel-Buffering: no');
             $ok = \curl_exec($ch);
             if (!$ok) {
-                \App\Core\Logger::error("downloadImage: Curl failed for $hash - " . \curl_error($ch));
+                \App\Core\Logger::error("下载图片失败: Curl 请求失败, hash=$hash - " . \curl_error($ch));
             }
             unset($ch);
             exit;
@@ -1400,7 +1400,7 @@ class AdminApiController extends Controller
                 else if (file_exists($candP)) { $cand = $candP; $mime = 'image/png'; $filename = $filename ?: ($hash . '.png'); }
                 else if (file_exists($candG)) { $cand = $candG; $mime = 'image/gif'; $filename = $filename ?: ($hash . '.gif'); }
             } else { $mime = 'image/webp'; $filename = $filename ?: ($hash . '.webp'); }
-            if (!file_exists($cand)) { \App\Core\Logger::error("downloadImage: Physical file missing for $hash at $cand"); http_response_code(404); echo 'Not Found'; return; }
+            if (!file_exists($cand)) { \App\Core\Logger::error("下载图片失败: 物理文件不存在, hash=$hash, 路径=$cand"); http_response_code(404); echo 'Not Found'; return; }
             header('Content-Type: ' . $mime);
             header('Content-Length: ' . filesize($cand));
             header('Content-Disposition: attachment; filename="' . basename($filename) . '"');
@@ -3257,7 +3257,7 @@ class AdminApiController extends Controller
             
             $rawBody = file_get_contents('php://input');
             if ($rawBody === false) {
-                Logger::error('generateSecurityToken: failed to read request body');
+                Logger::error('生成安全令牌失败: 无法读取请求体');
                 $this->json(['error' => '无法读取请求体'], 400);
                 return;
             }
@@ -3278,7 +3278,7 @@ class AdminApiController extends Controller
                 $decrypted = $tokenService->decryptClientData($rawData);
                 
                 if ($decrypted === null) {
-                    Logger::warning('generateSecurityToken: client data decryption failed, IP: ' . $ip);
+                    Logger::warning('生成安全令牌失败: 客户端数据解密失败, IP: ' . $ip);
                     $this->json(['error' => '客户端数据解密失败'], 400);
                     return;
                 }
@@ -3286,7 +3286,7 @@ class AdminApiController extends Controller
                 $data = $decrypted;
             } elseif ($isClientEncrypted) {
                 // Header says encrypted but payload missing required fields
-                Logger::warning('generateSecurityToken: X-Client-Encrypted set but missing key/iv/data fields');
+                Logger::warning('生成安全令牌: X-Client-Encrypted 已设置但缺少 key/iv/data 字段');
             }
             
             $clientInfo = [
@@ -3361,7 +3361,7 @@ class AdminApiController extends Controller
         
         $rawBody = file_get_contents('php://input');
         if ($rawBody === false) {
-            Logger::error('renewSecurityToken: failed to read request body');
+            Logger::error('续期安全令牌失败: 无法读取请求体');
             $this->json(['error' => '无法读取请求体'], 400);
             return;
         }
@@ -3382,14 +3382,14 @@ class AdminApiController extends Controller
             $decrypted = $tokenService->decryptClientData($rawData);
             
             if ($decrypted === null) {
-                Logger::warning('renewSecurityToken: client data decryption failed, IP: ' . $ip);
+                Logger::warning('续期安全令牌失败: 客户端数据解密失败, IP: ' . $ip);
                 $this->json(['error' => '客户端数据解密失败'], 400);
                 return;
             }
             
             $data = $decrypted;
         } elseif ($isClientEncrypted) {
-            Logger::warning('renewSecurityToken: X-Client-Encrypted set but missing key/iv/data fields');
+            Logger::warning('续期安全令牌: X-Client-Encrypted 已设置但缺少 key/iv/data 字段');
         }
         
         $oldToken = $data['token'] ?? '';
@@ -4122,7 +4122,7 @@ class AdminApiController extends Controller
                 $this->json(['error' => $result['error'] ?? '令牌生成失败'], 500);
             }
         } catch (\Throwable $e) {
-            Logger::error('generateOperationToken failed: ' . $e->getMessage());
+            Logger::error('生成操作令牌失败: ' . $e->getMessage());
             $this->json(['error' => '操作令牌生成失败'], 500);
         }
     }

@@ -91,7 +91,7 @@
     - 验证支持的图片格式转换后生成有效 WebP 文件
     - **Validates: Requirements 7.3**
 
-- [ ] 6. SecurityMiddleware 概率清理与依赖清理
+- [x] 6. SecurityMiddleware 概率清理与依赖清理
   - [x] 6.1 验证 `SecurityMiddleware::checkFirewallCleanup()` 概率触发与去重
     - 确认 mt_rand(1, 200) 概率触发
     - 确认 self::$cleanupChecked 静态标志防重复
@@ -104,16 +104,16 @@
     - 如存在则移除
     - 确认 public/index.php 入口文件正确加载 autoload
     - _Requirements: 11.1, 11.2_
-  - [-] 6.4 编写 Property 5 属性测试：防火墙清理概率触发与去重
+  - [x] 6.4 编写 Property 5 属性测试：防火墙清理概率触发与去重
     - **Property 5: 防火墙清理概率触发与去重**
     - 验证同一请求内多次调用最多执行一次清理
     - **Validates: Requirements 6.1, 6.2**
 
-- [ ] 7. Checkpoint - 确保后端核心改动通过
+- [x] 7. Checkpoint - 确保后端核心改动通过
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 8. 统一日志语言为中文
-  - [~] 8.1 扫描所有 `Logger::` 调用，将英文日志消息改为中文
+  - [-] 8.1 扫描所有 `Logger::` 调用，将英文日志消息改为中文
     - 保留技术术语英文原文（GD、Imagick、WebP、CSRF、RSA、SQL、HTTP 等）
     - 确保日志包含足够上下文信息（用户名、文件名、错误码）
     - 涉及文件：app/Controllers/、app/Services/、app/Core/ 下所有 PHP 文件
