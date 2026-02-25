@@ -24,7 +24,7 @@ class OperationToken
 		if (!is_dir($this->storageDir)) {
 			$result = @mkdir($this->storageDir, 0755, true);
 			if (!$result) {
-				Logger::error('Failed to create operation token directory: ' . $this->storageDir);
+				Logger::error('创建操作令牌目录失败: ' . $this->storageDir);
 			}
 		}
 	}
@@ -48,36 +48,32 @@ class OperationToken
 		try {
 			$this->cleanup();
 
-			// Validate operation type
 			$allowedOps = ['delete_admin', 'create_admin', 'reset_admin_password'];
 			if (!in_array($operation, $allowedOps, true)) {
-				Logger::warning('Invalid operation type for operation token: ' . $operation);
+				Logger::warning('无效的操作令牌类型: ' . $operation);
 				return ['success' => false, 'error' => '无效的操作类型'];
 			}
 
-			// Generate RSA key pair
 			$config = [
 				'private_key_bits' => self::RSA_KEY_BITS,
 				'private_key_type' => OPENSSL_KEYTYPE_RSA,
 			];
 			$keyResource = openssl_pkey_new($config);
 			if ($keyResource === false) {
-				Logger::error('RSA key generation failed: ' . openssl_error_string());
+				Logger::error('RSA密钥生成失败: ' . openssl_error_string());
 				return ['success' => false, 'error' => 'RSA密钥生成失败'];
 			}
 
-			// Export private key
 			$privateKeyPem = '';
 			$exportResult = openssl_pkey_export($keyResource, $privateKeyPem);
 			if (!$exportResult) {
-				Logger::error('RSA private key export failed: ' . openssl_error_string());
+				Logger::error('RSA私钥导出失败: ' . openssl_error_string());
 				return ['success' => false, 'error' => '私钥导出失败'];
 			}
 
-			// Export public key
 			$details = openssl_pkey_get_details($keyResource);
 			if ($details === false) {
-				Logger::error('RSA key details extraction failed');
+				Logger::error('RSA公钥提取失败');
 				return ['success' => false, 'error' => '公钥提取失败'];
 			}
 			$publicKeyPem = $details['key'] ?? '';
@@ -86,7 +82,6 @@ class OperationToken
 			$now = time();
 			$expiresAt = $now + self::TOKEN_VALIDITY_SECONDS;
 
-			// Store private key + metadata server-side
 			$tokenData = [
 				'id' => $tokenId,
 				'user_id' => $userId,
@@ -100,12 +95,12 @@ class OperationToken
 			$filePath = $this->tokenFilePath($tokenId);
 			$result = @file_put_contents($filePath, json_encode($tokenData), LOCK_EX);
 			if ($result === false) {
-				Logger::error('Failed to store operation token: ' . $filePath);
+				Logger::error('存储操作令牌失败: ' . $filePath);
 				return ['success' => false, 'error' => '令牌存储失败'];
 			}
 			@chmod($filePath, 0600);
 
-			Logger::info("Operation token generated: id=$tokenId, op=$operation, user=$userId");
+			Logger::info("操作令牌已生成: id=$tokenId, op=$operation, user=$userId");
 
 			return [
 				'success' => true,
@@ -114,7 +109,7 @@ class OperationToken
 				'expires_at' => $expiresAt,
 			];
 		} catch (\Throwable $e) {
-			Logger::error('Operation token generation error: ' . $e->getMessage());
+			Logger::error('操作令牌生成异常: ' . $e->getMessage());
 			return ['success' => false, 'error' => '令牌生成异常'];
 		}
 	}
@@ -137,13 +132,13 @@ class OperationToken
 
 			$filePath = $this->tokenFilePath($safeId);
 			if (!file_exists($filePath)) {
-				Logger::warning("Operation token not found: $safeId");
+				Logger::warning("操作令牌不存在: $safeId");
 				return ['success' => false, 'error' => '操作令牌不存在或已过期'];
 			}
 
 			$content = @file_get_contents($filePath);
 			if ($content === false) {
-				Logger::error("Failed to read operation token: $filePath");
+				Logger::error("读取操作令牌失败: $filePath");
 				return ['success' => false, 'error' => '令牌读取失败'];
 			}
 
@@ -156,19 +151,16 @@ class OperationToken
 			// One-time use: always delete after reading
 			@unlink($filePath);
 
-			// Validate expiry
 			if (time() > ($tokenData['expires_at'] ?? 0)) {
-				Logger::warning("Operation token expired: $safeId");
+				Logger::warning("操作令牌已过期: $safeId");
 				return ['success' => false, 'error' => '操作令牌已过期'];
 			}
 
-			// Validate consumed flag
 			if (!empty($tokenData['consumed'])) {
 				Logger::security('operation_token_replay', ['token_id' => $safeId]);
 				return ['success' => false, 'error' => '操作令牌已被使用'];
 			}
 
-			// Validate user
 			if ((int)($tokenData['user_id'] ?? 0) !== $userId) {
 				Logger::security('operation_token_user_mismatch', [
 					'token_id' => $safeId,
@@ -178,7 +170,6 @@ class OperationToken
 				return ['success' => false, 'error' => '令牌用户不匹配'];
 			}
 
-			// Validate operation type
 			if (($tokenData['operation'] ?? '') !== $operation) {
 				Logger::security('operation_token_op_mismatch', [
 					'token_id' => $safeId,
@@ -188,7 +179,6 @@ class OperationToken
 				return ['success' => false, 'error' => '令牌操作类型不匹配'];
 			}
 
-			// RSA decrypt
 			$privateKey = $tokenData['private_key'] ?? '';
 			if (empty($privateKey)) {
 				return ['success' => false, 'error' => '私钥缺失'];
@@ -202,18 +192,18 @@ class OperationToken
 			$decrypted = '';
 			$decryptResult = openssl_private_decrypt($ciphertext, $decrypted, $privateKey, OPENSSL_PKCS1_OAEP_PADDING);
 			if (!$decryptResult) {
-				Logger::warning('RSA decryption failed: ' . openssl_error_string());
+				Logger::warning('RSA解密失败: ' . openssl_error_string());
 				return ['success' => false, 'error' => 'RSA解密失败'];
 			}
 
-			Logger::info("Operation token consumed: id=$safeId, op=$operation");
+			Logger::info("操作令牌已消费: id=$safeId, op=$operation");
 
 			return [
 				'success' => true,
 				'data' => $decrypted,
 			];
 		} catch (\Throwable $e) {
-			Logger::error('Operation token consume error: ' . $e->getMessage());
+			Logger::error('操作令牌消费异常: ' . $e->getMessage());
 			return ['success' => false, 'error' => '令牌消费异常'];
 		}
 	}

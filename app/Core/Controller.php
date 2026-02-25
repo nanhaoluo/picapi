@@ -91,7 +91,32 @@ class Controller
      */
     protected function redirect($url)
     {
-        header("Location: $url");
+        $url = is_string($url) ? trim($url) : trim((string)$url);
+        if ($url === '' || preg_match('/[\r\n]/', $url)) {
+            http_response_code(400);
+            echo 'Bad Request';
+            return;
+        }
+
+        if (preg_match('#^https?://#i', $url)) {
+            $validated = filter_var($url, FILTER_VALIDATE_URL);
+            $scheme = $validated ? (string)parse_url($validated, PHP_URL_SCHEME) : '';
+            if (!$validated || !in_array(strtolower($scheme), ['http', 'https'], true)) {
+                http_response_code(400);
+                echo 'Bad Request';
+                return;
+            }
+            header('Location: ' . $validated);
+            exit;
+        }
+
+        if ($url[0] !== '/') {
+            http_response_code(400);
+            echo 'Bad Request';
+            return;
+        }
+
+        header('Location: ' . $url);
         exit;
     }
 

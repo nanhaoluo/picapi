@@ -29,9 +29,6 @@ class ImageController extends Controller
     // Cache duration
     const API_CACHE_DURATION = 300; // 5 minutes
     
-    // Rate limit
-    const RATE_LIMIT_INTERVAL = 1.0; // 1 second
-    
     // Retry attempts
     const MAX_RETRY_ATTEMPTS = 10;
     
@@ -64,7 +61,7 @@ class ImageController extends Controller
         // Rate limit for public gallery to prevent scraping
         $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
         if (!$this->checkIpRateLimit("gallery_$ip", 60, 60)) {
-            $this->json(['error' => 'Too Many Requests'], 429);
+            $this->json(['error' => '请求过于频繁'], 429);
             return;
         }
 
@@ -104,10 +101,13 @@ class ImageController extends Controller
                 $join 
                 $where 
                 ORDER BY i.created_at DESC 
-                LIMIT $limit OFFSET $offset";
+                LIMIT ? OFFSET ?";
+        $paramsWithPaging = $params;
+        $paramsWithPaging[] = $limit;
+        $paramsWithPaging[] = $offset;
                 
         $stmt = $db->prepare($sql);
-        $stmt->execute($params);
+        $stmt->execute($paramsWithPaging);
         $images = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         
         // Format response
@@ -289,7 +289,7 @@ class ImageController extends Controller
                     header('Location: ' . $cdnUrl, true, 302);
                     exit;
                 }
-                Logger::warning('CDN URL generation failed, falling back: ' . $targetUrl);
+                Logger::warning('CDN URL生成失败，回退本地: ' . $targetUrl);
             }
 
             // 反向代理模式：流式转发，不暴露真实路径
@@ -297,7 +297,7 @@ class ImageController extends Controller
             if ($proxied) {
                 return;
             }
-            Logger::info('LoadBalancer proxy failed, falling back to local: ' . $targetUrl);
+            Logger::info('负载均衡代理失败，回退本地: ' . $targetUrl);
         }
 
         // 本地文件：直接流式输出
@@ -316,10 +316,10 @@ class ImageController extends Controller
         $provided = $_SERVER['HTTP_X_LB_SECRET'] ?? '';
 
         if (empty($secret) || !hash_equals($secret, $provided)) {
-            Logger::warning('LB token request with invalid secret from ' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+            Logger::warning('LB令牌请求密钥无效，来自 ' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
             http_response_code(403);
             header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['error' => 'Forbidden']);
+            echo json_encode(['error' => '禁止访问']);
             return;
         }
 
@@ -327,7 +327,7 @@ class ImageController extends Controller
         if ($raw === false) {
             http_response_code(400);
             header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['error' => 'Cannot read body']);
+            echo json_encode(['error' => '无法读取请求体']);
             return;
         }
 
@@ -335,7 +335,7 @@ class ImageController extends Controller
         if (!is_array($data)) {
             http_response_code(400);
             header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['error' => 'Invalid JSON']);
+            echo json_encode(['error' => '无效JSON']);
             return;
         }
 
@@ -343,16 +343,16 @@ class ImageController extends Controller
         if (!is_string($path) || empty($path)) {
             http_response_code(400);
             header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['error' => 'Missing path']);
+            echo json_encode(['error' => '缺少路径']);
             return;
         }
 
         // Validate path format: must start with / and not contain ..
         if (strpos($path, '..') !== false || $path[0] !== '/') {
-            Logger::warning('LB token request with suspicious path: ' . $path);
+            Logger::warning('LB令牌请求路径可疑: ' . $path);
             http_response_code(400);
             header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['error' => 'Invalid path']);
+            echo json_encode(['error' => '无效路径']);
             return;
         }
 
@@ -360,10 +360,10 @@ class ImageController extends Controller
         $token = $tokenService->generate($path);
 
         if ($token === null) {
-            Logger::error('LB token generation failed for path: ' . $path);
+            Logger::error('LB令牌生成失败: ' . $path);
             http_response_code(500);
             header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['error' => 'Token generation failed']);
+            echo json_encode(['error' => '令牌生成失败']);
             return;
         }
 
@@ -385,7 +385,7 @@ class ImageController extends Controller
 
         $secret = @file_get_contents($secretFile);
         if ($secret === false) {
-            Logger::error('Cannot read LB secret key file');
+            Logger::error('无法读取LB密钥文件');
             return '';
         }
 
@@ -405,7 +405,7 @@ class ImageController extends Controller
 
         // Security check: ensure path is within public directory
         if ($realPath === false || !str_starts_with($realPath, $baseDir)) {
-            Logger::error('Security violation or file not found: ' . $relativePath);
+            Logger::error('安全违规或文件不存在: ' . $relativePath);
             http_response_code(404);
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['status' => 'error', 'message' => '文件不存在']);
@@ -506,7 +506,7 @@ class ImageController extends Controller
 
         $json = @file_get_contents($path);
         if ($json === false) {
-            Logger::warning('Failed to read allow_low_res.json');
+            Logger::warning('读取allow_low_res.json失败');
             return self::$allowLowResCache;
         }
 
@@ -537,10 +537,46 @@ class ImageController extends Controller
             $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
             $referer = $_SERVER['HTTP_REFERER'] ?? '';
 
+            // 1. 访问日志
             $log = new ApiAccessLog();
             $log->record($userId, $endpoint, $ip, $ua, $referer, $imageType, $imageHash);
+
+            // 2. 带宽 + API调用合并为单次写入
+            $bandwidthBytes = 0;
+            if ($imageHash) {
+                $image = $this->imageModel->findByHash($imageHash);
+                if ($image && isset($image['size'])) {
+                    $bandwidthBytes = (int)$image['size'];
+                }
+            }
+            $usageDaily = new \App\Models\UsageDaily();
+            $usageDaily->incrementBandwidthAndApiCalls($userId, $bandwidthBytes);
         } catch (\Throwable $e) {
             Logger::error('记录访问统计失败: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 检查用户月流量是否超限
+     *
+     * @param int $userId 用户ID
+     * @return bool true=超限，false=未超限
+     */
+    private function checkBandwidthExceeded(int $userId): bool
+    {
+        try {
+            $sub = new \App\Models\Subscription();
+            $limits = $sub->getUserLimits($userId);
+            if (($limits['bandwidth_limit'] ?? 0) <= 0) {
+                return false; // 无限制
+            }
+            $usageDaily = new \App\Models\UsageDaily();
+            $monthly = $usageDaily->getMonthly($userId);
+            $bandwidthUsed = (int)($monthly['bandwidth_bytes'] ?? 0);
+            return $bandwidthUsed >= $limits['bandwidth_limit'];
+        } catch (\Throwable $e) {
+            Logger::error('带宽配额检查失败: ' . $e->getMessage());
+            return false; // 检查失败时放行
         }
     }
 
@@ -560,6 +596,34 @@ class ImageController extends Controller
         if (!isset($_FILES['image'])) {
             $this->json(['status' => 'error', 'message' => '缺少图片文件'], 400);
             return;
+        }
+
+        // 配额检查
+        try {
+            $sub = new \App\Models\Subscription();
+            $limits = $sub->getUserLimits($user['id']);
+            $usageDaily = new \App\Models\UsageDaily();
+
+            // 存储空间检查
+            $userModel = new User();
+            $stats = $userModel->getStorageStats($user['id']);
+            $storageUsed = (int)($stats['size'] ?? 0);
+            if ($limits['storage_limit'] > 0 && $storageUsed >= $limits['storage_limit']) {
+                http_response_code(429);
+                $this->json(['status' => 'error', 'code' => 'STORAGE_EXCEEDED', 'message' => '存储空间已满，请升级套餐']);
+                return;
+            }
+
+            // 每日上传次数检查
+            $today = $usageDaily->getToday($user['id']);
+            if ($limits['upload_limit'] > 0 && (int)($today['upload_count'] ?? 0) >= $limits['upload_limit']) {
+                http_response_code(429);
+                $this->json(['status' => 'error', 'code' => 'UPLOAD_LIMIT_EXCEEDED', 'message' => '今日上传次数已达上限']);
+                return;
+            }
+        } catch (\Throwable $e) {
+            Logger::error('API配额检查失败: ' . $e->getMessage());
+            // 检查失败时放行
         }
 
         $file = $_FILES['image'];
@@ -593,7 +657,7 @@ class ImageController extends Controller
                 $this->json(['status' => 'error', 'message' => $result['error'] ?? '上传失败', 'details' => $result['details'] ?? ''], 400);
             }
         } catch (\Throwable $e) {
-            Logger::error("Upload error: " . $e->getMessage());
+            Logger::error("上传失败: " . $e->getMessage());
             $this->json(['status' => 'error', 'message' => '服务器内部错误'], 500);
         }
     }
@@ -624,7 +688,7 @@ class ImageController extends Controller
         $image = $stmt->fetch(\PDO::FETCH_ASSOC);
         
         if (!$image || $image['user_id'] != $user['id']) {
-            $this->json(['error' => 'Not found or forbidden'], 404);
+            $this->json(['error' => '未找到或无权访问'], 404);
             return;
         }
         
@@ -661,14 +725,14 @@ class ImageController extends Controller
     private function detectMimeTypeFast(string $filePath): string
     {
         if (!file_exists($filePath)) {
-            Logger::error("File not found: $filePath");
+            Logger::error("文件不存在: $filePath");
             return 'application/octet-stream';
         }
         
         // 读取文件头魔数
         $fp = @fopen($filePath, 'rb');
         if ($fp === false) {
-            Logger::error("Cannot open file for MIME detection: $filePath");
+            Logger::error("无法打开文件进行MIME检测: $filePath");
             return 'application/octet-stream';
         }
         
@@ -676,7 +740,7 @@ class ImageController extends Controller
         fclose($fp);
         
         if ($header === false || strlen($header) < 4) {
-            Logger::warning("Failed to read file header: $filePath");
+            Logger::warning("读取文件头失败: $filePath");
             // 回退到 getimagesize
             $info = @getimagesize($filePath);
             return $info ? $info['mime'] : 'application/octet-stream';
@@ -717,21 +781,21 @@ class ImageController extends Controller
     private function calculateHashStream(string $filePath): string
     {
         if (!file_exists($filePath)) {
-            Logger::error("File not found for hash calculation: $filePath");
+            Logger::error("哈希计算文件不存在: $filePath");
             return '';
         }
         
         // 初始化哈希上下文
         $ctx = hash_init('sha256');
         if ($ctx === false) {
-            Logger::error("Failed to initialize hash context");
+            Logger::error("初始化哈希上下文失败");
             return '';
         }
         
         // 打开文件流
         $fp = @fopen($filePath, 'rb');
         if ($fp === false) {
-            Logger::error("Cannot open file for hash calculation: $filePath");
+            Logger::error("无法打开文件进行哈希计算: $filePath");
             // 回退到 hash_file
             $hash = @hash_file('sha256', $filePath);
             return $hash !== false ? $hash : '';
@@ -742,7 +806,7 @@ class ImageController extends Controller
             while (!feof($fp)) {
                 $chunk = @fread($fp, self::STREAM_BUFFER_SIZE);
                 if ($chunk === false) {
-                    Logger::error("Failed to read file chunk: $filePath");
+                    Logger::error("读取文件块失败: $filePath");
                     fclose($fp);
                     return '';
                 }
@@ -777,128 +841,12 @@ class ImageController extends Controller
     }
 
     /**
-     * 转换为 WebP
+     * 转换为 WebP（委托给 ImageUploader 统一实现）
      */
     private function convertToWebP($source, $destination, $mime)
     {
-        $memoryLimit = \App\Config\Security::getMemoryLimit('admin');
-        if ($memoryLimit) {
-            @ini_set('memory_limit', $memoryLimit);
-        }
-        $execAvailable = function_exists('exec') && !in_array('exec', array_map('trim', explode(',', ini_get('disable_functions'))));
-        
-        Logger::info("Start convertToWebP: $source ($mime) -> $destination");
-
-        // 1. Try GD
-        $image = null;
-        if (extension_loaded('gd')) {
-            switch ($mime) {
-                case 'image/jpeg':
-                    if (function_exists('imagecreatefromjpeg')) $image = @imagecreatefromjpeg($source);
-                    break;
-                case 'image/png':
-                    if (function_exists('imagecreatefrompng')) {
-                        $image = @imagecreatefrompng($source);
-                        if ($image) {
-                            if (function_exists('imagepalettetotruecolor')) imagepalettetotruecolor($image);
-                            if (function_exists('imagealphablending')) imagealphablending($image, true);
-                            if (function_exists('imagesavealpha')) imagesavealpha($image, true);
-                        }
-                    }
-                    break;
-                case 'image/gif':
-                    if (function_exists('imagecreatefromgif')) $image = @imagecreatefromgif($source);
-                    break;
-                case 'image/webp':
-                    @copy($source, $destination);
-                    return true;
-            }
-        } else {
-            Logger::info("GD extension not loaded");
-        }
-
-        if ($image) {
-            if (function_exists('imagewebp')) {
-                $ok = @imagewebp($image, $destination, 92);
-                unset($image);
-                if ($ok) {
-                    Logger::info("GD convert success");
-                    return true;
-                }
-                Logger::error("GD imagewebp failed");
-            } else {
-                unset($image);
-                Logger::error("GD imagewebp function missing");
-            }
-        } else {
-             if (extension_loaded('gd') && $mime !== 'image/webp') {
-                 Logger::error("GD create image failed for mime: $mime");
-             }
-        }
-
-        // 2. Try Imagick
-        if (extension_loaded('imagick') && class_exists('\\Imagick')) {
-            try {
-                $im = new \Imagick($source);
-                $im->setImageFormat('webp');
-                $im->setImageCompressionQuality(92);
-                $okI = $im->writeImage($destination);
-                $im->clear();
-                $im->destroy();
-                if ($okI && file_exists($destination)) {
-                    Logger::info("Imagick convert success");
-                    return true;
-                }
-            } catch (\Throwable $e) {
-                Logger::error('Imagick 转换失败: ' . $e->getMessage());
-            }
-        }
-        
-        // 3. Try Exec (cwebp)
-        if ($execAvailable) {
-            $bin = 'cwebp';
-            if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
-                $local = __DIR__ . '/../../bin/cwebp.exe';
-                if (file_exists($local)) $bin = '"' . $local . '"';
-            } else {
-                $local = __DIR__ . '/../../bin/cwebp';
-                if (file_exists($local)) {
-                    if (!is_executable($local)) { 
-                        @chmod($local, 0755); 
-                        clearstatcache(true, $local);
-                    }
-                    if (is_executable($local)) {
-                        $bin = '"' . $local . '"';
-                    } else {
-                        Logger::error("Local cwebp exists but not executable: $local");
-                    }
-                }
-            }
-
-            $cmd = ($mime === 'image/jpeg')
-                ? ($bin . ' -q 100 -m 6 -mt -sharp_yuv ' . escapeshellarg($source) . ' -o ' . escapeshellarg($destination))
-                : ($bin . ' -q 100 -m 6 -mt -near_lossless 80 -alpha_q 90 ' . escapeshellarg($source) . ' -o ' . escapeshellarg($destination));
-            
-            Logger::info("Exec WebP Cmd: " . $cmd);
-            
-            if (function_exists('exec')) { 
-                $out = []; $code = 0;
-                \exec($cmd . ' 2>&1', $out, $code); 
-            } else { 
-                $out = []; $code = 127; 
-                Logger::error('exec() 不可用: ' . $cmd); 
-            }
-            
-            if ($code !== 0 || !file_exists($destination)) { 
-                Logger::error('cwebp 转换失败: ' . $source . ' -> ' . $destination . ' mime=' . $mime . ' code=' . $code . ' out=' . json_encode($out)); 
-            } else {
-                Logger::info("cwebp convert success");
-            }
-            return $code === 0 && file_exists($destination);
-        }
-        
-        Logger::error("convertToWebP: All strategies failed for $source ($mime)");
-        return false;
+        $uploader = new ImageUploader();
+        return $uploader->convertToWebP($source, $destination, $mime);
     }
 
     /**
@@ -906,25 +854,18 @@ class ImageController extends Controller
      */
     public function random($username, $type)
     {
-        $username = trim($username);
-        if (strtolower($username) === 'temp') {
-            http_response_code(404);
-            echo 'Not Found';
+        $u = $this->resolveCategory($username);
+        if (!$u) return;
+
+        // 月流量限额检查
+        if ($this->checkBandwidthExceeded((int)$u['id'])) {
+            http_response_code(429);
+            header('Content-Type: text/plain; charset=utf-8');
+            echo '月流量已超限，请升级套餐';
             return;
         }
 
-        $userModel = new User();
-        $u = $userModel->findByUsername($username);
-        if (!$u || $u['role'] === 'admin') {
-            Logger::info("分类不存在: $username");
-            http_response_code(404);
-            echo '分类不存在';
-            return;
-        }
-
-        $this->setSecureMode($u);
-
-        // 安全模式下禁止缓存，防止一次性 token 被缓存复用
+        // 安全模式下禁止缓存
         if ($this->isSecureMode()) {
             header('Cache-Control: no-store, no-cache, must-revalidate');
             header('Pragma: no-cache');
@@ -935,13 +876,8 @@ class ImageController extends Controller
 
         $allow = $this->loadAllowLowRes();
         $adaptiveEnabled = (int)($u['adaptive_enabled'] ?? 1) === 1;
-
-        // 关闭自适应时，/pc 和 /mobile 不区分类型
-        if (!$adaptiveEnabled) {
-            $image = $this->findValidImageAny($username, $allow);
-        } else {
-            $image = $this->findValidImage($username, $type, $allow);
-        }
+        $username = trim($username);
+        $image = $this->findAdaptiveRandomImage($username, $type, $adaptiveEnabled, $allow);
 
         if (!$image) {
             header('Cache-Control: no-cache');
@@ -951,16 +887,7 @@ class ImageController extends Controller
             return;
         }
 
-        $actualType = $image['type'] ?? $type;
-        $this->recordAccess((int)$u['id'], 'random', $actualType, $image['hash'] ?? null);
-
-        // 301 Redirect 处理
-        if (($image['mime_type'] ?? '') === 'application/x-url-redirect') {
-            $this->serveUrlRedirect($username, $actualType, $image);
-            return;
-        }
-
-        $this->serveImageResponse($username, $actualType, $image);
+        $this->serveRandomResult($username, $type, $image, (int)$u['id'], 'random');
     }
 
     /**
@@ -993,6 +920,21 @@ class ImageController extends Controller
             $ext = 'png';
             $publicBase = "/$username/$type/$hash.$ext";
             $this->json(['image' => $publicBase . '@webp']);
+            return;
+        }
+
+        if (!filter_var($url, FILTER_VALIDATE_URL)) {
+            Logger::warning("URL重定向校验失败: $hash");
+            http_response_code(400);
+            echo '链接无效';
+            return;
+        }
+
+        $scheme = (string)parse_url($url, PHP_URL_SCHEME);
+        if (!in_array(strtolower($scheme), ['http', 'https'], true)) {
+            Logger::warning("URL重定向协议不允许: $hash scheme=$scheme");
+            http_response_code(400);
+            echo '链接无效';
             return;
         }
 
@@ -1034,66 +976,134 @@ class ImageController extends Controller
         }
     }
 
-    public function adaptive($username)
+    /**
+     * 解析分类用户（公共校验逻辑）
+     * 验证 username 有效性、查找用户、排除 admin
+     *
+     * @param string $username 分类名
+     * @return array|null 用户记录，失败时已输出响应并返回 null
+     */
+    private function resolveCategory(string $username): ?array
     {
         $username = trim($username);
-        if (strtolower($username) === 'temp') { http_response_code(404); echo 'Not Found'; return; }
-        if (session_status() == PHP_SESSION_NONE) {
-            session_start();
+        if (strtolower($username) === 'temp') {
+            http_response_code(404);
+            echo 'Not Found';
+            return null;
         }
+
         $userModel = new User();
         $u = $userModel->findByUsername($username);
-        if (!$u || $u['role'] === 'admin') {
+        if (!$u || User::isAdmin($u)) {
             Logger::info("分类不存在: $username");
             http_response_code(404);
             echo '分类不存在';
-            return;
-        }
-        $this->setSecureMode($u);
-        
-        // IP Rate Limit for public API
-        $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
-        if (!$this->checkIpRateLimit("api_" . $ip, 300, 60)) { // 300 requests per minute
-            Logger::info("Rate limit (IP) exceeded for API: $ip");
-            http_response_code(429);
-            echo 'Too Many Requests';
-            return;
+            return null;
         }
 
-        $now = microtime(true);
-        $last = $_SESSION['last_random_ts'] ?? 0;
-        if ($now - $last < self::RATE_LIMIT_INTERVAL) {
-            Logger::info("Rate limit (adaptive) exceeded for user: $username IP: " . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+        $this->setSecureMode($u);
+        return $u;
+    }
+
+    /**
+     * 自适应随机选图（公共选图逻辑）
+     * 根据自适应开关决定按 type 查找还是全局查找，支持回退
+     *
+     * @param string $username 分类名
+     * @param string $type 图片类型 (pc/mobile)
+     * @param bool $adaptiveEnabled 是否开启自适应
+     * @param array $allow 允许低分辨率的哈希列表
+     * @return array|null 图片记录
+     */
+    private function findAdaptiveRandomImage(string $username, string $type, bool $adaptiveEnabled, array $allow): ?array
+    {
+        if (!$adaptiveEnabled) {
+            return $this->findValidImageAny($username, $allow);
+        }
+
+        $image = $this->findValidImage($username, $type, $allow);
+        if ($image === null) {
+            $fallbackType = ($type === 'mobile') ? 'pc' : 'mobile';
+            $image = $this->findValidImage($username, $fallbackType, $allow);
+        }
+        return $image;
+    }
+
+    /**
+     * 输出随机图片响应（公共响应逻辑）
+     * 处理 URL 重定向和普通图片两种情况
+     *
+     * @param string $username 分类名
+     * @param string $type 图片类型
+     * @param array $image 图片记录
+     * @param int $userId 用户ID
+     * @param string $endpoint 访问端点名称
+     */
+    private function serveRandomResult(string $username, string $type, array $image, int $userId, string $endpoint): void
+    {
+        $actualType = $image['type'] ?? $type;
+        $this->recordAccess($userId, $endpoint, $actualType, $image['hash'] ?? null);
+        $this->serveImageOrRedirect($username, $actualType, $image);
+    }
+
+    /**
+     * 输出图片或 URL 重定向（纯输出，不记录访问）
+     *
+     * @param string $username 分类名
+     * @param string $type 图片类型
+     * @param array $image 图片记录
+     */
+    private function serveImageOrRedirect(string $username, string $type, array $image): void
+    {
+        if (($image['mime_type'] ?? '') === 'application/x-url-redirect') {
+            $this->serveUrlRedirect($username, $type, $image);
+            return;
+        }
+        $this->serveImageResponse($username, $type, $image);
+    }
+
+    /**
+     * 根据 User-Agent 检测设备类型
+     *
+     * @return string 'mobile' 或 'pc'
+     */
+    private function detectDeviceType(): string
+    {
+        $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
+        return preg_match('/Mobile|Android|iPhone|iPad|Windows Phone/i', $ua) ? 'mobile' : 'pc';
+    }
+
+    public function adaptive($username)
+    {
+        $u = $this->resolveCategory($username);
+        if (!$u) return;
+        $username = trim($username);
+
+        // 月流量限额检查
+        if ($this->checkBandwidthExceeded((int)$u['id'])) {
+            http_response_code(429);
+            header('Content-Type: text/plain; charset=utf-8');
+            echo '月流量已超限，请升级套餐';
+            return;
+        }
+        
+        // IP 限流（基于 Firewall SQLite，无 session 依赖）
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+        if (!$this->checkIpRateLimit("api_" . $ip, 300, 60)) {
+            Logger::info("限流触发(adaptive): IP=$ip");
             http_response_code(429);
             header('Content-Type: application/json; charset=utf-8');
             header('Retry-After: 1');
             echo json_encode(['status' => 'error', 'message' => '请求过于频繁，请稍后再试']);
             return;
         }
-        $_SESSION['last_random_ts'] = $now;
 
-        $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
-        $isMobile = preg_match('/Mobile|Android|iPhone|iPad|Windows Phone/i', $ua);
-        $type = $isMobile ? 'mobile' : 'pc';
+        $type = $this->detectDeviceType();
 
-        // 检查自适应开关
         $adaptiveEnabled = (int)($u['adaptive_enabled'] ?? 1) === 1;
-
-        $image = null;
-        $tries = 0;
         $allow = $this->loadAllowLowRes();
+        $image = $this->findAdaptiveRandomImage($username, $type, $adaptiveEnabled, $allow);
 
-        if (!$adaptiveEnabled) {
-            // 关闭自适应：不区分pc/mobile，从全部图片中随机
-            $image = $this->findValidImageAny($username, $allow);
-        } else {
-            // 开启自适应：先按type查找，找不到再回退
-            $image = $this->findValidImage($username, $type, $allow);
-            if (!$image) {
-                $fallbackType = $isMobile ? 'pc' : 'mobile';
-                $image = $this->findValidImage($username, $fallbackType, $allow);
-            }
-        }
         if (!$image) {
             Logger::info("随机图片未找到(adaptive): 用户 $username");
             http_response_code(404);
@@ -1101,15 +1111,7 @@ class ImageController extends Controller
             return;
         }
 
-        $actualType = $image['type'] ?? $type;
-        $this->recordAccess((int)$u['id'], 'adaptive', $actualType, $image['hash'] ?? null);
-
-        if (($image['mime_type'] ?? '') === 'application/x-url-redirect') {
-            $this->serveUrlRedirect($username, $actualType, $image);
-            return;
-        }
-
-        $this->serveImageResponse($username, $actualType, $image);
+        $this->serveRandomResult($username, $type, $image, (int)$u['id'], 'adaptive');
     }
 
     /**
@@ -1170,6 +1172,20 @@ class ImageController extends Controller
     private function isImageValid(array $candidate, string $username, array $allow): bool
     {
         $hash = $candidate['hash'] ?? '';
+        
+        // 优先使用数据库中的宽高信息（性能优化）
+        $width = isset($candidate['width']) ? (int)$candidate['width'] : 0;
+        $height = isset($candidate['height']) ? (int)$candidate['height'] : 0;
+        
+        if ($width > 0 && $height > 0) {
+            $minSide = min($width, $height);
+            if ($minSide >= self::MIN_IMAGE_SIDE) {
+                return true;
+            }
+            return in_array(strtolower($hash), $allow, true);
+        }
+
+        // 回退到读取文件头（旧数据或数据库无信息）
         $imgType = $candidate['type'] ?? 'pc';
         $dirFs = __DIR__ . '/../../public/uploads/' . $username . '/' . $imgType;
 
@@ -1181,6 +1197,8 @@ class ImageController extends Controller
             return true;
         }
         if ($minSide >= self::MIN_IMAGE_SIDE) {
+            // 顺便更新数据库（如果是旧数据）
+            $this->imageModel->updateDimensions($hash, $info[0], $info[1]);
             return true;
         }
         return in_array(strtolower($hash), $allow, true);
@@ -1207,8 +1225,6 @@ class ImageController extends Controller
 
     // 内部预览通道常量
     const INTERNAL_PREVIEW_SIGN_TTL = 300; // 签名有效期 5 分钟
-    const INTERNAL_PREVIEW_PER_USER_INTERVAL = 0.5; // 单分类最小间隔 500ms
-    const INTERNAL_PREVIEW_GLOBAL_LIMIT = 30; // 全局 IP 每分钟最大请求数
 
     /**
      * 生成内部预览签名
@@ -1260,47 +1276,6 @@ class ImageController extends Controller
     }
 
     /**
-     * 内部预览通道限流检查
-     * 双层限流：按 username 独立 + 全局 IP 级防刷
-     *
-     * @param string $username 分类名
-     * @return bool true=通过, false=被限流
-     */
-    private function checkInternalPreviewRateLimit(string $username): bool
-    {
-        if (session_status() === PHP_SESSION_NONE) {
-            session_start();
-        }
-
-        $now = microtime(true);
-        $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
-
-        // 1. 全局 IP 级限流：每分钟最多 N 次（防止伪造不同 username 刷接口）
-        $globalKey = 'ipreview_global';
-        $globalLog = $_SESSION[$globalKey] ?? [];
-        // 清理 60 秒前的记录
-        $globalLog = array_values(array_filter($globalLog, function ($t) use ($now) {
-            return ($now - $t) < 60;
-        }));
-        if (count($globalLog) >= self::INTERNAL_PREVIEW_GLOBAL_LIMIT) {
-            Logger::info("内部预览全局限流: IP=$ip count=" . count($globalLog));
-            return false;
-        }
-        $globalLog[] = $now;
-        $_SESSION[$globalKey] = $globalLog;
-
-        // 2. 按 username 独立限流
-        $userKey = 'ipreview_' . $username;
-        $lastTs = $_SESSION[$userKey] ?? 0;
-        if (($now - $lastTs) < self::INTERNAL_PREVIEW_PER_USER_INTERVAL) {
-            return false;
-        }
-        $_SESSION[$userKey] = $now;
-
-        return true;
-    }
-
-    /**
      * 首页内部预览通道
      * 无访问记录、HMAC 签名验证、双层限流
      *
@@ -1328,34 +1303,22 @@ class ImageController extends Controller
             return;
         }
 
-        // 3. 查找用户
+        // 3. 查找用户（internalPreview 使用 JSON 错误响应，不复用 resolveCategory）
         $userModel = new User();
         $u = $userModel->findByUsername($username);
-        if ($u === null || ($u['role'] ?? '') === 'admin') {
+        if ($u === null || User::isAdmin($u)) {
             http_response_code(404);
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode(['status' => 'error', 'message' => '分类不存在']);
             return;
         }
-
         $this->setSecureMode($u);
 
-        // 4. 自适应选图
-        $ua = $_SERVER['HTTP_USER_AGENT'] ?? '';
-        $isMobile = (bool)preg_match('/Mobile|Android|iPhone|iPad|Windows Phone/i', $ua);
-        $type = $isMobile ? 'mobile' : 'pc';
+        // 4. 自适应选图（复用公共方法）
+        $type = $this->detectDeviceType();
         $adaptiveEnabled = (int)($u['adaptive_enabled'] ?? 1) === 1;
         $allow = $this->loadAllowLowRes();
-
-        $image = null;
-        if (!$adaptiveEnabled) {
-            $image = $this->findValidImageAny($username, $allow);
-        } else {
-            $image = $this->findValidImage($username, $type, $allow);
-            if ($image === null) {
-                $image = $this->findValidImage($username, $isMobile ? 'pc' : 'mobile', $allow);
-            }
-        }
+        $image = $this->findAdaptiveRandomImage($username, $type, $adaptiveEnabled, $allow);
 
         if ($image === null) {
             http_response_code(404);
@@ -1364,61 +1327,35 @@ class ImageController extends Controller
             return;
         }
 
-        // 5. 记录访问日志（安全审计要求）
-        $actualType = $image['type'] ?? $type;
-        // 尽管是预览，为了防止滥用，建议记录，或者至少记录高频访问
-        // 这里我们选择记录，但标记 endpoint 为 'preview'
-        $this->recordAccess((int)$u['id'], 'preview', $actualType, $image['hash'] ?? null);
-
-        if (($image['mime_type'] ?? '') === 'application/x-url-redirect') {
-            $this->serveUrlRedirect($username, $actualType, $image);
-            return;
-        }
-
-        $this->serveImageResponse($username, $actualType, $image);
+        // 5. 记录访问并输出响应
+        $this->serveRandomResult($username, $type, $image, (int)$u['id'], 'preview');
     }
 
     public function previewRandom($username, $type)
     {
-        $userModel = new User();
-        $u = $userModel->findByUsername($username);
-        if (!$u || $u['role'] === 'admin') { http_response_code(404); echo '分类不存在'; return; }
-        $this->setSecureMode($u);
-        $type = in_array($type, ['pc','mobile']) ? $type : 'pc';
-        $image = $this->imageModel->getRandom($username, $type);
-        if (!$image) { $image = $this->imageModel->getRandom($username, $type === 'pc' ? 'mobile' : 'pc'); }
-        if (!$image) { http_response_code(404); echo '图片未找到'; return; }
-        if ($image['mime_type'] === 'application/x-url-redirect') {
-            $uploadDir = __DIR__ . '/../../public/uploads/' . $username . '/' . $type;
-            $urlFile = $uploadDir . '/' . $image['hash'] . '.url';
-            if (file_exists($urlFile)) { $url = trim(file_get_contents($urlFile)); $this->secureExternalRedirect($url); }
+        $u = $this->resolveCategory($username);
+        if (!$u) return;
+        $username = trim($username);
+
+        $type = in_array($type, ['pc', 'mobile']) ? $type : 'pc';
+        $adaptiveEnabled = (int)($u['adaptive_enabled'] ?? 1) === 1;
+        $allow = $this->loadAllowLowRes();
+        $image = $this->findAdaptiveRandomImage($username, $type, $adaptiveEnabled, $allow);
+
+        if (!$image) {
+            http_response_code(404);
+            echo '图片未找到';
+            return;
         }
-        $dir = "/uploads/$username/" . $image['type'];
-        $fsDir = __DIR__ . '/../../public' . $dir;
-        $hash = $image['hash'];
-        if (file_exists($fsDir . "/$hash.webp")) {
-            $this->redirect($dir . "/$hash.webp");
-        }
-        $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/gif' => 'gif', 'image/webp' => 'webp'];
-        $ext = $extMap[$image['mime_type']] ?? null;
-        if ($ext && file_exists($fsDir . "/$hash.$ext")) {
-            $this->redirect($dir . "/$hash.$ext");
-        }
-        $fallbacks = ['jpg', 'png', 'gif'];
-        foreach ($fallbacks as $ext) {
-            if (file_exists($fsDir . "/$hash.$ext")) {
-                $this->redirect($dir . "/$hash.$ext");
-            }
-        }
-        http_response_code(404);
-        echo '图片文件缺失';
+
+        $this->serveImageOrRedirect($username, $image['type'] ?? $type, $image);
     }
 
     public function serveByFilename($username, $type, $filename)
     {
         $userModel = new User();
         $u = $userModel->findByUsername($username);
-        if (!$u || $u['role'] === 'admin') { http_response_code(404); echo '分类不存在'; return; }
+        if (!$u || User::isAdmin($u)) { http_response_code(404); echo '分类不存在'; return; }
         $this->setSecureMode($u);
         $wantWebp = false;
         if (substr($filename, -6) === '@webp') { $wantWebp = true; $filename = substr($filename, 0, -6); }
@@ -1455,7 +1392,7 @@ class ImageController extends Controller
         if (!$image || $image['type'] !== $type || ($image['deleted_at'] ?? null)) { http_response_code(404); echo '图片未找到'; return; }
         $userModel = new User();
         $user = $userModel->findById($image['user_id']);
-        if (!$user || ($user['role'] ?? 'user') === 'admin') { http_response_code(404); echo '分类不存在'; return; }
+        if (!$user || User::isAdmin($user)) { http_response_code(404); echo '分类不存在'; return; }
         $this->setSecureMode($user);
         $dir = "/uploads/" . $user['username'] . "/" . $type;
         $fsDir = __DIR__ . '/../../public' . $dir;
@@ -1473,13 +1410,15 @@ class ImageController extends Controller
     {
         $user = $this->auth->authenticate();
         
-        if ($user['role'] !== 'admin') {
+        if (!User::isAdmin($user)) {
             $this->json(['status' => 'error', 'message' => '禁止访问'], 403);
+            return;
         }
 
         $image = $this->imageModel->findByHash($hash);
         if (!$image) {
             $this->json(['status' => 'error', 'message' => '未找到'], 404);
+            return;
         }
 
         $userModel = new User();

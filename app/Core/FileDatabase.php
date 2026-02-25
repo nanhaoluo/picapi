@@ -63,7 +63,7 @@ class FileDatabase
                 'role' => 'admin',
                 'created_at' => date('Y-m-d H:i:s')
             ]);
-            Logger::info('Created default admin user (admin/admin)');
+            Logger::info('已创建默认管理员用户 (admin/admin)');
         }
     }
 

@@ -86,7 +86,8 @@ PicAPI.Upload = {
                         upload_method: 'url',
                         url: url,
                         manual_type: document.getElementById('upload-type')?.value || '',
-                        user_id: document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId
+                        user_id: document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId,
+                        category_id: document.getElementById('upload-category-id')?.value || ''
                     })
                 });
                 const data = await res.json();
@@ -155,7 +156,8 @@ PicAPI.Upload = {
                         upload_method: '301',
                         url: url,
                         manual_type: document.getElementById('upload-type')?.value || '',
-                        user_id: document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId
+                        user_id: document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId,
+                        category_id: document.getElementById('upload-category-id')?.value || ''
                     })
                 });
                 const data = await res.json();
@@ -213,6 +215,24 @@ PicAPI.Upload = {
         this._initGlobalDragDrop();
         this._initDropZone();
         this._initModalEvents();
+        const userSel = document.getElementById('upload-user-id');
+        if (userSel) userSel.addEventListener('change', () => this._loadCategoriesForUser(userSel.value));
+    },
+
+    async _loadCategoriesForUser(userId) {
+        const sel = document.getElementById('upload-category-id');
+        if (!sel) return;
+        sel.innerHTML = '<option value="">未分类</option>';
+        if (!userId) return;
+        try {
+            const res = await fetch('/api/admin/categories?user_id=' + userId, {
+                headers: { 'X-CSRF-Token': PicAPI.State?.csrfToken || '' }
+            });
+            const data = await res.json();
+            const cats = data.categories || [];
+            sel.innerHTML = '<option value="">未分类</option>' +
+                cats.map(c => '<option value="' + c.id + '">' + PicAPI.Utils.escapeHtml(c.name) + '</option>').join('');
+        } catch (e) {}
     },
     
     /**
@@ -456,6 +476,7 @@ PicAPI.Upload = {
         if (uploadFile.size > PicAPI.ResumableUploader.CHUNK_SIZE) {
             const userId = document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId;
             const manualType = document.getElementById('upload-type')?.value || 'pc';
+            const chunkCatId = document.getElementById('upload-category-id')?.value || '';
 
             const result = await PicAPI.ResumableUploader.upload(
                 uploadFile,
@@ -466,7 +487,8 @@ PicAPI.Upload = {
                     const msg = `上传中 ${progress.percent}% · ${progress.speed} · 剩余 ${progress.eta}`;
                     this.updateItemStatus(item.id, 'uploading', msg, progress.percent, false);
                     this.updateMiniIndicator(msg);
-                }
+                },
+                chunkCatId
             );
 
             if (result !== false) {
@@ -481,6 +503,8 @@ PicAPI.Upload = {
         formData.append('manual_type', document.getElementById('upload-type')?.value || 'pc');
         formData.append('user_id', document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId);
         formData.append('client_compressed', item.compressed ? '1' : '0');
+        const catId = document.getElementById('upload-category-id')?.value || '';
+        if (catId) formData.append('category_id', catId);
         formData.append('file', uploadFile, item.file.name.replace(/\.[^.]+$/, '.webp'));
         
         // 带重试的上传
@@ -575,6 +599,7 @@ PicAPI.Upload = {
 
         this.updateItemStatus(item.id, 'uploading', '初始化分片上传...', 0, false);
 
+        const zipChunkCatId = document.getElementById('upload-category-id')?.value || '';
         const result = await PicAPI.ResumableUploader.upload(
             item.file,
             userId,
@@ -584,7 +609,8 @@ PicAPI.Upload = {
                 const msg = `上传中 ${progress.percent}% · ${progress.speed} · 剩余 ${progress.eta}`;
                 this.updateItemStatus(item.id, 'uploading', msg, progress.percent, false);
                 this.updateMiniIndicator(msg);
-            }
+            },
+            zipChunkCatId
         );
 
         if (result === false) {
@@ -594,6 +620,8 @@ PicAPI.Upload = {
             formData.append('upload_method', 'zip');
             formData.append('manual_type', manualType);
             formData.append('user_id', userId);
+            const zipCatId = document.getElementById('upload-category-id')?.value || '';
+            if (zipCatId) formData.append('category_id', zipCatId);
             formData.append('file', item.file);
             await this._uploadWithRetry(item, formData);
         } else {
@@ -731,7 +759,7 @@ PicAPI.ResumableUploader = {
 	 * Upload a file using chunked upload if it exceeds CHUNK_SIZE,
 	 * otherwise return false to indicate fallback to simple upload.
 	 */
-	async upload(file, userId, manualType, clientCompressed, onProgress) {
+	async upload(file, userId, manualType, clientCompressed, onProgress, categoryId) {
 		if (!file || file.size <= this.CHUNK_SIZE) {
 			return false;
 		}
@@ -741,7 +769,7 @@ PicAPI.ResumableUploader = {
 
 		try {
 			// 1. Init upload
-			uploadId = await this.initUpload(file, userId, manualType, clientCompressed, totalChunks);
+			uploadId = await this.initUpload(file, userId, manualType, clientCompressed, totalChunks, categoryId);
 		} catch (e) {
 			console.warn('分片上传初始化失败，降级为普通上传:', e);
 			return false;
@@ -812,21 +840,24 @@ PicAPI.ResumableUploader = {
 	/**
 	 * POST /api/admin/uploads/init
 	 */
-	async initUpload(file, userId, manualType, clientCompressed, totalChunks) {
+	async initUpload(file, userId, manualType, clientCompressed, totalChunks, categoryId) {
+		const initBody = {
+			original_name: file.name,
+			total_size: file.size,
+			chunk_size: this.CHUNK_SIZE,
+			total_chunks: totalChunks,
+			user_id: userId,
+			manual_type: manualType || null,
+			client_compressed: clientCompressed ? 1 : 0
+		};
+		if (categoryId) initBody.category_id = categoryId;
 		const res = await fetch('/api/admin/uploads/init', {
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json',
 				'X-CSRF-Token': PicAPI.State?.csrfToken || ''
 			},
-			body: JSON.stringify({
-				original_name: file.name,
-				total_size: file.size,
-				chunk_size: this.CHUNK_SIZE,
-				total_chunks: totalChunks,
-				user_id: userId,
-				manual_type: manualType || null,
-				client_compressed: clientCompressed ? 1 : 0
+			body: JSON.stringify(initBody
 			})
 		});
 

@@ -107,7 +107,7 @@ class LoadBalancerService
 		// Request a one-time token from the CDN node
 		$token = $this->requestRemoteToken($nodeUrl, $localPath);
 		if ($token === null) {
-			Logger::warning('LoadBalancer: failed to get remote token from ' . $nodeUrl);
+			Logger::warning('负载均衡: 从远程节点获取令牌失败 ' . $nodeUrl);
 			return null;
 		}
 
@@ -124,20 +124,20 @@ class LoadBalancerService
 	private function requestRemoteToken(string $nodeUrl, string $localPath): ?string
 	{
 		if (!function_exists('curl_init')) {
-			Logger::error('LoadBalancer: cURL extension not available');
+			Logger::error('负载均衡: cURL扩展不可用');
 			return null;
 		}
 
 		$apiUrl = $nodeUrl . '/api/lb/token';
 		$payload = json_encode(['path' => $localPath]);
 		if ($payload === false) {
-			Logger::error('LoadBalancer: json_encode failed for remote token request');
+			Logger::error('负载均衡: 远程令牌请求JSON编码失败');
 			return null;
 		}
 
 		$ch = @curl_init();
 		if ($ch === false) {
-			Logger::error('LoadBalancer: curl_init failed for remote token');
+			Logger::error('负载均衡: 远程令牌curl_init失败');
 			return null;
 		}
 
@@ -163,30 +163,30 @@ class LoadBalancerService
 			$httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
 
 			if ($response === false) {
-				Logger::error('LoadBalancer: remote token request failed: ' . curl_error($ch));
+				Logger::error('负载均衡: 远程令牌请求失败: ' . curl_error($ch));
 				return null;
 			}
 
 			if ($httpCode < 200 || $httpCode >= 300) {
-				Logger::warning('LoadBalancer: remote token HTTP ' . $httpCode . ' from ' . $nodeUrl);
+				Logger::warning('负载均衡: 远程令牌HTTP ' . $httpCode . ' 来自 ' . $nodeUrl);
 				return null;
 			}
 
 			$data = @json_decode($response, true);
 			if (!is_array($data)) {
-				Logger::warning('LoadBalancer: invalid remote token response from ' . $nodeUrl);
+				Logger::warning('负载均衡: 远程令牌响应无效 来自 ' . $nodeUrl);
 				return null;
 			}
 
 			$token = $data['token'] ?? null;
 			if (!is_string($token) || empty($token)) {
-				Logger::warning('LoadBalancer: empty token from ' . $nodeUrl);
+				Logger::warning('负载均衡: 远程令牌为空 来自 ' . $nodeUrl);
 				return null;
 			}
 
 			return $token;
 		} catch (\Throwable $e) {
-			Logger::error('LoadBalancer: remote token exception: ' . $e->getMessage());
+			Logger::error('负载均衡: 远程令牌异常: ' . $e->getMessage());
 			return null;
 		} finally {
 			curl_close($ch);
@@ -202,13 +202,13 @@ class LoadBalancerService
 	{
 		$secretFile = __DIR__ . '/../../storage/.secret_key';
 		if (!file_exists($secretFile)) {
-			Logger::warning('LoadBalancer: secret key file not found');
+			Logger::warning('负载均衡: 密钥文件不存在');
 			return '';
 		}
 
 		$secret = @file_get_contents($secretFile);
 		if ($secret === false) {
-			Logger::error('LoadBalancer: cannot read secret key file');
+			Logger::error('负载均衡: 无法读取密钥文件');
 			return '';
 		}
 
@@ -253,7 +253,7 @@ class LoadBalancerService
 			}
 			// Must be a valid HTTP(S) URL
 			if (!preg_match('#^https?://#i', $url)) {
-				Logger::warning('LoadBalancer: invalid node URL: ' . $url);
+				Logger::warning('负载均衡: 无效的节点URL: ' . $url);
 				continue;
 			}
 			$this->nodes[] = [
@@ -277,7 +277,7 @@ class LoadBalancerService
 				'enabled' => true,
 				'group'   => 'default'
 			];
-			Logger::info('LoadBalancer: no nodes configured, added self as default node: ' . $selfUrl);
+			Logger::info('负载均衡: 未配置节点，已添加自身为默认节点: ' . $selfUrl);
 		}
 
 		$topology = $lb['topology'] ?? [];
@@ -421,7 +421,7 @@ class LoadBalancerService
 
 		$healthy = $this->getHealthyNodes();
 		if (count($healthy) === 0) {
-			Logger::warning('LoadBalancer: no healthy nodes available');
+			Logger::warning('负载均衡: 无可用健康节点');
 			return null;
 		}
 
@@ -529,13 +529,13 @@ class LoadBalancerService
 
 		$fp = @fopen(self::RR_COUNTER_FILE, 'c+');
 		if ($fp === false) {
-			Logger::warning('LoadBalancer: cannot open RR counter file');
+			Logger::warning('负载均衡: 无法打开轮询计数器文件');
 			return mt_rand(0, 9999);
 		}
 
 		try {
 			if (!flock($fp, LOCK_EX)) {
-				Logger::warning('LoadBalancer: cannot lock RR counter file');
+				Logger::warning('负载均衡: 无法锁定轮询计数器文件');
 				return mt_rand(0, 9999);
 			}
 
@@ -586,7 +586,7 @@ class LoadBalancerService
 
 			// Node recovers after HEALTH_CACHE_TTL seconds since last failure
 			if ($failCount > 0 && ($now - $lastFail) < self::HEALTH_CACHE_TTL) {
-				Logger::info('LoadBalancer: skipping unhealthy node: ' . $url);
+				Logger::info('负载均衡: 跳过不健康节点: ' . $url);
 				continue;
 			}
 
@@ -603,7 +603,7 @@ class LoadBalancerService
 
 		// If all nodes are unhealthy, return all (fallback)
 		if (count($healthy) === 0 && count($enabledNodes) > 0) {
-			Logger::warning('LoadBalancer: all nodes unhealthy, using all as fallback');
+			Logger::warning('负载均衡: 所有节点不健康，使用全部节点作为回退');
 			return $this->applyTopology($enabledNodes, $attackGroups);
 		}
 
@@ -661,15 +661,15 @@ class LoadBalancerService
 			LOCK_EX
 		);
 		if ($result === false) {
-			Logger::error('LoadBalancer: failed to write health file');
+			Logger::error('负载均衡: 写入健康状态文件失败');
 		}
 	}
 
 	/**
-	 * Mark a node as healthy (reset failure count)
-	 *
-	 * @param string $nodeUrl Node URL
-	 */
+		* Mark a node as healthy (reset failure count)
+		*
+		* @param string $nodeUrl Node URL
+		*/
 	public function markNodeHealthy(string $nodeUrl, ?int $latencyMs = null): void
 	{
 		$health = $this->loadHealthStatus();
@@ -689,7 +689,7 @@ class LoadBalancerService
 			LOCK_EX
 		);
 		if ($result === false) {
-			Logger::error('LoadBalancer: failed to write health file');
+			Logger::error('负载均衡: 写入健康状态文件失败');
 		}
 	}
 
@@ -735,14 +735,14 @@ class LoadBalancerService
 
 			// If headers already sent (partial stream started), cannot retry or fallback
 			if (headers_sent()) {
-				Logger::error('LoadBalancer: headers already sent, cannot fallback');
+				Logger::error('负载均衡: 响应头已发送，无法回退');
 				return true; // Prevent double output
 			}
 
-			Logger::warning('LoadBalancer: node failed, trying next: ' . $nodeUrl);
+			Logger::warning('负载均衡: 节点失败，尝试下一个: ' . $nodeUrl);
 		}
 
-		Logger::warning('LoadBalancer: all retries exhausted, falling back to local');
+		Logger::warning('负载均衡: 所有重试已耗尽，回退到本地');
 		return false;
 	}
 
@@ -756,13 +756,13 @@ class LoadBalancerService
 	private function fetchAndStream(string $url, string $nodeUrl): bool
 	{
 		if (!function_exists('curl_init')) {
-			Logger::error('LoadBalancer: cURL extension not available');
+			Logger::error('负载均衡: cURL扩展不可用');
 			return false;
 		}
 
 		$ch = @curl_init();
 		if ($ch === false) {
-			Logger::error('LoadBalancer: curl_init failed');
+			Logger::error('负载均衡: curl_init失败');
 			return false;
 		}
 
@@ -789,7 +789,7 @@ class LoadBalancerService
 
 			$httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
 			if ($httpCode < 200 || $httpCode >= 400) {
-				Logger::warning('LoadBalancer: HEAD check failed: ' . $url . ' HTTP ' . $httpCode);
+				Logger::warning('负载均衡: HEAD检查失败: ' . $url . ' HTTP ' . $httpCode);
 				return false;
 			}
 
@@ -826,18 +826,18 @@ class LoadBalancerService
 
 			if ($result === false) {
 				$err = curl_error($ch);
-				Logger::error('LoadBalancer: stream failed from ' . $nodeUrl . ': ' . $err);
+				Logger::error('负载均衡: 流式传输失败 来自 ' . $nodeUrl . ': ' . $err);
 				return false;
 			}
 
 			if ($finalCode < 200 || $finalCode >= 400) {
-				Logger::warning('LoadBalancer: GET failed: ' . $url . ' HTTP ' . $finalCode);
+				Logger::warning('负载均衡: GET请求失败: ' . $url . ' HTTP ' . $finalCode);
 				return false;
 			}
 
 			return true;
 		} catch (\Throwable $e) {
-			Logger::error('LoadBalancer: exception during proxy: ' . $e->getMessage());
+			Logger::error('负载均衡: 代理过程异常: ' . $e->getMessage());
 			return false;
 		} finally {
 			curl_close($ch);
@@ -869,14 +869,14 @@ class LoadBalancerService
 	private function checkNodeHealth(string $nodeUrl): array
 	{
 		if (!function_exists('curl_init')) {
-			Logger::error('LoadBalancer: cURL extension not available');
+			Logger::error('负载均衡: cURL扩展不可用');
 			return ['ok' => false, 'latency' => null];
 		}
 
 		$target = rtrim($nodeUrl, '/') . '/';
 		$ch = @curl_init();
 		if ($ch === false) {
-			Logger::error('LoadBalancer: curl_init failed');
+			Logger::error('负载均衡: curl_init失败');
 			return ['ok' => false, 'latency' => null];
 		}
 
@@ -901,10 +901,10 @@ class LoadBalancerService
 				return ['ok' => true, 'latency' => $latency];
 			}
 
-			Logger::warning('LoadBalancer: health check failed: ' . $target . ' HTTP ' . $httpCode);
+			Logger::warning('负载均衡: 健康检查失败: ' . $target . ' HTTP ' . $httpCode);
 			return ['ok' => false, 'latency' => $latency];
 		} catch (\Throwable $e) {
-			Logger::error('LoadBalancer: health check exception: ' . $e->getMessage());
+			Logger::error('负载均衡: 健康检查异常: ' . $e->getMessage());
 			return ['ok' => false, 'latency' => null];
 		} finally {
 			curl_close($ch);

@@ -173,6 +173,16 @@ PicAPI.Events = {
         if (queueCard) {
             queueCard.addEventListener('click', () => PicAPI.Queue && PicAPI.Queue.openDetails());
         }
+
+        // Migration Management
+        const migRefresh = document.getElementById('migration-refresh-btn');
+        if (migRefresh) migRefresh.addEventListener('click', () => PicAPI.MigrationManager && PicAPI.MigrationManager.loadStatus());
+
+        const migRun = document.getElementById('migration-run-btn');
+        if (migRun) migRun.addEventListener('click', () => PicAPI.MigrationManager && PicAPI.MigrationManager.runAll());
+
+        const migRollback = document.getElementById('migration-rollback-btn');
+        if (migRollback) migRollback.addEventListener('click', () => PicAPI.MigrationManager && PicAPI.MigrationManager.rollbackLast());
     },
 
     attachUserEvents() {

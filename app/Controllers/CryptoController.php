@@ -51,15 +51,15 @@ class CryptoController extends Controller
 		try {
 			$publicKey = CryptoService::getPublicKey();
 			if ($publicKey === false) {
-				Logger::error('CryptoController: failed to get public key');
+				Logger::error('加密控制器: 获取公钥失败');
 				$this->json(['error' => '无法获取服务器公钥'], 500);
 				return;
 			}
 
-			Logger::info('Crypto handshake: ip=' . SecurityMiddleware::getClientIp());
+			Logger::info('加密握手: ip=' . SecurityMiddleware::getClientIp());
 			$this->json(['publicKey' => $publicKey]);
 		} catch (\Throwable $e) {
-			Logger::error('Crypto handshake failed: ' . $e->getMessage());
+			Logger::error('加密握手失败: ' . $e->getMessage());
 			$this->json(['error' => '握手失败'], 500);
 		}
 	}
@@ -87,7 +87,7 @@ class CryptoController extends Controller
 			// Decrypt AES session key using RSA private key
 			$aesKey = CryptoService::decryptSessionKey($encryptedKey);
 			if ($aesKey === false) {
-				Logger::error('CryptoController: failed to decrypt session key');
+				Logger::error('加密控制器: 会话密钥解密失败');
 				$this->json(['error' => '密钥解密失败'], 400);
 				return;
 			}
@@ -102,10 +102,10 @@ class CryptoController extends Controller
 				}
 			}
 
-			Logger::info('Crypto session established: ip=' . SecurityMiddleware::getClientIp());
+			Logger::info('加密会话已建立: ip=' . SecurityMiddleware::getClientIp());
 			$this->json(['success' => true]);
 		} catch (\Throwable $e) {
-			Logger::error('Crypto session failed: ' . $e->getMessage());
+			Logger::error('加密会话建立失败: ' . $e->getMessage());
 			$this->json(['error' => '会话密钥建立失败'], 500);
 		}
 	}

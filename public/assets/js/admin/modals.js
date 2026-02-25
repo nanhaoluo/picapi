@@ -125,9 +125,15 @@
                             </select>
                         </div>
                         <div class="upload-option-item">
-                            <label class="upload-option-label">所属分类</label>
+                            <label class="upload-option-label">所属用户</label>
                             <select id="upload-user-id" class="md-select" style="width:100%;">
                                 <option value="">-- 请选择 --</option>
+                            </select>
+                        </div>
+                        <div class="upload-option-item">
+                            <label class="upload-option-label">分类</label>
+                            <select id="upload-category-id" class="md-select" style="width:100%;">
+                                <option value="">未分类</option>
                             </select>
                         </div>
                     </div>

@@ -69,13 +69,13 @@ class Queue
         
         $json = json_encode($job);
         if ($json === false) {
-            Logger::error("Failed to encode job to JSON");
+            Logger::error("队列任务JSON编码失败");
             return $id;
         }
         
         $result = @file_put_contents($this->jobPath($id), $json, LOCK_EX);
         if ($result === false) {
-            Logger::error("Failed to write job file: " . $this->jobPath($id));
+            Logger::error("队列任务文件写入失败: " . $this->jobPath($id));
         }
         
         return $id;
@@ -96,7 +96,7 @@ class Queue
         
         $raw = @file_get_contents($p);
         if ($raw === false) {
-            Logger::error("Failed to read job file: $p");
+            Logger::error("队列任务文件读取失败: $p");
             return null;
         }
         
@@ -119,7 +119,7 @@ class Queue
         
         $json = json_encode($cur);
         if ($json === false) {
-            Logger::error("Failed to encode job update to JSON");
+            Logger::error("队列任务更新JSON编码失败");
             return $cur;
         }
         
@@ -127,7 +127,7 @@ class Queue
         if ($result === false) {
             if (!isset(self::$writeFailedFiles[$this->jobPath($id)])) {
                 self::$writeFailedFiles[$this->jobPath($id)] = true;
-                Logger::error('Failed to write job update: ' . $this->jobPath($id));
+                Logger::error('队列任务更新写入失败: ' . $this->jobPath($id));
             }
         }
         
@@ -144,7 +144,7 @@ class Queue
     {
         $list = @glob($this->baseDir . DIRECTORY_SEPARATOR . '*.json');
         if ($list === false) {
-            Logger::warning("Failed to glob queue directory: {$this->baseDir}");
+            Logger::warning("遍历队列目录失败: {$this->baseDir}");
             return null;
         }
         

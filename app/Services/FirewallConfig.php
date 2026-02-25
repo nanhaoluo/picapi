@@ -202,13 +202,13 @@ class FirewallConfig
         
         $content = @file_get_contents($this->configFile);
         if ($content === false) {
-            Logger::error("Failed to read firewall config file: {$this->configFile}");
+            Logger::error("读取防火墙配置文件失败: {$this->configFile}");
             return [];
         }
         
         $data = @json_decode($content, true);
         if (!is_array($data)) {
-            Logger::warning("Invalid JSON in firewall config file: {$this->configFile}");
+            Logger::warning("防火墙配置文件JSON无效: {$this->configFile}");
             return [];
         }
         
@@ -224,13 +224,13 @@ class FirewallConfig
     {
         $json = json_encode($config, JSON_PRETTY_PRINT);
         if ($json === false) {
-            Logger::error("Failed to encode firewall config to JSON");
+            Logger::error("防火墙配置编码JSON失败");
             return;
         }
         
         $result = @file_put_contents($this->configFile, $json, LOCK_EX);
         if ($result === false) {
-            Logger::error("Failed to write firewall config file: {$this->configFile}");
+            Logger::error("写入防火墙配置文件失败: {$this->configFile}");
         }
     }
     

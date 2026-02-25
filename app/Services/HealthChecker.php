@@ -80,7 +80,7 @@ class HealthChecker
 			if ($stmt === false) {
 				return [
 					'status' => 'critical',
-					'message' => 'Database query failed',
+					'message' => '数据库查询失败',
 				];
 			}
 			$stmt->closeCursor();
@@ -96,14 +96,14 @@ class HealthChecker
 				'response_ms' => $elapsed,
 				'version' => $version,
 				'message' => $status === 'healthy'
-					? 'Database connection OK'
-					: 'Database response slow (' . $elapsed . 'ms)',
+					? '数据库连接正常'
+					: '数据库响应缓慢 (' . $elapsed . 'ms)',
 			];
 		} catch (\Throwable $e) {
-			Logger::error('Health check - DB failed: ' . $e->getMessage());
+			Logger::error('健康检查 - 数据库失败: ' . $e->getMessage());
 			return [
 				'status' => 'critical',
-				'message' => 'Database connection failed: ' . $e->getMessage(),
+				'message' => '数据库连接失败: ' . $e->getMessage(),
 			];
 		}
 	}
@@ -125,7 +125,7 @@ class HealthChecker
 			$stmt->closeCursor();
 			return $row['v'] ?? 'unknown';
 		} catch (\Throwable $e) {
-			Logger::warning('Failed to fetch DB version: ' . $e->getMessage());
+			Logger::warning('获取数据库版本失败: ' . $e->getMessage());
 			return 'unknown';
 		}
 	}
@@ -141,7 +141,7 @@ class HealthChecker
 		if ($baseDir === false) {
 			return [
 				'status' => 'critical',
-				'message' => 'Cannot resolve base directory',
+				'message' => '无法解析根目录',
 			];
 		}
 
@@ -151,7 +151,7 @@ class HealthChecker
 		if ($totalBytes === false || $freeBytes === false) {
 			return [
 				'status' => 'warning',
-				'message' => 'Cannot read disk space info',
+				'message' => '无法读取磁盘空间信息',
 			];
 		}
 
@@ -170,7 +170,7 @@ class HealthChecker
 			'disk_free' => $this->formatBytes((int)$freeBytes),
 			'disk_used_percent' => $usedPercent,
 			'uploads_size' => $this->formatBytes($uploadsSize),
-			'message' => 'Storage ' . $status . ' (' . $usedPercent . '% used)',
+			'message' => '存储 ' . $status . ' (已用 ' . $usedPercent . '%)',
 		];
 	}
 
@@ -229,8 +229,8 @@ class HealthChecker
 			'status' => $hasIssue ? 'warning' : 'healthy',
 			'directories' => $results,
 			'message' => $hasIssue
-				? 'Some directories have permission issues'
-				: 'All directories OK',
+				? '部分目录存在权限问题'
+				: '所有目录正常',
 		];
 	}
 
@@ -290,12 +290,12 @@ class HealthChecker
 	private function buildExtensionMessage(string $status, array $missing, bool $hasImageProcessor): string
 	{
 		if ($status === 'critical') {
-			return 'Missing required extensions: ' . implode(', ', $missing);
+			return '缺少必需扩展: ' . implode(', ', $missing);
 		}
 		if (!$hasImageProcessor) {
-			return 'No image processor (imagick/gd) available';
+			return '无可用图像处理器 (imagick/gd)';
 		}
-		return 'All extensions OK';
+		return '所有扩展正常';
 	}
 
 	/**
@@ -326,14 +326,14 @@ class HealthChecker
 				'done' => $done,
 				'failed' => $failed,
 				'message' => $status === 'healthy'
-					? 'Queue OK (pending: ' . $queued . ')'
-					: 'Queue backlog: ' . $queued . ' pending, ' . $failed . ' failed',
+					? '队列正常 (待处理: ' . $queued . ')'
+					: '队列积压: ' . $queued . ' 待处理, ' . $failed . ' 失败',
 			];
 		} catch (\Throwable $e) {
-			Logger::error('Health check - Queue failed: ' . $e->getMessage());
+			Logger::error('健康检查 - 队列失败: ' . $e->getMessage());
 			return [
 				'status' => 'warning',
-				'message' => 'Cannot read queue status: ' . $e->getMessage(),
+				'message' => '无法读取队列状态: ' . $e->getMessage(),
 			];
 		}
 	}
@@ -371,7 +371,7 @@ class HealthChecker
 			'max_execution_time' => $maxExecTime,
 			'issues' => $issues,
 			'message' => $status === 'healthy'
-				? 'PHP config OK'
+				? 'PHP配置正常'
 				: implode('; ', $issues),
 		];
 	}
@@ -435,7 +435,7 @@ class HealthChecker
 				}
 			}
 		} catch (\Throwable $e) {
-			Logger::warning('Failed to calculate directory size: ' . $dir . ' - ' . $e->getMessage());
+			Logger::warning('计算目录大小失败: ' . $dir . ' - ' . $e->getMessage());
 		}
 
 		return $size;

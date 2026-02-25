@@ -23,7 +23,7 @@ class SecurityLogger
 	public static function log(string $event, array $context = []): void
 	{
 		if (empty($event)) {
-			Logger::warning('SecurityLogger: empty event type');
+			Logger::warning('安全日志: 事件类型为空');
 			return;
 		}
 
@@ -37,7 +37,7 @@ class SecurityLogger
 
 		$json = json_encode($entry, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 		if ($json === false) {
-			Logger::error('SecurityLogger: failed to encode log entry');
+			Logger::error('安全日志: 编码日志条目失败');
 			return;
 		}
 
@@ -46,7 +46,7 @@ class SecurityLogger
 
 		$result = @file_put_contents(self::LOG_FILE, $json . PHP_EOL, FILE_APPEND | LOCK_EX);
 		if ($result === false) {
-			Logger::error('SecurityLogger: failed to write security log');
+			Logger::error('安全日志: 写入安全日志失败');
 		}
 
 		// Also log to main logger for visibility
@@ -73,7 +73,7 @@ class SecurityLogger
 
 		$content = @file_get_contents(self::LOG_FILE);
 		if ($content === false) {
-			Logger::error('SecurityLogger: failed to read security log');
+			Logger::error('安全日志: 读取安全日志失败');
 			return [];
 		}
 
@@ -109,6 +109,6 @@ class SecurityLogger
 
 		$backupFile = self::LOG_FILE . '.' . date('Y-m-d-His') . '.bak';
 		@rename(self::LOG_FILE, $backupFile);
-		Logger::info('SecurityLogger: log rotated to ' . basename($backupFile));
+		Logger::info('安全日志: 已轮转至 ' . basename($backupFile));
 	}
 }

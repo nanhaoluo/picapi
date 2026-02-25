@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Core\Controller;
 use App\Core\SecurityMiddleware;
 use App\Core\Logger;
+use App\Models\User;
 
 /**
  * 访问控制控制器
@@ -25,7 +26,7 @@ class AccessControlController extends Controller
             }
 
             // 权限验证：仅管理员可访问
-            if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            if (!User::isSessionAdmin()) {
                 $this->json(['error' => '无权访问'], 403);
                 return;
             }
@@ -99,7 +100,7 @@ class AccessControlController extends Controller
         }
 
         // 权限验证：仅管理员可访问
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权访问'], 403);
             return;
         }
@@ -176,7 +177,7 @@ class AccessControlController extends Controller
             }
 
             // 权限验证：仅管理员可访问
-            if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            if (!User::isSessionAdmin()) {
                 $this->json(['error' => '无权访问'], 403);
                 return;
             }
@@ -268,7 +269,7 @@ class AccessControlController extends Controller
         $tokenService = \App\Services\SecurityToken::getInstance();
         $verification = $tokenService->verifyToken($sslToken, $clientInfo);
         if (!($verification['valid'] ?? false)) {
-            Logger::warning('SSL token verification failed for ' . $operation . ': ' . ($verification['reason'] ?? 'unknown'));
+            Logger::warning('SSL令牌验证失败: ' . $operation . ' 原因: ' . ($verification['reason'] ?? 'unknown'));
             $this->json(['error' => '安全令牌验证失败: ' . ($verification['reason'] ?? 'unknown')], 401);
             return null;
         }
@@ -288,7 +289,7 @@ class AccessControlController extends Controller
         $result = $opService->consume($operationTokenId, $encryptedPassword, $userId, $operation);
 
         if (!$result['success']) {
-            Logger::warning('Operation token consume failed for ' . $operation . ': ' . ($result['error'] ?? 'unknown'));
+            Logger::warning('操作令牌消费失败: ' . $operation . ' 原因: ' . ($result['error'] ?? 'unknown'));
             $this->json(['error' => $result['error'] ?? '操作令牌验证失败'], 403);
             return null;
         }

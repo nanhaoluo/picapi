@@ -44,8 +44,8 @@ PicAPI.CategoryManager = {
             const pub = parseInt(c.is_public) === 1
                 ? '<span style="color:var(--md-primary);">公开</span>'
                 : '<span style="color:var(--on-surface-variant);">私有</span>';
-            return '<tr>' +
-                '<td>' + c.id + '</td>' +
+            return '<tr draggable="true" data-cat-id="' + c.id + '" style="cursor:grab;">' +
+                '<td style="color:#aaa;">⠿</td>' +
                 '<td>' + esc(c.name) + '</td>' +
                 '<td><code>' + esc(c.slug) + '</code></td>' +
                 '<td>' + pub + '</td>' +
@@ -55,8 +55,9 @@ PicAPI.CategoryManager = {
                 '<button class="btn btn-sm btn-danger btn-delete-cat" data-id="' + c.id + '">删除</button>' +
                 '</div></td></tr>';
         }).join('');
-        
+
         this._bindEvents(tbody);
+        this._initDragSort(tbody);
     },
 
     _bindEvents(tbody) {
@@ -177,6 +178,34 @@ PicAPI.CategoryManager = {
         } catch (e) {
             PicAPI.UI.showToast('网络错误', 'error');
         }
+    },
+
+    _initDragSort(tbody) {
+        let dragRow = null;
+        tbody.querySelectorAll('tr[draggable]').forEach(tr => {
+            tr.addEventListener('dragstart', () => { dragRow = tr; tr.style.opacity = '0.4'; });
+            tr.addEventListener('dragend', () => { tr.style.opacity = '1'; dragRow = null; });
+            tr.addEventListener('dragover', e => e.preventDefault());
+            tr.addEventListener('drop', e => {
+                e.preventDefault();
+                if (!dragRow || dragRow === tr) return;
+                const rows = [...tbody.querySelectorAll('tr[draggable]')];
+                const from = rows.indexOf(dragRow), to = rows.indexOf(tr);
+                if (from < to) tr.after(dragRow); else tr.before(dragRow);
+                this._saveSortOrder(tbody);
+            });
+        });
+    },
+
+    async _saveSortOrder(tbody) {
+        const items = [...tbody.querySelectorAll('tr[data-cat-id]')].map((tr, i) => ({id: +tr.dataset.catId, sort_order: i}));
+        try {
+            await fetch('/api/admin/categories/sort', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': PicAPI.State?.csrfToken || '' },
+                body: JSON.stringify({ items })
+            });
+        } catch (e) {}
     }
 };
 

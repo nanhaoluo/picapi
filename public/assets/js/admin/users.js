@@ -19,7 +19,7 @@ PicAPI.UserManager = {
         // Show skeleton loading
         const tbody = document.querySelector('#users-table tbody');
         if (tbody) {
-            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:40px;"><div class="skeleton" style="width:200px;height:16px;margin:0 auto;border-radius:var(--radius-sm);"></div></td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:40px;"><div class="skeleton" style="width:200px;height:16px;margin:0 auto;border-radius:var(--radius-sm);"></div></td></tr>';
         }
 
         try {
@@ -63,6 +63,12 @@ PicAPI.UserManager = {
                 ? '<span class="badge-account">账号</span>'
                 : '<span class="badge-category-only">仅分类</span>';
 
+            // User status badge
+            const status = u.status || 'active';
+            const statusBadge = status === 'suspended'
+                ? '<span style="color:#d32f2f;font-size:11px;background:#ffebee;padding:1px 6px;border-radius:4px;">已禁用</span>'
+                : '';
+
             // Adaptive toggle
             const adaptiveChecked = u.adaptive_enabled == 1 ? ' checked' : '';
             const adaptiveToggle = '<label class="toggle-switch">' +
@@ -81,14 +87,27 @@ PicAPI.UserManager = {
                 actions += '<button class="btn btn-sm btn-reset" data-id="' + uid + '">重置密码</button>';
             }
             if (canDelete) {
+                if (status === 'suspended') {
+                    actions += '<button class="btn btn-sm" style="background:#4CAF50;color:#fff;" data-id="' + uid + '" data-action="activate">启用</button>';
+                } else {
+                    actions += '<button class="btn btn-sm" style="background:#FF5722;color:#fff;" data-id="' + uid + '" data-action="suspend">禁用</button>';
+                }
                 actions += '<button class="btn btn-sm btn-danger btn-delete" data-id="' + uid + '">删除</button>';
+                if (u.is_account) {
+                    actions += '<button class="btn btn-sm" style="background:#FFA000;color:#fff;" data-id="' + uid + '" data-action="impersonate">模拟</button>';
+                }
             } else {
                 actions += '<span style="color:var(--md-primary);font-size:12px;">当前账号</span>';
             }
 
+            const checkboxCell = canDelete
+                ? '<td><input type="checkbox" class="batch-checkbox" data-user-id="' + uid + '" onchange="PicAPI.UserManager.updateBatchToolbar()"></td>'
+                : '<td></td>';
+
             return '<tr>' +
+                checkboxCell +
                 '<td>' + uid + '</td>' +
-                '<td><a href="javascript:void(0)" class="category-link" data-id="' + uid + '" data-username="' + username + '" style="color:var(--md-primary);text-decoration:none;cursor:pointer;">' + username + '</a>' + passwordDisplay + '</td>' +
+                '<td><a href="javascript:void(0)" class="category-link" data-id="' + uid + '" data-username="' + username + '" style="color:var(--md-primary);text-decoration:none;cursor:pointer;">' + username + '</a>' + statusBadge + passwordDisplay + '</td>' +
                 '<td>' + accountBadge + '</td>' +
                 '<td>' + adaptiveToggle + '</td>' +
                 '<td>' + secureToggle + '</td>' +
@@ -96,6 +115,11 @@ PicAPI.UserManager = {
                 '<td><div style="display:flex;gap:8px;">' + actions + '</div></td>' +
                 '</tr>';
         }).join('');
+
+        // Reset batch selection
+        const selectAll = document.getElementById('batch-select-all');
+        if (selectAll) selectAll.checked = false;
+        this.updateBatchToolbar();
 
         // Bind events via delegation
         this._bindTableEvents(tbody);
@@ -150,6 +174,12 @@ PicAPI.UserManager = {
                     this.resetUserPassword(uid);
                 } else if (btn.classList.contains('btn-delete')) {
                     this.deleteUser(uid);
+                } else if (btn.dataset.action === 'impersonate') {
+                    this.impersonateUser(uid);
+                } else if (btn.dataset.action === 'suspend') {
+                    this.toggleUserStatus(uid, 'suspended');
+                } else if (btn.dataset.action === 'activate') {
+                    this.toggleUserStatus(uid, 'active');
                 }
             } else if (link) {
                 const uid = parseInt(link.dataset.id, 10);
@@ -685,6 +715,118 @@ PicAPI.UserManager = {
             }
         } catch (error) {
             console.error('deleteUser failed:', error);
+            PicAPI.UI.showToast('网络错误', 'error');
+        }
+    },
+
+    async impersonateUser(id) {
+        if (!confirm('确定要模拟登录该用户？')) return;
+        try {
+            const res = await fetch('/api/admin/users/impersonate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': PicAPI.State?.csrfToken || '' },
+                body: JSON.stringify({ user_id: id })
+            });
+            const data = await res.json();
+            if (data.success) {
+                location.href = '/dashboard';
+            } else {
+                PicAPI.UI.showToast(data.error || '模拟登录失败', 'error');
+            }
+        } catch (e) {
+            PicAPI.UI.showToast('网络错误', 'error');
+        }
+    },
+
+    async toggleUserStatus(id, status) {
+        const msg = status === 'suspended' ? '确定禁用该用户？其API密钥将自动失效。' : '确定启用该用户？';
+        if (!confirm(msg)) return;
+        try {
+            const res = await fetch('/api/admin/users/status', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': PicAPI.State?.csrfToken || '' },
+                body: JSON.stringify({ id, status })
+            });
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast(status === 'suspended' ? '已禁用' : '已启用', 'success');
+                this.loadUsers(this.currentPage);
+            } else {
+                PicAPI.UI.showToast(data.error || '操作失败', 'error');
+            }
+        } catch (e) {
+            PicAPI.UI.showToast('网络错误', 'error');
+        }
+    },
+
+    async cleanupDeletedUsers() {
+        if (!confirm('确定清理所有注销超过30天的用户及其图片？此操作不可撤销。')) return;
+        try {
+            const res = await fetch('/api/admin/users/cleanup-deleted', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': PicAPI.State?.csrfToken || '' }
+            });
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast(`清理完成：${data.users_cleaned} 个用户，${data.images_deleted} 张图片`, 'success');
+                this.loadUsers(1);
+            } else {
+                PicAPI.UI.showToast(data.error || '清理失败', 'error');
+            }
+        } catch (e) {
+            PicAPI.UI.showToast('网络错误', 'error');
+        }
+    },
+
+    /**
+     * 全选/取消全选
+     */
+    toggleSelectAll(el) {
+        const checkboxes = document.querySelectorAll('.batch-checkbox');
+        checkboxes.forEach(cb => { cb.checked = el.checked; });
+        this.updateBatchToolbar();
+    },
+
+    /**
+     * 更新批量操作工具栏
+     */
+    updateBatchToolbar() {
+        const checked = document.querySelectorAll('.batch-checkbox:checked');
+        const toolbar = document.getElementById('batch-toolbar');
+        const countEl = document.getElementById('batch-count');
+        if (toolbar) {
+            toolbar.style.display = checked.length > 0 ? 'flex' : 'none';
+        }
+        if (countEl) {
+            countEl.textContent = '已选 ' + checked.length + ' 项';
+        }
+    },
+
+    /**
+     * 批量操作
+     */
+    async batchAction(action) {
+        const checked = document.querySelectorAll('.batch-checkbox:checked');
+        const ids = [...checked].map(cb => parseInt(cb.dataset.userId, 10));
+        if (!ids.length) { PicAPI.UI.showToast('请先选择用户', 'error'); return; }
+
+        const labels = { suspend: '禁用', activate: '启用' };
+        if (!confirm('确定要批量' + (labels[action] || action) + ' ' + ids.length + ' 个用户吗？')) return;
+
+        try {
+            const res = await fetch('/api/admin/users/batch', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ids, action })
+            });
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('批量操作成功，影响 ' + (data.affected || 0) + ' 个用户', 'success');
+                this.loadUsers(this.currentPage);
+            } else {
+                PicAPI.UI.showToast(data.error || '操作失败', 'error');
+            }
+        } catch (e) {
             PicAPI.UI.showToast('网络错误', 'error');
         }
     },

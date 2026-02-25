@@ -41,7 +41,7 @@ class SecurityToken
                 @mkdir($tempDir, 0755, true);
             }
             $this->storageDir = $tempDir;
-            Logger::warning("Token storage directory not writable ($defaultDir), using fallback: $tempDir");
+            Logger::warning("令牌存储目录不可写 ($defaultDir), 使用备用目录: $tempDir");
         }
         
         // 主密钥
@@ -55,21 +55,21 @@ class SecurityToken
         if (file_exists($keyFile)) {
             $content = @file_get_contents($keyFile);
             if ($content === false) {
-                Logger::error("Failed to read secret key file: $keyFile");
+                Logger::error("读取密钥文件失败: $keyFile");
                 // 生成新密钥（256位）
                 $this->masterKey = bin2hex(random_bytes(64));
             } else {
                 $content = trim($content);
                 // 验证密钥长度（必须是128个十六进制字符 = 512位）
                 if (strlen($content) < 128) {
-                    Logger::warning("Secret key too short (" . strlen($content) . " chars), regenerating 512-bit key");
+                    Logger::warning("密钥长度不足 (" . strlen($content) . " 字符), 重新生成512位密钥");
                     $this->masterKey = bin2hex(random_bytes(64));
                     $result = @file_put_contents($keyFile, $this->masterKey);
                     if ($result === false) {
-                        Logger::error("Failed to upgrade secret key file: $keyFile");
+                        Logger::error("升级密钥文件失败: $keyFile");
                     } else {
                         @chmod($keyFile, 0600);
-                        Logger::info("Secret key upgraded to 512-bit");
+                        Logger::info("密钥已升级为512位");
                     }
                 } else {
                     $this->masterKey = $content;
@@ -80,10 +80,10 @@ class SecurityToken
             $this->masterKey = bin2hex(random_bytes(64));
             $result = @file_put_contents($keyFile, $this->masterKey);
             if ($result === false) {
-                Logger::error("Failed to write secret key file: $keyFile");
+                Logger::error("写入密钥文件失败: $keyFile");
             } else {
                 @chmod($keyFile, 0600);
-                Logger::info("Generated new 512-bit secret key");
+                Logger::info("已生成新的512位密钥");
             }
         }
         
@@ -228,7 +228,7 @@ class SecurityToken
         try {
             $decrypted = $this->decrypt($token);
             if (!$decrypted) {
-                Logger::warning("Token decrypt failed");
+                Logger::warning("令牌解密失败");
                 return ['valid' => false, 'reason' => 'decrypt_failed'];
             }
             
@@ -248,7 +248,7 @@ class SecurityToken
             $expectedSig = $this->sign($tokenData);
             
             if (!hash_equals($expectedSig, $storedSig)) {
-                Logger::warning("Token signature mismatch");
+                Logger::warning("令牌签名不匹配");
                 return ['valid' => false, 'reason' => 'signature_invalid'];
             }
             
@@ -297,7 +297,7 @@ class SecurityToken
             ];
             
         } catch (\Throwable $e) {
-            Logger::error("Token verification error: " . $e->getMessage());
+            Logger::error("令牌验证异常: " . $e->getMessage());
             return ['valid' => false, 'reason' => 'error: ' . $e->getMessage()];
         }
     }
@@ -342,7 +342,7 @@ class SecurityToken
         $file = $this->storageDir . '/' . $safeId . '.json';
         if (file_exists($file)) {
             @unlink($file);
-            Logger::info("Token revoked: $safeId");
+            Logger::info("令牌已撤销: $safeId");
         }
     }
     
@@ -390,7 +390,7 @@ class SecurityToken
         if (!is_dir($this->storageDir)) {
             if (!@mkdir($this->storageDir, 0755, true)) {
                 $e = error_get_last();
-                Logger::error("Failed to create token directory: " . ($e['message'] ?? 'unknown'));
+                Logger::error("创建令牌目录失败: " . ($e['message'] ?? 'unknown'));
             }
         }
         
@@ -410,11 +410,11 @@ class SecurityToken
             
             // Check if directory is writable
             if (is_dir($this->storageDir) && !is_writable($this->storageDir)) {
-                $reason .= " (Directory not writable: " . $this->storageDir . ")";
+                $reason .= " (目录不可写: " . $this->storageDir . ")";
             }
             
-            Logger::error("Failed to write token file: $file. Reason: $reason");
-            throw new \RuntimeException("Failed to store token: $reason");
+            Logger::error("写入令牌文件失败: $file. 原因: $reason");
+            throw new \RuntimeException("存储令牌失败: $reason");
         }
         @chmod($file, 0600);
     }
@@ -436,13 +436,13 @@ class SecurityToken
         
         $content = @file_get_contents($file);
         if ($content === false) {
-            Logger::error("Failed to read token file: $file");
+            Logger::error("读取令牌文件失败: $file");
             return null;
         }
         
         $data = @json_decode($content, true);
         if (!is_array($data)) {
-            Logger::warning("Invalid token data in file: $file");
+            Logger::warning("令牌数据无效: $file");
             @unlink($file);
             return null;
         }
@@ -465,7 +465,7 @@ class SecurityToken
         $deleted = 0;
         $files = @glob($this->storageDir . '/*.json');
         if ($files === false) {
-            Logger::warning("Failed to glob token directory: {$this->storageDir}");
+            Logger::warning("遍历令牌目录失败: {$this->storageDir}");
             return 0;
         }
         
@@ -517,7 +517,7 @@ class SecurityToken
 
         $mapJson = json_encode($map);
         if ($mapJson === false) {
-            Logger::error('Failed to encode char map to JSON');
+            Logger::error('字符映射表JSON编码失败');
             return [];
         }
 
@@ -539,7 +539,7 @@ class SecurityToken
             );
 
             if ($ciphertext === false) {
-                Logger::error('Char map encryption failed: ' . openssl_error_string());
+                Logger::error('字符映射表加密失败: ' . openssl_error_string());
                 return [];
             }
 
@@ -550,7 +550,7 @@ class SecurityToken
                 'data' => bin2hex($ciphertext . $tag),
             ];
         } catch (\Throwable $e) {
-            Logger::error('Char map generation failed: ' . $e->getMessage());
+            Logger::error('字符映射表生成失败: ' . $e->getMessage());
             return [];
         }
     }
@@ -573,7 +573,7 @@ class SecurityToken
     {
         try {
             if (!isset($encryptedPackage['key'], $encryptedPackage['iv'], $encryptedPackage['data'])) {
-                Logger::warning('decryptClientData: missing required fields (key/iv/data)');
+                Logger::warning('客户端数据解密: 缺少必需字段 (key/iv/data)');
                 return null;
             }
             
@@ -583,25 +583,25 @@ class SecurityToken
             $ciphertext = @hex2bin($encryptedPackage['data']);
             
             if ($key === false || $iv === false || $ciphertext === false) {
-                Logger::warning('decryptClientData: hex2bin failed for key/iv/data');
+                Logger::warning('客户端数据解密: hex2bin转换失败');
                 return null;
             }
             
             // Validate key length (32 bytes for AES-256)
             if (strlen($key) !== 32) {
-                Logger::warning('decryptClientData: invalid key length: ' . strlen($key));
+                Logger::warning('客户端数据解密: 密钥长度无效: ' . strlen($key));
                 return null;
             }
             
             // Validate IV length (12 bytes for AES-GCM)
             if (strlen($iv) !== 12) {
-                Logger::warning('decryptClientData: invalid IV length: ' . strlen($iv));
+                Logger::warning('客户端数据解密: IV长度无效: ' . strlen($iv));
                 return null;
             }
             
             // Minimum ciphertext length: at least 16 bytes for GCM tag
             if (strlen($ciphertext) < 16) {
-                Logger::warning('decryptClientData: ciphertext too short: ' . strlen($ciphertext));
+                Logger::warning('客户端数据解密: 密文过短: ' . strlen($ciphertext));
                 return null;
             }
             
@@ -620,20 +620,20 @@ class SecurityToken
             );
             
             if ($decrypted === false) {
-                Logger::warning('decryptClientData: openssl_decrypt failed: ' . openssl_error_string());
+                Logger::warning('客户端数据解密: openssl_decrypt失败: ' . openssl_error_string());
                 return null;
             }
             
             $data = json_decode($decrypted, true);
             if (!is_array($data)) {
-                Logger::warning('decryptClientData: json_decode failed or non-array result');
+                Logger::warning('客户端数据解密: json_decode失败或结果非数组');
                 return null;
             }
             
             return $data;
             
         } catch (\Throwable $e) {
-            Logger::error('decryptClientData error: ' . $e->getMessage());
+            Logger::error('客户端数据解密异常: ' . $e->getMessage());
             return null;
         }
     }

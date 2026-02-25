@@ -1127,7 +1127,7 @@
         <div class="nav-item" onclick="switchView('users')">分类管理</div>
         <div class="nav-item" onclick="switchView('images')">图片管理</div>
         <div class="nav-item" onclick="switchView('stats')">访问统计</div>
-        <?php if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin'): ?>
+        <?php if (\App\Models\User::isSessionAdmin()): ?>
         <div class="nav-item" onclick="switchView('access-control')">访问控制</div>
         <?php endif; ?>
         <div class="nav-item" onclick="location.href='/imgadmin/logout'" style="margin-top: auto; color: var(--danger-color);">退出登录</div>
@@ -1531,7 +1531,7 @@
         let apiUsers = [];
         const csrfToken = '<?= isset($csrf_token) ? $csrf_token : '' ?>';
         const currentUserId = <?= isset($current_user_id) ? (int)$current_user_id : 0 ?>;
-        const isAdminRole = <?= (isset($_SESSION['role']) && $_SESSION['role'] === 'admin') ? 'true' : 'false' ?>;
+        const isAdminRole = <?= \App\Models\User::isSessionAdmin() ? 'true' : 'false' ?>;
         const originalFetch = window.fetch.bind(window);
         window.fetch = (input, init = {}) => {
             const url = typeof input === 'string' ? input : input.url;
@@ -2652,7 +2652,7 @@
                             <td class="mobile-hide">${u.created_at}</td>
                             <td>
                                 <div class="action-buttons">
-                                    <?php if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin'): ?>
+                                    <?php if (\App\Models\User::isSessionAdmin()): ?>
                                     <button class="btn btn-sm" style="${adaptiveStyle}border:none;cursor:pointer;font-size:11px;padding:4px 8px;border-radius:12px;" onclick="toggleAdaptive(${u.id}, ${adaptiveOn ? 'false' : 'true'})" title="${adaptiveOn ? '关闭自适应：PC端和移动端不区分' : '开启自适应：PC端和移动端分别匹配'}">
                                         ${adaptiveLabel}
                                     </button>

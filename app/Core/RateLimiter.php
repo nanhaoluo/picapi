@@ -28,7 +28,7 @@ class RateLimiter
 			$firewall = Firewall::getInstance();
 			$result = $firewall->checkRateLimit($ip, 'rl', $limit, $period);
 			if (!$result['allowed']) {
-				Logger::info('Rate limit exceeded for IP: ' . $ip . ' (UA: ' . $ua . ')');
+				Logger::info('IP限流触发: ' . $ip . ' (UA: ' . $ua . ')');
 				http_response_code(429);
 				header('Content-Type: application/json');
 				echo json_encode(['status' => 'error', 'message' => '请求频率超限']);

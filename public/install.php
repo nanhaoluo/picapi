@@ -26,14 +26,50 @@ $basePath = dirname(__DIR__);
 $lockFile = $basePath . '/storage/.installed';
 $configFile = $basePath . '/storage/config.php';
 
-// Check if upgrade is requested
+// Check if upgrade or update is requested
 $isUpgrade = (isset($_GET['mode']) && $_GET['mode'] === 'upgrade') || (isset($_POST['mode']) && $_POST['mode'] === 'upgrade');
+$isUpdate = isset($_GET['mode']) && $_GET['mode'] === 'update';
+$isInstalled = file_exists($lockFile);
 
-// Already installed guard (unless upgrading)
-if (file_exists($lockFile) && !$isUpgrade) {
-    http_response_code(403);
-    header('Content-Type: text/plain');
-    echo 'System already installed. Access denied.';
+// Already installed guard (unless upgrading/updating)
+if ($isInstalled && !$isUpgrade && !$isUpdate) {
+    // Show a nice page with upgrade entry instead of plain text denial
+    if (session_status() === PHP_SESSION_NONE) {
+        @session_start();
+    }
+    if (!isset($_SESSION['_install_csrf'])) {
+        $_SESSION['_install_csrf'] = bin2hex(random_bytes(32));
+    }
+
+    // Detect installed version info
+    $installedAt = @file_get_contents($lockFile);
+    $versionInfo = $installedAt ? trim($installedAt) : '未知';
+
+    $body = '<div class="install-card">'
+        . '<div class="card-header">'
+        . '<h1>PicAPI 系统管理</h1>'
+        . '<p class="subtitle">随机图片 API 系统</p>'
+        . '</div>'
+        . '<div class="card-body">'
+        . '<div class="result-icon"><span class="icon icon-shield"></span></div>'
+        . '<h2 style="text-align:center">系统已安装</h2>'
+        . '<div class="status-grid">'
+        . '<div class="status-item"><span class="status-label">安装时间</span><span class="status-value">' . htmlspecialchars($versionInfo, ENT_QUOTES, 'UTF-8') . '</span></div>'
+        . '<div class="status-item"><span class="status-label">PHP 版本</span><span class="status-value">' . PHP_VERSION . '</span></div>'
+        . '</div>'
+        . '<div class="upgrade-section">'
+        . '<h3 style="text-align:center">维护操作</h3>'
+        . '<p class="hint" style="text-align:center;margin-bottom:16px">升级数据库结构、修复缺失字段，或检查系统更新</p>'
+        . '<div class="actions" style="justify-content:center;flex-wrap:wrap">'
+        . '<a href="?mode=upgrade" class="btn btn-filled">数据库升级</a>'
+        . '<a href="?mode=update" class="btn btn-tonal">检查更新</a>'
+        . '<a href="/imgadmin" class="btn btn-tonal">管理后台</a>'
+        . '</div>'
+        . '</div>'
+        . '</div></div>'
+        . '<div class="footer">PHP ' . PHP_VERSION . ' · ' . htmlspecialchars(php_uname('s'), ENT_QUOTES, 'UTF-8') . '</div>';
+
+    renderPage('PicAPI 系统管理', $body);
     exit;
 }
 
@@ -113,15 +149,60 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // Table might not exist, proceed with upgrade/repair
                 }
                 
+                // 1. 执行 install.php 内置的数据库升级（表结构 + 字段补全）
                 upgradeDatabase($pdo);
                 
+                // 2. 执行框架迁移模块（Migration::runAll）
+                $migrationResults = [];
+                try {
+                    require_once $basePath . '/vendor/autoload.php';
+                    // 初始化 Database 单例（Migration 依赖它）
+                    \App\Core\Database::getInstance();
+                    $migration = new \App\Core\Migration();
+                    $migrationResults = $migration->runAll();
+                } catch (\Throwable $e) {
+                    // 迁移模块不可用时不阻断升级流程
+                    $migrationResults['_warning'] = $e->getMessage();
+                }
+                
+                // 构建迁移结果摘要
+                $migrationSummary = '';
+                if (!empty($migrationResults)) {
+                    $applied = 0;
+                    $skipped = 0;
+                    foreach ($migrationResults as $k => $v) {
+                        if ($k === '_warning') continue;
+                        if ($v === true) $applied++;
+                        elseif ($v === 'skipped') $skipped++;
+                    }
+                    if ($applied > 0) {
+                        $migrationSummary .= '<div class="info-box">迁移模块：执行了 ' . $applied . ' 个新迁移';
+                        if ($skipped > 0) $migrationSummary .= '，跳过 ' . $skipped . ' 个已执行的迁移';
+                        $migrationSummary .= '</div>';
+                    }
+                    if (isset($migrationResults['_warning'])) {
+                        $migrationSummary .= '<div class="warn-box">迁移模块提示：' . htmlspecialchars($migrationResults['_warning'], ENT_QUOTES, 'UTF-8') . '</div>';
+                    }
+                }
+                
                 $pdo = null;
-                renderPage('升级完成', '<div class="result-icon">✨</div>
-                    <h2 style="text-align:center">升级/修复完成</h2>
-                    <p class="hint" style="text-align:center">数据库结构已更新至最新版本。</p>
-                    <div class="actions" style="justify-content:center">
-                        <a href="/imgadmin" class="btn btn-filled">进入管理后台</a>
-                    </div>');
+                $successBody = '<div class="install-card">'
+                    . '<div class="card-header">'
+                    . '<h1>PicAPI 系统升级</h1>'
+                    . '<p class="subtitle">随机图片 API 系统</p>'
+                    . '</div>'
+                    . '<div class="card-body">'
+                    . '<div class="result-icon"><span class="icon icon-check"></span></div>'
+                    . '<h2 style="text-align:center">升级完成</h2>'
+                    . '<p class="hint" style="text-align:center;margin-bottom:16px">数据库结构已成功更新至最新版本</p>'
+                    . '<div class="info-box" style="text-align:center">升级时间：' . date('Y-m-d H:i:s') . '</div>'
+                    . $migrationSummary
+                    . '<div class="actions" style="justify-content:center">'
+                    . '<a href="/imgadmin" class="btn btn-filled">进入管理后台</a>'
+                    . '</div>'
+                    . '</div></div>'
+                    . '<div class="footer">PHP ' . PHP_VERSION . ' · ' . php_uname('s') . '</div>';
+                renderPage('升级完成', $successBody);
                 exit;
             } catch (Exception $e) {
                 $error = '升级失败: ' . $e->getMessage();
@@ -574,7 +655,7 @@ function checkEnvironment(string $basePath): array
 		$loaded = extension_loaded($ext);
 		$checks[$ext] = [
 			'pass' => $loaded,
-			'val' => $loaded ? '✓' : '✗',
+			'val' => $loaded ? 'OK' : 'NO',
 			'req' => true,
 		];
 	}
@@ -585,7 +666,7 @@ function checkEnvironment(string $basePath): array
 		$loaded = extension_loaded($ext);
 		$checks[$ext] = [
 			'pass' => $loaded,
-			'val' => $loaded ? '✓' : '可选',
+			'val' => $loaded ? 'OK' : '--',
 			'req' => false,
 		];
 	}
@@ -608,7 +689,7 @@ function checkEnvironment(string $basePath): array
 		}
 		$checks[$name . ' 可写'] = [
 			'pass' => $writable,
-			'val' => $writable ? '✓' : '✗',
+			'val' => $writable ? 'OK' : 'NO',
 			'req' => true,
 		];
 	}
@@ -632,29 +713,53 @@ foreach ($checks as $c) {
 // Step content
 $stepContent = '';
 
-if ($isUpgrade) {
-    // Show Upgrade Confirmation
-    $stepContent = '<div class="result-icon">🔄</div>
-        <h2 style="text-align:center">系统升级 / 数据库修复</h2>
-        <p class="hint" style="text-align:center">将检查并修复缺失的数据表和字段。<br>操作是安全的，不会删除现有数据。</p>
-        <form method="POST" action="?mode=upgrade" autocomplete="off">
-        <input type="hidden" name="_csrf" value="' . htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') . '">
-        <input type="hidden" name="mode" value="upgrade">
-        
-        <div class="field" style="max-width:300px; margin:0 auto 12px;">
-            <label>管理员账号</label>
-            <input name="auth_user" required placeholder="请输入管理员用户名">
-        </div>
-        <div class="field" style="max-width:300px; margin:0 auto 12px;">
-            <label>管理员密码</label>
-            <input type="password" name="auth_pass" required placeholder="请输入管理员密码">
-        </div>
+if ($isUpdate) {
+    // Online update check placeholder
+    $stepContent = '<div class="result-icon"><span class="icon icon-refresh"></span></div>'
+        . '<h2 style="text-align:center">检查更新</h2>'
+        . '<p class="hint" style="text-align:center;margin-bottom:16px">检查是否有新版本可用</p>'
+        . '<div class="info-box" style="text-align:center">当前版本：<strong>1.0.0</strong></div>'
+        . '<div id="update-result" class="info-box" style="text-align:center;margin-top:12px">'
+        . '<span id="update-status">在线更新功能即将上线，敬请期待。</span>'
+        . '</div>'
+        . '<div class="warn-box">提示：在线更新将自动备份当前文件并下载最新版本，请确保 storage 目录可写。</div>'
+        . '<div class="actions" style="justify-content:center">'
+        . '<a href="?" class="btn btn-tonal">返回</a>'
+        . '<button class="btn btn-filled" disabled>检查更新</button>'
+        . '</div>';
 
-        <div class="actions" style="justify-content:center">
-            <a href="/imgadmin" class="btn btn-tonal">取消</a>
-            <button type="submit" class="btn btn-filled">开始升级</button>
-        </div>
-        </form>';
+} elseif ($isUpgrade) {
+    // Show Upgrade Confirmation
+    $upgradeFeatures = '<div class="upgrade-features">'
+        . '<div class="feature-item"><span class="feature-dot pass"></span><span>检查并创建缺失的数据表</span></div>'
+        . '<div class="feature-item"><span class="feature-dot pass"></span><span>补全缺失的字段和索引</span></div>'
+        . '<div class="feature-item"><span class="feature-dot pass"></span><span>执行框架迁移模块</span></div>'
+        . '<div class="feature-item"><span class="feature-dot pass"></span><span>迁移历史数据到新结构</span></div>'
+        . '<div class="feature-item"><span class="feature-dot pass"></span><span>不会删除或覆盖现有数据</span></div>'
+        . '</div>';
+
+    $stepContent = '<div class="result-icon"><span class="icon icon-upgrade"></span></div>'
+        . '<h2 style="text-align:center">系统升级</h2>'
+        . '<p class="hint" style="text-align:center;margin-bottom:16px">将数据库结构更新至最新版本</p>'
+        . $upgradeFeatures
+        . '<form method="POST" action="?mode=upgrade" autocomplete="off">'
+        . '<input type="hidden" name="_csrf" value="' . htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') . '">'
+        . '<input type="hidden" name="mode" value="upgrade">'
+        . '<div class="divider"></div>'
+        . '<h3 style="text-align:center">身份验证</h3>'
+        . '<p class="hint" style="text-align:center;margin-bottom:12px">请输入管理员凭据以确认操作</p>'
+        . '<div class="field" style="max-width:320px; margin:0 auto 12px;">'
+        . '<label>管理员账号</label>'
+        . '<input name="auth_user" required placeholder="请输入管理员用户名" autocomplete="username">'
+        . '</div>'
+        . '<div class="field" style="max-width:320px; margin:0 auto 12px;">'
+        . '<label>管理员密码</label>'
+        . '<input type="password" name="auth_pass" required placeholder="请输入管理员密码" autocomplete="current-password">'
+        . '</div>'
+        . '<div class="actions" style="justify-content:center">'
+        . '<a href="' . ($isInstalled ? '?' : '/imgadmin') . '" class="btn btn-tonal">取消</a>'
+        . '<button type="submit" class="btn btn-filled">开始升级</button>'
+        . '</div></form>';
 
 } elseif ($step === 1) {
 	$tableRows = '';
@@ -729,7 +834,7 @@ if ($isUpgrade) {
 		. '</div></form>';
 
 } elseif ($step === 5) {
-	$stepContent = '<div class="result-icon">🎉</div>'
+	$stepContent = '<div class="result-icon"><span class="icon icon-check"></span></div>'
 		. '<h2 style="text-align:center">安装完成</h2>'
 		. '<div class="info-box"><strong>管理后台：</strong><a href="/imgadmin">/imgadmin</a></div>'
 		. '<div class="warn-box">建议删除 install.php 文件以提高安全性</div>'
@@ -744,18 +849,27 @@ if (!empty($error)) {
 	$errorHtml = '<div class="error-box">' . htmlspecialchars($error, ENT_QUOTES, 'UTF-8') . '</div>';
 }
 
-// Dots
-$dots = '';
-for ($i = 1; $i <= 5; $i++) {
-	$cls = $i < $step ? 'done' : ($i === $step ? 'active' : '');
-	$dots .= '<div class="dot ' . $cls . '"></div>';
+// Step indicator with labels
+$stepLabels = ['环境', '数据库', '建表', '设置', '完成'];
+$stepsHtml = '';
+if (!$isUpgrade && !$isUpdate) {
+	for ($i = 1; $i <= 5; $i++) {
+		$cls = $i < $step ? 'done' : ($i === $step ? 'active' : '');
+		$stepsHtml .= '<div class="step-item ' . $cls . '">'
+			. '<div class="dot"></div>'
+			. '<span class="step-label">' . $stepLabels[$i - 1] . '</span>'
+			. '</div>';
+	}
+	$stepsHtml = '<div class="steps">' . $stepsHtml . '</div>';
 }
+
+$headerTitle = $isUpdate ? 'PicAPI 在线更新' : ($isUpgrade ? 'PicAPI 系统升级' : 'PicAPI 安装向导');
 
 $body = '<div class="install-card">'
 	. '<div class="card-header">'
-	. '<h1>PicAPI 安装向导</h1>'
+	. '<h1>' . $headerTitle . '</h1>'
 	. '<p class="subtitle">随机图片 API 系统</p>'
-	. '<div class="steps">' . $dots . '</div>'
+	. $stepsHtml
 	. '</div>'
 	. '<div class="card-body">'
 	. $errorHtml
@@ -844,21 +958,39 @@ function renderPage(string $title, string $body): void
 		.steps {
 			display: flex;
 			justify-content: center;
-			gap: 8px;
+			gap: 6px;
+			margin-top: 4px;
 		}
-		.dot {
+		.step-item {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			gap: 4px;
+			min-width: 48px;
+		}
+		.step-item .dot {
 			width: 10px;
 			height: 10px;
 			border-radius: 50%;
 			background: rgba(255, 255, 255, 0.3);
 			transition: background 0.3s, transform 0.3s;
 		}
-		.dot.active {
+		.step-item.active .dot {
 			background: var(--on-primary);
-			transform: scale(1.2);
+			transform: scale(1.3);
+			box-shadow: 0 0 0 3px rgba(255,255,255,0.2);
 		}
-		.dot.done {
+		.step-item.done .dot {
 			background: #a8e6a1;
+		}
+		.step-label {
+			font-size: 10px;
+			opacity: 0.5;
+			transition: opacity 0.3s;
+		}
+		.step-item.active .step-label,
+		.step-item.done .step-label {
+			opacity: 0.9;
 		}
 		.card-body {
 			padding: 24px;
@@ -1011,9 +1143,34 @@ function renderPage(string $title, string $body): void
 		.fail { color: var(--error); }
 		.warn { color: var(--warning); }
 		.result-icon {
-			font-size: 48px;
 			text-align: center;
 			margin-bottom: 12px;
+		}
+		/* SVG Icons */
+		.icon {
+			display: inline-block;
+			width: 48px;
+			height: 48px;
+		}
+		.icon-shield {
+			background: var(--primary);
+			-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3Cpath d='M9 12l2 2 4-4'/%3E%3C/svg%3E") center/contain no-repeat;
+			mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'%3E%3Cpath d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/%3E%3Cpath d='M9 12l2 2 4-4'/%3E%3C/svg%3E") center/contain no-repeat;
+		}
+		.icon-check {
+			background: var(--success);
+			-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M9 12l2 2 4-4'/%3E%3C/svg%3E") center/contain no-repeat;
+			mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M9 12l2 2 4-4'/%3E%3C/svg%3E") center/contain no-repeat;
+		}
+		.icon-upgrade {
+			background: var(--primary);
+			-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'%3E%3Cpath d='M12 19V5M5 12l7-7 7 7'/%3E%3C/svg%3E") center/contain no-repeat;
+			mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'%3E%3Cpath d='M12 19V5M5 12l7-7 7 7'/%3E%3C/svg%3E") center/contain no-repeat;
+		}
+		.icon-refresh {
+			background: var(--primary);
+			-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'%3E%3Cpath d='M23 4v6h-6M1 20v-6h6'/%3E%3Cpath d='M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15'/%3E%3C/svg%3E") center/contain no-repeat;
+			mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2'%3E%3Cpath d='M23 4v6h-6M1 20v-6h6'/%3E%3Cpath d='M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15'/%3E%3C/svg%3E") center/contain no-repeat;
 		}
 		.footer {
 			text-align: center;
@@ -1028,6 +1185,68 @@ function renderPage(string $title, string $body): void
 			border-radius: 4px;
 			font-size: 13px;
 		}
+		/* Upgrade features list */
+		.upgrade-features {
+			display: grid;
+			gap: 8px;
+			margin: 16px 0;
+			padding: 16px;
+			background: var(--surface-variant);
+			border-radius: var(--radius);
+		}
+		.feature-item {
+			display: flex;
+			align-items: center;
+			gap: 10px;
+			font-size: 14px;
+			color: var(--on-surface-variant);
+		}
+		.feature-dot {
+			width: 8px;
+			height: 8px;
+			border-radius: 50%;
+			flex-shrink: 0;
+		}
+		.feature-dot.pass {
+			background: var(--success);
+		}
+		/* Status grid (installed page) */
+		.status-grid {
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			gap: 12px;
+			margin: 16px 0;
+			padding: 16px;
+			background: var(--surface-variant);
+			border-radius: var(--radius);
+		}
+		.status-item {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			gap: 4px;
+		}
+		.status-label {
+			font-size: 11px;
+			color: var(--on-surface-variant);
+			opacity: 0.7;
+		}
+		.status-value {
+			font-size: 14px;
+			font-weight: 500;
+			color: var(--on-surface);
+		}
+		/* Upgrade section */
+		.upgrade-section {
+			margin-top: 20px;
+			padding-top: 20px;
+			border-top: 1px solid var(--outline-variant);
+		}
+		/* Button icon */
+		.btn-icon {
+			margin-right: 6px;
+			font-size: 14px;
+		}
 		@media (max-width: 480px) {
 			body { padding: 16px 12px; }
 			.card-header { padding: 20px 16px 16px; }
@@ -1035,6 +1254,8 @@ function renderPage(string $title, string $body): void
 			.card-body { padding: 20px 16px; }
 			.row { flex-direction: column; gap: 0; }
 			.row .field { max-width: none !important; }
+			.status-grid { grid-template-columns: 1fr; }
+			.step-item { min-width: 40px; }
 		}
 	</style>
 </head>

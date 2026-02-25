@@ -809,3 +809,109 @@ PicAPI.AccessStats = {
 };
 
 window.PicAPI.AccessStats = PicAPI.AccessStats;
+
+// ─── 迁移管理模块 ───────────────────────────────────────
+PicAPI.MigrationManager = {
+    async loadStatus() {
+        const tbody = document.getElementById('migration-tbody');
+        if (!tbody) return;
+        try {
+            const data = await PicAPI.API.get('/api/admin/migrations/status');
+            if (!data || !data.migrations) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:20px;">加载失败</td></tr>';
+                return;
+            }
+            this.render(data.migrations, tbody);
+        } catch (e) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:20px;color:var(--md-error);">加载失败</td></tr>';
+        }
+    },
+
+    render(migrations, tbody) {
+        if (!migrations.length) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:20px;">暂无迁移</td></tr>';
+            return;
+        }
+        tbody.innerHTML = '';
+        migrations.forEach(m => {
+            const tr = document.createElement('tr');
+            const statusBadge = m.ran
+                ? '<span style="color:var(--md-success,#2e7d32);font-weight:600;">✓ 已执行</span>'
+                : '<span style="color:var(--on-surface-variant);">○ 待执行</span>';
+            tr.innerHTML =
+                '<td style="font-family:monospace;font-size:13px;">' + this.esc(m.name) + '</td>' +
+                '<td>' + statusBadge + '</td>' +
+                '<td>' + (m.batch ?? '-') + '</td>' +
+                '<td style="font-size:12px;">' + (m.executed_at ? this.esc(m.executed_at) : '-') + '</td>' +
+                '<td>' + (m.ran ? '<button class="btn btn-sm btn-danger" data-rollback="' + this.esc(m.name) + '">回滚</button>' : '-') + '</td>';
+            tbody.appendChild(tr);
+        });
+        tbody.querySelectorAll('[data-rollback]').forEach(btn => {
+            btn.addEventListener('click', () => this.rollbackOne(btn.dataset.rollback));
+        });
+    },
+
+    async runAll() {
+        if (!confirm('确定执行所有待运行的迁移？')) return;
+        try {
+            const res = await fetch('/api/admin/migrations/run', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': PicAPI.State?.csrfToken || '' }
+            });
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('迁移执行完成', 'success');
+                this.loadStatus();
+            } else {
+                PicAPI.UI.showToast(data.error || '执行失败', 'error');
+            }
+        } catch (e) {
+            PicAPI.UI.showToast('网络错误', 'error');
+        }
+    },
+
+    async rollbackLast() {
+        if (!confirm('确定回滚最近一批迁移？此操作可能导致数据丢失。')) return;
+        try {
+            const res = await fetch('/api/admin/migrations/rollback', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': PicAPI.State?.csrfToken || '' }
+            });
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('回滚完成', 'success');
+                this.loadStatus();
+            } else {
+                PicAPI.UI.showToast(data.error || '回滚失败', 'error');
+            }
+        } catch (e) {
+            PicAPI.UI.showToast('网络错误', 'error');
+        }
+    },
+
+    async rollbackOne(name) {
+        if (!confirm('确定回滚迁移 [' + name + ']？此操作可能导致数据丢失。')) return;
+        try {
+            const res = await fetch('/api/admin/migrations/rollback', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': PicAPI.State?.csrfToken || '' },
+                body: JSON.stringify({ name })
+            });
+            const data = await res.json();
+            if (data.success) {
+                PicAPI.UI.showToast('回滚 ' + name + ' 完成', 'success');
+                this.loadStatus();
+            } else {
+                PicAPI.UI.showToast(data.error || '回滚失败', 'error');
+            }
+        } catch (e) {
+            PicAPI.UI.showToast('网络错误', 'error');
+        }
+    },
+
+    esc(s) {
+        const d = document.createElement('div');
+        d.textContent = s;
+        return d.innerHTML;
+    }
+};

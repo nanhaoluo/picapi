@@ -10,46 +10,89 @@ class User extends Model
     // 列结构检查标志（每次请求只检查一次）
     private static bool $columnsChecked = false;
 
+    // ── 用户/分类 判断辅助方法（数据行级别） ─────────────
+
+    /**
+     * 判断用户记录是否为真实账号（可登录）
+     * @param array|null $user 用户行数据
+     * @return bool
+     */
+    public static function isAccount(?array $user): bool
+    {
+        if (!$user) return false;
+        return (int)($user['is_account'] ?? 0) === 1;
+    }
+
+    /**
+     * 判断用户记录是否为管理员
+     * @param array|null $user 用户行数据
+     * @return bool
+     */
+    public static function isAdmin(?array $user): bool
+    {
+        if (!$user) return false;
+        return ($user['role'] ?? '') === 'admin';
+    }
+
+    /**
+     * 判断用户记录是否为普通分类（非管理员、用于图片分类的记录）
+     * @param array|null $user 用户行数据
+     * @return bool
+     */
+    public static function isCategory(?array $user): bool
+    {
+        if (!$user) return false;
+        return ($user['role'] ?? '') !== 'admin';
+    }
+
+    /**
+     * 判断用户记录是否为有效的可登录账号（is_account=1 且非 deleted）
+     * @param array|null $user 用户行数据
+     * @return bool
+     */
+    public static function isActiveAccount(?array $user): bool
+    {
+        if (!$user) return false;
+        return self::isAccount($user) && ($user['status'] ?? 'active') !== 'deleted';
+    }
+
+    // ── Session 级别辅助方法 ─────────────────────────────
+
+    /**
+     * 判断当前 session 用户是否为管理员
+     * 替代散落的 `isset($_SESSION['role']) && $_SESSION['role'] === 'admin'`
+     */
+    public static function isSessionAdmin(): bool
+    {
+        return isset($_SESSION['role']) && $_SESSION['role'] === 'admin';
+    }
+
+    /**
+     * 获取当前 session 用户 ID（无则返回 null）
+     */
+    public static function sessionUserId(): ?int
+    {
+        return isset($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null;
+    }
+
+    /**
+     * 获取当前 session 用户名（无则返回 null）
+     */
+    public static function sessionUsername(): ?string
+    {
+        return $_SESSION['username'] ?? null;
+    }
+
     public function __construct()
     {
         parent::__construct();
-        if (!self::$columnsChecked) {
-            self::$columnsChecked = true;
-            \App\Core\Database::getInstance()->ensureAdaptiveColumn();
-            $this->ensureQuotaColumn();
-            $this->ensureApiTokenColumn();
-        }
+        // 列结构由 Migration 系统统一管理，不再在构造函数中检查
     }
 
-    /**
-     * Ensure storage_quota column exists
-     */
-    private function ensureQuotaColumn()
+    public function softDelete(int $id): bool
     {
-        try {
-            $stmt = $this->db->query("SHOW COLUMNS FROM users LIKE 'storage_quota'");
-            if ($stmt->rowCount() === 0) {
-                $this->db->exec("ALTER TABLE users ADD COLUMN storage_quota BIGINT DEFAULT 0 COMMENT '存储配额(字节), 0=无限制'");
-            }
-        } catch (\Throwable $e) {
-            \App\Core\Logger::error('Failed to add storage_quota column: ' . $e->getMessage());
-        }
-    }
-
-    /**
-     * Ensure api_token column exists
-     */
-    private function ensureApiTokenColumn()
-    {
-        try {
-            $stmt = $this->db->query("SHOW COLUMNS FROM users LIKE 'api_token'");
-            if ($stmt->rowCount() === 0) {
-                $this->db->exec("ALTER TABLE users ADD COLUMN api_token VARCHAR(64) DEFAULT NULL UNIQUE COMMENT 'API访问令牌'");
-                $this->db->exec("CREATE INDEX idx_users_api_token ON users(api_token)");
-            }
-        } catch (\Throwable $e) {
-            \App\Core\Logger::error('Failed to add api_token column: ' . $e->getMessage());
-        }
+        $stmt = $this->db->prepare("UPDATE users SET status = 'deleted', deleted_at = NOW() WHERE id = ?");
+        return $stmt->execute([$id]);
     }
 
     /**
@@ -311,7 +354,7 @@ class User extends Model
      */
     public function getAll($limit = 10, $offset = 0, $role = null)
     {
-        $sql = "SELECT id, username, role, is_account, first_login_reset_required, temp_password, adaptive_enabled, secure_mode, created_at FROM users";
+        $sql = "SELECT id, username, role, is_account, first_login_reset_required, temp_password, adaptive_enabled, secure_mode, status, created_at FROM users";
         $params = [];
         if ($role) {
             $sql .= " WHERE role = ?";
@@ -409,6 +452,13 @@ class User extends Model
         return $stmt->execute([$id]);
     }
 
+    public function updateStatus(int $id, string $status): bool
+    {
+        if (!in_array($status, ['active', 'suspended', 'deleted'])) return false;
+        $stmt = $this->db->prepare("UPDATE users SET status = ? WHERE id = ?");
+        return $stmt->execute([$status, $id]);
+    }
+
     /**
      * 更新自适应开关
      * @param int $id 用户ID
@@ -447,5 +497,24 @@ class User extends Model
     {
         $stmt = $this->db->prepare('UPDATE users SET secure_mode = ? WHERE id = ?');
         return $stmt->execute([$enabled ? 1 : 0, $id]);
+    }
+
+    /**
+     * 获取已注销超过指定天数的用户
+     */
+    public function getExpiredDeletedUsers(int $days = 30): array
+    {
+        $stmt = $this->db->prepare("SELECT * FROM users WHERE status = 'deleted' AND deleted_at IS NOT NULL AND deleted_at < (NOW() - INTERVAL ? DAY)");
+        $stmt->execute([$days]);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * 物理删除用户记录
+     */
+    public function permanentDelete(int $id): bool
+    {
+        $stmt = $this->db->prepare("DELETE FROM users WHERE id = ?");
+        return $stmt->execute([$id]);
     }
 }

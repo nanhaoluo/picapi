@@ -7,6 +7,8 @@ use App\Models\User;
 use App\Models\ApiKey;
 use App\Models\Image;
 use App\Models\Category;
+use App\Models\Subscription;
+use App\Models\UsageDaily;
 use App\Core\Logger;
 use App\Services\ImageUploader;
 
@@ -21,12 +23,20 @@ class UserApiController extends Controller
         $userId = $_SESSION['user_id'];
         
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            $this->json(['status' => 'error', 'message' => 'Method Not Allowed'], 405);
+            $this->json(['status' => 'error', 'message' => '方法不允许'], 405);
             exit;
         }
 
         if (!isset($_FILES['image'])) {
-            $this->json(['status' => 'error', 'message' => 'No image file provided'], 400);
+            $this->json(['status' => 'error', 'message' => '未提供图片文件'], 400);
+            exit;
+        }
+
+        // 配额检查
+        $quotaCheck = $this->checkUploadQuota($userId);
+        if ($quotaCheck !== true) {
+            http_response_code(429);
+            $this->json($quotaCheck);
             exit;
         }
 
@@ -47,8 +57,8 @@ class UserApiController extends Controller
                 $this->json(['status' => 'error', 'message' => $result['error'] ?? 'Upload failed', 'details' => $result['details'] ?? ''], 400);
             }
         } catch (\Throwable $e) {
-            Logger::error("Upload error: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => 'Internal Server Error'], 500);
+            Logger::error("上传失败: " . $e->getMessage());
+            $this->json(['status' => 'error', 'message' => '服务器内部错误'], 500);
         }
     }
 
@@ -58,8 +68,67 @@ class UserApiController extends Controller
             session_start();
         }
         if (!isset($_SESSION['user_id'])) {
-            $this->json(['error' => 'Unauthorized'], 401);
+            $this->json(['error' => '未授权'], 401);
             exit;
+        }
+
+        // CSRF Check for state-changing methods
+        if (in_array($_SERVER['REQUEST_METHOD'], ['POST', 'PUT', 'DELETE', 'PATCH'])) {
+            $token = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($_POST['csrf_token'] ?? '');
+            $sessionToken = $_SESSION['csrf_token'] ?? '';
+            
+            if (!$token || !$sessionToken || !hash_equals($sessionToken, $token)) {
+                Logger::warning('用户API CSRF校验失败: ' . ($_SESSION['username'] ?? 'unknown') . ' IP: ' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+                $this->json(['status' => 'error', 'message' => 'CSRF校验失败'], 403);
+                exit;
+            }
+        }
+    }
+
+    /**
+     * 检查上传配额（存储+每日上传次数）
+     * @return true|array true=通过, array=错误信息
+     */
+    private function checkUploadQuota(int $userId)
+    {
+        try {
+            $sub = new Subscription();
+            $limits = $sub->getUserLimits($userId);
+            $usage = new UsageDaily();
+
+            // 检查存储空间
+            $userModel = new User();
+            $stats = $userModel->getStorageStats($userId);
+            $storageUsed = (int)($stats['size'] ?? 0);
+            if ($limits['storage_limit'] > 0 && $storageUsed >= $limits['storage_limit']) {
+                return [
+                    'status' => 'error',
+                    'code' => 'STORAGE_EXCEEDED',
+                    'message' => '存储空间已满，请升级套餐',
+                    'limit' => $limits['storage_limit'],
+                    'used' => $storageUsed,
+                    'plan' => $limits['plan_name'],
+                ];
+            }
+
+            // 检查每日上传次数
+            $today = $usage->getToday($userId);
+            $uploadsToday = (int)($today['upload_count'] ?? 0);
+            if ($limits['upload_limit'] > 0 && $uploadsToday >= $limits['upload_limit']) {
+                return [
+                    'status' => 'error',
+                    'code' => 'UPLOAD_LIMIT_EXCEEDED',
+                    'message' => '今日上传次数已达上限，请明天再试或升级套餐',
+                    'limit' => $limits['upload_limit'],
+                    'used' => $uploadsToday,
+                    'plan' => $limits['plan_name'],
+                ];
+            }
+
+            return true;
+        } catch (\Throwable $e) {
+            Logger::error('配额检查失败: ' . $e->getMessage());
+            return true; // 检查失败时放行
         }
     }
 
@@ -88,8 +157,8 @@ class UserApiController extends Controller
             
             $this->json(['status' => 'success', 'data' => $keys]);
         } catch (\Throwable $e) {
-            Logger::error("Get keys error: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => 'Failed to fetch keys'], 500);
+            Logger::error("获取密钥失败: " . $e->getMessage());
+            $this->json(['status' => 'error', 'message' => '获取密钥失败'], 500);
         }
     }
 
@@ -111,8 +180,8 @@ class UserApiController extends Controller
             // Return the raw key to the user
             $this->json(['status' => 'success', 'data' => ['key' => $rawKey, 'name' => $name]]);
         } catch (\Throwable $e) {
-            Logger::error("Create key error: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => 'Failed to create key'], 500);
+            Logger::error("创建密钥失败: " . $e->getMessage());
+            $this->json(['status' => 'error', 'message' => '创建密钥失败'], 500);
         }
     }
 
@@ -134,11 +203,11 @@ class UserApiController extends Controller
             if ($success) {
                 $this->json(['status' => 'success']);
             } else {
-                $this->json(['status' => 'error', 'message' => 'Failed to revoke key'], 500);
+                $this->json(['status' => 'error', 'message' => '吊销密钥失败'], 500);
             }
         } catch (\Throwable $e) {
-            Logger::error("Revoke key error: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => 'Failed to revoke key'], 500);
+            Logger::error("吊销密钥失败: " . $e->getMessage());
+            $this->json(['status' => 'error', 'message' => '吊销密钥失败'], 500);
         }
     }
 
@@ -172,8 +241,8 @@ class UserApiController extends Controller
                 ]
             ]);
         } catch (\Throwable $e) {
-            Logger::error("Get images error: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => 'Failed to fetch images'], 500);
+            Logger::error("获取图片列表失败: " . $e->getMessage());
+            $this->json(['status' => 'error', 'message' => '获取图片列表失败'], 500);
         }
     }
 
@@ -190,7 +259,7 @@ class UserApiController extends Controller
             $image = $imageModel->findByHash($hash);
             
             if (!$image || (int)$image['user_id'] !== (int)$userId) {
-                $this->json(['status' => 'error', 'message' => 'Image not found or access denied'], 404);
+                $this->json(['status' => 'error', 'message' => '图片不存在或无权访问'], 404);
                 return;
             }
             
@@ -198,8 +267,8 @@ class UserApiController extends Controller
             $imageModel->delete($image['id']);
             $this->json(['status' => 'success']);
         } catch (\Throwable $e) {
-            Logger::error("Delete image error: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => 'Failed to delete image'], 500);
+            Logger::error("删除图片失败: " . $e->getMessage());
+            $this->json(['status' => 'error', 'message' => '删除图片失败'], 500);
         }
     }
 
@@ -215,8 +284,8 @@ class UserApiController extends Controller
             $categories = (new Category())->getByUser($userId);
             $this->json(['status' => 'success', 'data' => $categories]);
         } catch (\Throwable $e) {
-            Logger::error("Get categories error: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => 'Failed to fetch categories'], 500);
+            Logger::error("获取分类列表失败: " . $e->getMessage());
+            $this->json(['status' => 'error', 'message' => '获取分类列表失败'], 500);
         }
     }
 
@@ -252,7 +321,7 @@ class UserApiController extends Controller
             $catModel->create($userId, $name, $slug, $description, $isPublic);
             $this->json(['status' => 'success']);
         } catch (\Throwable $e) {
-            Logger::error("Create category error: " . $e->getMessage());
+            Logger::error("创建分类失败: " . $e->getMessage());
             $this->json(['status' => 'error', 'message' => '创建失败'], 500);
         }
     }
@@ -281,7 +350,7 @@ class UserApiController extends Controller
             $catModel->update((int)$id, $name, $description, $isPublic);
             $this->json(['status' => 'success']);
         } catch (\Throwable $e) {
-            Logger::error("Update category error: " . $e->getMessage());
+            Logger::error("更新分类失败: " . $e->getMessage());
             $this->json(['status' => 'error', 'message' => '更新失败'], 500);
         }
     }
@@ -308,7 +377,7 @@ class UserApiController extends Controller
             $catModel->delete((int)$id);
             $this->json(['status' => 'success']);
         } catch (\Throwable $e) {
-            Logger::error("Delete category error: " . $e->getMessage());
+            Logger::error("删除分类失败: " . $e->getMessage());
             $this->json(['status' => 'error', 'message' => '删除失败'], 500);
         }
     }
@@ -333,8 +402,33 @@ class UserApiController extends Controller
             $catModel->update((int)$id, $cat['name'], $cat['description'] ?? '', $newPublic);
             $this->json(['status' => 'success', 'data' => ['is_public' => $newPublic]]);
         } catch (\Throwable $e) {
-            Logger::error("Toggle category error: " . $e->getMessage());
+            Logger::error("切换分类状态失败: " . $e->getMessage());
             $this->json(['status' => 'error', 'message' => '操作失败'], 500);
+        }
+    }
+
+    public function sortCategories()
+    {
+        $this->checkAuth();
+        $userId = $_SESSION['user_id'];
+        $input = json_decode(file_get_contents('php://input'), true);
+        $items = $input['items'] ?? [];
+        if (empty($items)) {
+            $this->json(['status' => 'error', 'message' => '缺少排序数据'], 400);
+            return;
+        }
+        try {
+            $catModel = new Category();
+            foreach ($items as $item) {
+                $cat = $catModel->findById((int)$item['id']);
+                if ($cat && (int)$cat['user_id'] === (int)$userId) {
+                    $catModel->updateSortOrder((int)$item['id'], (int)$item['sort_order']);
+                }
+            }
+            $this->json(['status' => 'success']);
+        } catch (\Throwable $e) {
+            Logger::error("分类排序失败: " . $e->getMessage());
+            $this->json(['status' => 'error', 'message' => '排序失败'], 500);
         }
     }
 
@@ -374,8 +468,214 @@ class UserApiController extends Controller
 
             $this->json(['status' => 'success']);
         } catch (\Throwable $e) {
-            Logger::error("Move image error: " . $e->getMessage());
+            Logger::error("移动图片失败: " . $e->getMessage());
             $this->json(['status' => 'error', 'message' => '移动失败'], 500);
+        }
+    }
+
+    public function deleteAccount()
+    {
+        $this->checkAuth();
+        if (!empty($_SESSION['impersonating'])) {
+            $this->json(['status' => 'error', 'message' => '模拟状态下禁止注销'], 403);
+            return;
+        }
+        $data = json_decode(file_get_contents('php://input'), true);
+        $password = $data['password'] ?? '';
+        if (empty($password)) {
+            $this->json(['status' => 'error', 'message' => '请输入密码确认'], 400);
+            return;
+        }
+        $userModel = new User();
+        $user = $userModel->findById($_SESSION['user_id']);
+        if (!$user || !password_verify($password, $user['password'])) {
+            $this->json(['status' => 'error', 'message' => '密码错误'], 403);
+            return;
+        }
+        $apiKeyModel = new ApiKey();
+        $apiKeyModel->revokeAllByUser((int)$user['id']);
+        $userModel->softDelete((int)$user['id']);
+        session_destroy();
+        $this->json(['status' => 'success', 'message' => '账号已注销']);
+    }
+
+    /**
+     * 兑换卡密
+     */
+    public function redeemCode()
+    {
+        $this->checkAuth();
+        $userId = (int)$_SESSION['user_id'];
+
+        // 限流：每分钟最多3次
+        $firewall = \App\Core\Firewall::getInstance();
+        $ip = \App\Core\SecurityMiddleware::getClientIp();
+        $rateCheck = $firewall->checkRateLimit($ip, 'redeem_' . $userId, 3, 60);
+        if (!$rateCheck['allowed']) {
+            $this->json(['status' => 'error', 'message' => '兑换过于频繁，请稍后再试'], 429);
+            return;
+        }
+
+        $data = json_decode(file_get_contents('php://input'), true);
+        $code = strtoupper(trim($data['code'] ?? ''));
+        if (empty($code)) {
+            $this->json(['status' => 'error', 'message' => '请输入卡密'], 400);
+            return;
+        }
+
+        try {
+            $codeModel = new \App\Models\RedeemCode();
+            $record = $codeModel->findByCode($code);
+
+            if (!$record) {
+                $this->json(['status' => 'error', 'message' => '卡密不存在'], 404);
+                return;
+            }
+            if ($record['status'] !== 'unused') {
+                $statusMap = ['used' => '已使用', 'expired' => '已过期', 'disabled' => '已禁用'];
+                $this->json(['status' => 'error', 'message' => '卡密' . ($statusMap[$record['status']] ?? '不可用')], 400);
+                return;
+            }
+            if ($record['expires_at'] && strtotime($record['expires_at']) < time()) {
+                $this->json(['status' => 'error', 'message' => '卡密已过期'], 400);
+                return;
+            }
+
+            $planModel = new \App\Models\Plan();
+            $plan = $planModel->findById((int)$record['plan_id']);
+            if (!$plan || !$plan['is_active']) {
+                $this->json(['status' => 'error', 'message' => '关联套餐不可用'], 400);
+                return;
+            }
+
+            // 兑换
+            if (!$codeModel->redeem($code, $userId)) {
+                $this->json(['status' => 'error', 'message' => '兑换失败'], 500);
+                return;
+            }
+
+            // 创建/更新订阅
+            $subModel = new \App\Models\Subscription();
+            $currentSub = $subModel->getActive($userId);
+            $durationDays = (int)$plan['duration_days'];
+
+            if ($durationDays > 0) {
+                if ($currentSub && !$currentSub['is_default'] && $currentSub['expires_at']) {
+                    // 已有付费订阅：延长时间
+                    if ((int)$currentSub['plan_id'] === (int)$plan['id']) {
+                        $subModel->extend($userId, $durationDays);
+                    } else {
+                        // 不同套餐：取较高套餐
+                        $expiresAt = date('Y-m-d H:i:s', strtotime("+{$durationDays} days"));
+                        $subModel->upsert($userId, (int)$plan['id'], $expiresAt);
+                    }
+                } else {
+                    $expiresAt = date('Y-m-d H:i:s', strtotime("+{$durationDays} days"));
+                    $subModel->upsert($userId, (int)$plan['id'], $expiresAt);
+                }
+            } else {
+                // 永久套餐
+                $subModel->upsert($userId, (int)$plan['id'], null);
+            }
+
+            // 获取最新订阅信息
+            $newSub = $subModel->getActive($userId);
+            $finalExpires = $newSub ? $newSub['expires_at'] : null;
+
+            Logger::info("卡密兑换成功: user=$userId, code=$code, plan={$plan['name']}");
+            $this->json([
+                'status' => 'success',
+                'message' => '兑换成功！已激活「' . $plan['name'] . '」套餐',
+                'data' => [
+                    'plan_name' => $plan['name'],
+                    'duration_days' => $durationDays,
+                    'expires_at' => $finalExpires,
+                ]
+            ]);
+        } catch (\Throwable $e) {
+            Logger::error("兑换码使用失败: " . $e->getMessage());
+            $this->json(['status' => 'error', 'message' => '兑换失败'], 500);
+        }
+    }
+
+    /**
+     * 获取用户当前套餐和用量
+     */
+    public function getQuotaInfo()
+    {
+        $this->checkAuth();
+        $userId = (int)$_SESSION['user_id'];
+
+        try {
+            $subModel = new \App\Models\Subscription();
+            $limits = $subModel->getUserLimits($userId);
+
+            $usageModel = new \App\Models\UsageDaily();
+            $today = $usageModel->getToday($userId);
+            $monthly = $usageModel->getMonthly($userId);
+
+            $userModel = new User();
+            $storageStats = $userModel->getStorageStats($userId);
+
+            // 返回扁平结构，与前端 loadQuotaInfo() 期望一致
+            $this->json([
+                'status' => 'success',
+                'data' => [
+                    'plan_name' => $limits['plan_name'],
+                    'plan_slug' => $limits['plan_slug'],
+                    'is_default' => $limits['is_default'],
+                    'expires_at' => $limits['expires_at'],
+                    'storage_limit' => $limits['storage_limit'],
+                    'bandwidth_limit' => $limits['bandwidth_limit'],
+                    'upload_limit' => $limits['upload_limit'],
+                    'api_limit' => $limits['api_limit'],
+                    'storage_used' => (int)($storageStats['size'] ?? 0),
+                    'bandwidth_used' => (int)($monthly['bandwidth_bytes'] ?? 0),
+                    'uploads_today' => (int)($today['upload_count'] ?? 0),
+                    'api_calls_today' => (int)($today['api_calls'] ?? 0),
+                ]
+            ]);
+        } catch (\Throwable $e) {
+            Logger::error("获取配额信息失败: " . $e->getMessage());
+            $this->json(['status' => 'error', 'message' => '获取失败'], 500);
+        }
+    }
+
+    /**
+     * 获取用量历史（图表数据）
+     */
+    public function getUsageHistory()
+    {
+        $this->checkAuth();
+        $userId = (int)$_SESSION['user_id'];
+        $days = (int)($_GET['days'] ?? 30);
+        $days = min(max($days, 7), 90);
+
+        try {
+            $usageModel = new \App\Models\UsageDaily();
+            $history = $usageModel->getRecentDays($userId, $days);
+            $this->json(['status' => 'success', 'data' => $history]);
+        } catch (\Throwable $e) {
+            Logger::error("获取用量历史失败: " . $e->getMessage());
+            $this->json(['status' => 'error', 'message' => '获取失败'], 500);
+        }
+    }
+
+    /**
+     * 获取兑换记录
+     */
+    public function getRedeemHistory()
+    {
+        $this->checkAuth();
+        $userId = (int)$_SESSION['user_id'];
+
+        try {
+            $subModel = new \App\Models\Subscription();
+            $history = $subModel->getHistory($userId, 20);
+            $this->json(['status' => 'success', 'data' => $history]);
+        } catch (\Throwable $e) {
+            Logger::error("获取兑换历史失败: " . $e->getMessage());
+            $this->json(['status' => 'error', 'message' => '获取失败'], 500);
         }
     }
 }

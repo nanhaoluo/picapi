@@ -49,10 +49,6 @@ class SecureAdminApiController extends Controller
             exit;
         }
         
-        // 清理输入数据
-        $_GET = SecurityMiddleware::sanitizeInput($_GET);
-        $_POST = SecurityMiddleware::sanitizeInput($_POST);
-        
         Logger::info("API请求: $endpoint - IP: $ip");
     }
     

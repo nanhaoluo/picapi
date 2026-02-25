@@ -7,9 +7,9 @@ use App\Core\Logger;
 
 /**
  * 防火墙自动清理服务
- * 
+ *
  * 优化：
- * - 概率触发替代每次检查文件时间戳，减少 I/O
+ * - 概率触发已移至 SecurityMiddleware 层（1/200），避免每次实例化服务
  * - 使用 filemtime 替代读取文件内容判断时间
  * - 清理失败不影响正常请求
  */
@@ -18,11 +18,6 @@ class FirewallCleanupService
 	private static ?FirewallCleanupService $instance = null;
 	private string $lastCleanupFile;
 	private int $cleanupInterval = 3600;
-
-	/**
-	 * 概率触发：1/N 的请求才真正检查是否需要清理
-	 */
-	private const CHECK_PROBABILITY = 50;
 
 	public function __construct()
 	{
@@ -38,18 +33,13 @@ class FirewallCleanupService
 	}
 
 	/**
-	 * 检查并执行清理（概率触发）
+	 * 检查并执行清理（概率过滤已在中间件层完成）
 	 *
 	 * @param bool $force 强制执行
 	 * @return array|null 清理统计，未执行返回 null
 	 */
 	public function checkAndCleanup(bool $force = false): ?array
 	{
-		// 概率检查，减少每次请求的 stat() 调用
-		if (!$force && mt_rand(1, self::CHECK_PROBABILITY) !== 1) {
-			return null;
-		}
-
 		if (!$force && !$this->shouldCleanup()) {
 			return null;
 		}

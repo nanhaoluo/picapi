@@ -26,7 +26,7 @@ class CryptoService
 		$dir = self::KEY_DIR;
 		if (!is_dir($dir)) {
 			if (!@mkdir($dir, 0700, true)) {
-				Logger::error('CryptoService: failed to create key directory');
+				Logger::error('加密服务: 创建密钥目录失败');
 				return false;
 			}
 		}
@@ -39,21 +39,21 @@ class CryptoService
 
 		$res = @openssl_pkey_new($config);
 		if ($res === false) {
-			Logger::error('CryptoService: openssl_pkey_new failed: ' . openssl_error_string());
+			Logger::error('加密服务: openssl_pkey_new失败: ' . openssl_error_string());
 			return false;
 		}
 
 		// Export private key
 		$privateKey = '';
 		if (!openssl_pkey_export($res, $privateKey)) {
-			Logger::error('CryptoService: failed to export private key: ' . openssl_error_string());
+			Logger::error('加密服务: 导出私钥失败: ' . openssl_error_string());
 			return false;
 		}
 
 		// Export public key
 		$details = openssl_pkey_get_details($res);
 		if ($details === false) {
-			Logger::error('CryptoService: failed to get key details');
+			Logger::error('加密服务: 获取密钥详情失败');
 			return false;
 		}
 		$publicKey = $details['key'] ?? '';
@@ -61,18 +61,18 @@ class CryptoService
 		// Write keys to files
 		$privResult = @file_put_contents($dir . '/' . self::PRIVATE_KEY_FILE, $privateKey);
 		if ($privResult === false) {
-			Logger::error('CryptoService: failed to write private key file');
+			Logger::error('加密服务: 写入私钥文件失败');
 			return false;
 		}
 		@chmod($dir . '/' . self::PRIVATE_KEY_FILE, 0600);
 
 		$pubResult = @file_put_contents($dir . '/' . self::PUBLIC_KEY_FILE, $publicKey);
 		if ($pubResult === false) {
-			Logger::error('CryptoService: failed to write public key file');
+			Logger::error('加密服务: 写入公钥文件失败');
 			return false;
 		}
 
-		Logger::info('CryptoService: RSA key pair generated');
+		Logger::info('加密服务: RSA密钥对已生成');
 		return true;
 	}
 
@@ -86,7 +86,7 @@ class CryptoService
 		$pubFile = self::KEY_DIR . '/' . self::PUBLIC_KEY_FILE;
 
 		if (!file_exists($pubFile)) {
-			Logger::info('CryptoService: no key pair found, generating');
+			Logger::info('加密服务: 未找到密钥对，正在生成');
 			if (!self::generateKeyPair()) {
 				return false;
 			}
@@ -94,7 +94,7 @@ class CryptoService
 
 		$key = @file_get_contents($pubFile);
 		if ($key === false) {
-			Logger::error('CryptoService: failed to read public key file');
+			Logger::error('加密服务: 读取公钥文件失败');
 			return false;
 		}
 
@@ -111,32 +111,32 @@ class CryptoService
 		$privFile = self::KEY_DIR . '/' . self::PRIVATE_KEY_FILE;
 
 		if (!file_exists($privFile)) {
-			Logger::error('CryptoService: private key file not found');
+			Logger::error('加密服务: 私钥文件不存在');
 			return false;
 		}
 
 		$privKeyPem = @file_get_contents($privFile);
 		if ($privKeyPem === false) {
-			Logger::error('CryptoService: failed to read private key');
+			Logger::error('加密服务: 读取私钥失败');
 			return false;
 		}
 
 		$privKey = @openssl_pkey_get_private($privKeyPem);
 		if ($privKey === false) {
-			Logger::error('CryptoService: invalid private key: ' . openssl_error_string());
+			Logger::error('加密服务: 私钥无效: ' . openssl_error_string());
 			return false;
 		}
 
 		$encrypted = base64_decode($encryptedBase64, true);
 		if ($encrypted === false) {
-			Logger::error('CryptoService: invalid base64 in encrypted session key');
+			Logger::error('加密服务: 加密会话密钥base64无效');
 			return false;
 		}
 
 		$decrypted = '';
 		$result = @openssl_private_decrypt($encrypted, $decrypted, $privKey, OPENSSL_PKCS1_OAEP_PADDING);
 		if (!$result) {
-			Logger::error('CryptoService: RSA decryption failed: ' . openssl_error_string());
+			Logger::error('加密服务: RSA解密失败: ' . openssl_error_string());
 			return false;
 		}
 
@@ -152,13 +152,13 @@ class CryptoService
 	public static function encryptResponse(string $data, string $aesKey)
 	{
 		if (strlen($aesKey) !== 32) {
-			Logger::error('CryptoService: invalid AES key length: ' . strlen($aesKey));
+			Logger::error('加密服务: AES密钥长度无效: ' . strlen($aesKey));
 			return false;
 		}
 
 		$iv = openssl_random_pseudo_bytes(self::IV_LENGTH);
 		if ($iv === false) {
-			Logger::error('CryptoService: failed to generate IV');
+			Logger::error('加密服务: 生成IV失败');
 			return false;
 		}
 
@@ -175,7 +175,7 @@ class CryptoService
 		);
 
 		if ($ciphertext === false) {
-			Logger::error('CryptoService: AES encryption failed: ' . openssl_error_string());
+			Logger::error('加密服务: AES加密失败: ' . openssl_error_string());
 			return false;
 		}
 
@@ -196,7 +196,7 @@ class CryptoService
 	public static function decryptRequest(array $payload, string $aesKey)
 	{
 		if (strlen($aesKey) !== 32) {
-			Logger::error('CryptoService: invalid AES key length for decryption');
+			Logger::error('加密服务: 解密AES密钥长度无效');
 			return false;
 		}
 
@@ -205,7 +205,7 @@ class CryptoService
 		$tag = $payload['tag'] ?? null;
 
 		if ($iv === null || $ciphertext === null || $tag === null) {
-			Logger::error('CryptoService: missing encryption fields in payload');
+			Logger::error('加密服务: 载荷缺少加密字段');
 			return false;
 		}
 
@@ -214,7 +214,7 @@ class CryptoService
 		$tagRaw = base64_decode($tag, true);
 
 		if ($ivRaw === false || $ciphertextRaw === false || $tagRaw === false) {
-			Logger::error('CryptoService: invalid base64 in encrypted payload');
+			Logger::error('加密服务: 加密载荷base64无效');
 			return false;
 		}
 
@@ -228,7 +228,7 @@ class CryptoService
 		);
 
 		if ($plaintext === false) {
-			Logger::error('CryptoService: AES decryption failed: ' . openssl_error_string());
+			Logger::error('加密服务: AES解密失败: ' . openssl_error_string());
 			return false;
 		}
 
@@ -241,7 +241,7 @@ class CryptoService
 	 */
 	public static function rotateKeys(): bool
 	{
-		Logger::info('CryptoService: rotating RSA key pair');
+		Logger::info('加密服务: 正在轮换RSA密钥对');
 		return self::generateKeyPair();
 	}
 }

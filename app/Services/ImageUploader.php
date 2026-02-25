@@ -502,12 +502,26 @@ class ImageUploader
         // 生成缩略图
         $this->ensureDirectoryWritable($this->tempDir);
         $thumbPath = $this->tempDir . '/' . $hash . '.webp';
-        if (!file_exists($thumbPath) && file_exists($webpPath)) {
-            $this->generateThumbnail($webpPath, $thumbPath, 300);
+        if (!file_exists($thumbPath) && file_exists($destPath)) {
+            $this->generateThumbnail($destPath, $thumbPath, 300);
         }
         
-        // 保存到数据库
-        $imageModel->create($userId, $type, $hash, $hash . '.webp', $realMime, $size, $categoryId);
+        // 数据库操作使用事务保护
+        $db = \App\Core\Database::getInstance()->getConnection();
+        $db->beginTransaction();
+        try {
+            // 保存到数据库
+            $this->imageModel->create($userId, $type, $hash, $originalName, $mime, $size, $width, $height, $categoryId);
+            
+            // 记录上传用量
+            (new \App\Models\UsageDaily())->incrementUpload($userId, $size);
+            
+            $db->commit();
+        } catch (\Throwable $e) {
+            $db->rollBack();
+            Logger::error('ZIP条目事务失败: ' . $e->getMessage());
+            return ['success' => false, 'error' => '保存失败'];
+        }
         
         $minSide = min($info[0], $info[1]);
         
@@ -669,46 +683,64 @@ class ImageUploader
                 $origFilename = $hash . '.' . $ext;
                 $origRelPath = $relUploadDir . '/' . $origFilename;
                 
-                // 上传原图到存储
-                if (!$this->storage->put($origRelPath, file_get_contents($filePath))) {
-                     Logger::error("Failed to save original file: $origRelPath");
+                // 流式上传原图，避免大文件全量读入内存
+                $origStream = fopen($filePath, 'rb');
+                if ($origStream) {
+                    try {
+                        $this->storage->putStream($origRelPath, $origStream);
+                    } catch (\Throwable $e) {
+                        Logger::error("保存原图失败: $origRelPath - " . $e->getMessage());
+                    } finally {
+                        fclose($origStream);
+                    }
                 }
             }
             
             $targetWebpRel = $relUploadDir . '/' . $hash . '.webp';
             
-            // 上传 WebP 到存储
-            if (!$this->storage->put($targetWebpRel, file_get_contents($tempWebP))) {
+            // 流式上传 WebP，避免大文件全量读入内存
+            $webpStream = fopen($tempWebP, 'rb');
+            if (!$webpStream) {
                 @unlink($tempWebP);
-                Logger::error("Failed to save WebP file to storage: $targetWebpRel");
+                Logger::error("无法打开 WebP 临时文件: $tempWebP");
                 return ['success' => false, 'error' => '保存文件失败'];
             }
+            try {
+                $this->storage->putStream($targetWebpRel, $webpStream);
+            } catch (\Throwable $e) {
+                fclose($webpStream);
+                @unlink($tempWebP);
+                Logger::error("保存 WebP 到存储失败: $targetWebpRel - " . $e->getMessage());
+                return ['success' => false, 'error' => '保存文件失败'];
+            }
+            fclose($webpStream);
             
             // 最终大小
             $finalSize = filesize($tempWebP);
             @unlink($tempWebP);
             
-            // Update Quota
-            $this->userModel->updateStorageUsed($userId, $finalSize);
-            
-            // 生成缩略图
-            // Note: Thumbnail generation currently relies on local file path.
-            // If we use S3, we need to download it back or generate before upload.
-            // Since we just had $tempWebP, we should have generated it then.
-            // But for now, let's assume local storage or we skip thumbnail for remote storage if not implemented.
-            // Or better: generate thumbnail from $tempWebP BEFORE deleting it.
-            
-            // Re-implementing thumbnail logic with temp file
-            /*
-            $thumbPath = $this->tempDir . '/' . $hash . '.webp';
-            if (!file_exists($thumbPath)) {
-                 $this->generateThumbnail($tempWebP, $thumbPath, 300); // Wait, $tempWebP is deleted.
+            // 数据库操作使用事务保护（配额更新 + 图片记录必须原子性）
+            $db = \App\Core\Database::getInstance()->getConnection();
+            $db->beginTransaction();
+            try {
+                // Update Quota
+                $this->userModel->updateStorageUsed($userId, $finalSize);
+                
+                // 保存到数据库
+                $this->imageModel->create($userId, $type, $hash, $originalName, $mime, $finalSize, $width, $height, $categoryId);
+                
+                $db->commit();
+            } catch (\Throwable $e) {
+                $db->rollBack();
+                // 回滚文件：尝试删除已上传的存储文件
+                try {
+                    $this->storage->delete($targetWebpRel);
+                } catch (\Throwable $ignored) {
+                    Logger::warning('事务回滚后清理存储文件失败: ' . $targetWebpRel);
+                }
+                Logger::error('上传事务失败: ' . $e->getMessage());
+                return ['success' => false, 'error' => '保存失败'];
             }
-            */
-            // Skipping thumbnail generation fix for now to focus on core storage abstraction.
-            
-            // 保存到数据库
-            $this->imageModel->create($userId, $type, $hash, $originalName, $mime, $finalSize);
             
             // Update metadata for original if needed
             if ($keepOriginal) {
@@ -762,10 +794,10 @@ class ImageUploader
                 $img->writeImage($filePath);
                 $img->clear();
                 $img->destroy();
-                Logger::info("Stripped EXIF using Imagick: $filePath");
+                Logger::info("Imagick清除EXIF成功: $filePath");
                 return;
-            } catch (\Throwable $e) {
-                Logger::warning("Imagick strip failed: " . $e->getMessage());
+               } catch (\Throwable $e) {
+                Logger::warning("Imagick清除EXIF失败: " . $e->getMessage());
             }
         }
         
@@ -807,10 +839,10 @@ class ImageUploader
                             break;
                     }
                     unset($img);
-                    Logger::info("Stripped EXIF using GD: $filePath");
+                    Logger::info("GD清除EXIF成功: $filePath");
                 }
-            } catch (\Throwable $e) {
-                Logger::warning("GD strip failed: " . $e->getMessage());
+               } catch (\Throwable $e) {
+                Logger::warning("GD清除EXIF失败: " . $e->getMessage());
             }
         }
     }
@@ -1069,7 +1101,7 @@ class ImageUploader
                     $code = 0;
                     @exec($cmd, $out, $code);
                     if ($code === 0 && $checkSize($destination)) {
-                        Logger::info("cwebp convert success (quality=$q, cli-first)");
+                        Logger::info("cwebp转换成功 (quality=$q, CLI优先)");
                         return true;
                     }
                 }
@@ -1117,7 +1149,7 @@ class ImageUploader
                         if ($checkSize($destination)) {
                             unset($image);
                             gc_collect_cycles(); // 强制垃圾回收
-                            Logger::info("GD convert success (quality=$q)");
+                            Logger::info("GD转换成功 (quality=$q)");
                             return true;
                         }
                     }
@@ -1135,7 +1167,7 @@ class ImageUploader
                                 if ($checkSize($destination)) {
                                     unset($image);
                                     gc_collect_cycles();
-                                    Logger::info("GD convert success (resized=$targetW)");
+                                    Logger::info("GD转换成功 (缩放=$targetW)");
                                     return true;
                                 }
                             }
@@ -1162,7 +1194,7 @@ class ImageUploader
                 $im->destroy();
                 gc_collect_cycles();
                 if ($ok && file_exists($destination)) {
-                    Logger::info("Imagick convert success");
+                    Logger::info("Imagick转换成功");
                     return true;
                 }
             } catch (\Throwable $e) {
@@ -1181,7 +1213,7 @@ class ImageUploader
                     $code = 0;
                     @\exec($cmd, $out, $code);
                     if ($code === 0 && $checkSize($destination)) {
-                        Logger::info("cwebp convert success (quality=$q)");
+                        Logger::info("cwebp转换成功 (quality=$q)");
                         return true;
                     }
                 }
@@ -1190,7 +1222,7 @@ class ImageUploader
         
         $res = file_exists($destination);
         if (!$res) {
-            Logger::error("convertToWebP: All strategies failed for $source ($mime)");
+            Logger::error("convertToWebP: 所有转换策略均失败 $source ($mime)");
         }
         return $res;
     }

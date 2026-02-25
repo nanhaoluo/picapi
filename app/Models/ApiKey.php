@@ -80,9 +80,14 @@ class ApiKey extends Model
 
     public function updateLastUsed(int $id): void
     {
-        // This is now handled in checkAndIncrementUsage if called, 
-        // but for backward compatibility or separate update:
         $stmt = $this->db->prepare("UPDATE api_keys SET last_used_at = NOW() WHERE id = ?");
         $stmt->execute([$id]);
+    }
+
+    public function revokeAllByUser(int $userId): int
+    {
+        $stmt = $this->db->prepare("UPDATE api_keys SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL");
+        $stmt->execute([$userId]);
+        return $stmt->rowCount();
     }
 }

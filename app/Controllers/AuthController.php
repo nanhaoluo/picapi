@@ -43,11 +43,16 @@ class AuthController extends Controller
         $user = $userModel->findByUsername($username);
 
         if ($user) {
-            // Check if it's an account (is_account=1 required for login)
-            if (!isset($user['is_account']) || $user['is_account'] != 1) {
-                Logger::info("Non-account user attempted login: $username from " . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+            // 非账号记录（仅分类）不允许登录
+            if (!User::isAccount($user)) {
+                Logger::info("非账号用户尝试登录: $username 来自 " . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
                 header('WWW-Authenticate: Basic realm="PicAPI Realm"');
                 $this->json(['status' => 'error', 'message' => '此分类不支持登录'], 403);
+                exit;
+            }
+
+            if (($user['status'] ?? 'active') === 'suspended') {
+                $this->json(['status' => 'error', 'message' => '账号已被禁用'], 403);
                 exit;
             }
             
@@ -56,7 +61,7 @@ class AuthController extends Controller
             }
         }
 
-        Logger::info("Basic Auth failed for user: $username from " . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+        Logger::info("Basic认证失败: $username 来自 " . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
         header('WWW-Authenticate: Basic realm="PicAPI Realm"');
         $this->json(['status' => 'error', 'message' => '无效的凭据'], 401);
         exit;
@@ -73,7 +78,7 @@ class AuthController extends Controller
         $apiKeyData = $apiKeyModel->findByKey($key);
 
         if (!$apiKeyData) {
-            Logger::warning("Invalid API Key attempt: " . substr($key, 0, 8) . "... from " . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+            Logger::warning("无效API Key尝试: " . substr($key, 0, 8) . "... 来自 " . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
             $this->json(['status' => 'error', 'message' => '无效的 API Key'], 401);
             exit;
         }
@@ -89,7 +94,7 @@ class AuthController extends Controller
         // Check Daily Limit
         $dailyLimit = $apiKeyData['daily_limit'] ?? 1000;
         if (!$apiKeyModel->checkAndIncrementUsage($apiKeyData['id'], $dailyLimit)) {
-            $this->json(['status' => 'error', 'message' => 'API Key daily limit exceeded'], 429);
+            $this->json(['status' => 'error', 'message' => 'API Key 每日限额已用尽'], 429);
             exit;
         }
 
@@ -97,6 +102,13 @@ class AuthController extends Controller
         $qpsLimit = $apiKeyData['qps_limit'] ?? 5; // Default 5 QPS
         RateLimiter::check($qpsLimit, 1, 'key:' . $apiKeyData['id']);
         
+        // Record API call in usage_daily
+        try {
+            (new \App\Models\UsageDaily())->incrementApiCalls($user['id']);
+        } catch (\Throwable $e) {
+            // Non-critical, don't block the request
+        }
+
         // Attach permissions to user object for this session
         $user['permissions'] = json_decode($apiKeyData['permissions'] ?? '[]', true);
         
@@ -131,7 +143,7 @@ class AuthController extends Controller
                 'scopes' => $scopes,
                 'expires_at' => $expiresAt
             ],
-            'message' => 'API Key created. Please save it now, you won\'t be able to see it again.'
+            'message' => 'API Key 已创建，请立即保存，之后将无法再次查看。'
         ]);
     }
 
@@ -176,7 +188,7 @@ class AuthController extends Controller
         }
         
         if ($id <= 0) {
-            $this->json(['status' => 'error', 'message' => 'Invalid ID'], 400);
+            $this->json(['status' => 'error', 'message' => '无效ID'], 400);
             exit;
         }
         
@@ -186,7 +198,7 @@ class AuthController extends Controller
         if ($success) {
             $this->json(['status' => 'success']);
         } else {
-            $this->json(['status' => 'error', 'message' => 'Revoke failed'], 500);
+            $this->json(['status' => 'error', 'message' => '吊销失败'], 500);
         }
     }
 }

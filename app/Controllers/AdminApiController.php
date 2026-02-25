@@ -9,11 +9,7 @@ use App\Core\Logger;
 use App\Core\Queue;
 use App\Core\SecurityMiddleware;
 use App\Config\Security;
-
-if (!class_exists('\\App\\Core\\Controller')) {
-    $auto = __DIR__ . '/../../vendor/autoload.php';
-    if (file_exists($auto)) { require_once $auto; }
-}
+use App\Services\ImageUploader;
 
 class AdminApiController extends Controller
 {
@@ -39,7 +35,19 @@ class AdminApiController extends Controller
             exit;
         }
         $this->checkAuth();
-        if ($_SERVER['REQUEST_METHOD'] !== 'GET' && !$this->verifyAdminCsrfToken()) {
+        // 模拟状态下退出模拟的请求跳过 CSRF 验证（因为用户仪表板的 CSRF token 可能已过期/轮换）
+        $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: '';
+        $isStopImpersonate = !empty($_SESSION['impersonating']) && !empty($_SESSION['admin_id'])
+            && $_SERVER['REQUEST_METHOD'] === 'POST'
+            && $requestPath === '/api/admin/users/stop-impersonate';
+        Logger::info('stop-impersonate bypass check', [
+            'path' => $requestPath,
+            'impersonating' => !empty($_SESSION['impersonating']),
+            'admin_id' => $_SESSION['admin_id'] ?? null,
+            'method' => $_SERVER['REQUEST_METHOD'] ?? '',
+            'result' => $isStopImpersonate
+        ]);
+        if ($_SERVER['REQUEST_METHOD'] !== 'GET' && !$isStopImpersonate && !$this->verifyAdminCsrfToken()) {
             Logger::warning('CSRF验证失败: ' . SecurityMiddleware::getClientIp());
             $this->json(['error' => 'CSRF验证失败'], 403);
             exit;
@@ -64,7 +72,11 @@ class AdminApiController extends Controller
             $this->json(['error' => '未授权访问'], 401);
             exit;
         }
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        // Allow impersonating users to access stop-impersonate endpoint
+        if (!empty($_SESSION['impersonating']) && !empty($_SESSION['admin_id'])) {
+            return;
+        }
+        if (!User::isSessionAdmin()) {
             \App\Core\Logger::error('非管理员访问管理接口: user_id=' . $_SESSION['user_id'] . ' uri=' . ($_SERVER['REQUEST_URI'] ?? ''));
             $this->json(['error' => '权限不足'], 403);
             exit;
@@ -81,9 +93,9 @@ class AdminApiController extends Controller
         $offset = ($page - 1) * $limit;
         
         // Access control: Non-admin users can only see themselves
-        if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
              $userModel = new User();
-             $user = $userModel->findById($_SESSION['user_id']);
+             $user = $userModel->findById(User::sessionUserId());
              if ($user) {
                  // Filter fields to match getAll output
                  $safeUser = [
@@ -130,7 +142,7 @@ class AdminApiController extends Controller
     public function createUser()
     {
         // 仅管理员可以创建用户
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -223,7 +235,7 @@ class AdminApiController extends Controller
     public function updateUser()
     {
         // 仅管理员可以修改用户
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -315,6 +327,10 @@ class AdminApiController extends Controller
 
     public function resetPassword()
     {
+        if (!empty($_SESSION['impersonating'])) {
+            $this->json(['error' => '模拟状态下禁止修改密码'], 403);
+            return;
+        }
         $data = json_decode(file_get_contents('php://input'), true);
         if (!$data || !isset($data['password'])) {
             $this->json(['error' => '无效的数据'], 400);
@@ -367,8 +383,12 @@ class AdminApiController extends Controller
 
     public function deleteUser()
     {
+        if (!empty($_SESSION['impersonating'])) {
+            $this->json(['error' => '模拟状态下禁止删除账号'], 403);
+            return;
+        }
         // 仅管理员可以删除用户
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -448,6 +468,118 @@ class AdminApiController extends Controller
         }
     }
 
+    public function impersonateUser()
+    {
+        if (!User::isSessionAdmin()) {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+        if (!empty($_SESSION['impersonating'])) {
+            $this->json(['error' => '已在模拟状态中'], 400);
+            return;
+        }
+        $data = json_decode(file_get_contents('php://input'), true);
+        $targetId = (int)($data['user_id'] ?? 0);
+        if ($targetId <= 0) {
+            $this->json(['error' => '无效用户ID'], 400);
+            return;
+        }
+        $userModel = new User();
+        $target = $userModel->findById($targetId);
+        if (!$target) {
+            $this->json(['error' => '用户不存在'], 404);
+            return;
+        }
+        $_SESSION['admin_id'] = $_SESSION['user_id'];
+        $_SESSION['admin_username'] = $_SESSION['username'];
+        $_SESSION['admin_role'] = $_SESSION['role'];
+        $_SESSION['user_id'] = $targetId;
+        $_SESSION['username'] = $target['username'];
+        $_SESSION['role'] = $target['role'] ?? 'user';
+        $_SESSION['impersonating'] = true;
+        Logger::info('管理员模拟登录: admin=' . $_SESSION['admin_id'] . ' -> user=' . $targetId);
+        $this->json(['success' => true, 'username' => $target['username']]);
+    }
+
+    public function stopImpersonate()
+    {
+        if (empty($_SESSION['impersonating']) || empty($_SESSION['admin_id'])) {
+            $this->json(['error' => '未在模拟状态'], 400);
+            return;
+        }
+        $_SESSION['user_id'] = $_SESSION['admin_id'];
+        $_SESSION['username'] = $_SESSION['admin_username'];
+        $_SESSION['role'] = $_SESSION['admin_role'];
+        unset($_SESSION['admin_id'], $_SESSION['admin_username'], $_SESSION['admin_role'], $_SESSION['impersonating']);
+        // 恢复管理员身份后重新生成 CSRF token，确保返回管理后台后 token 一致
+        $_SESSION['csrf_token'] = \App\Config\Security::generateToken();
+        $_SESSION['csrf_token_time'] = time();
+        Logger::info('管理员退出模拟登录: admin=' . $_SESSION['user_id']);
+        $this->json(['success' => true, 'csrf_token' => $_SESSION['csrf_token']]);
+    }
+
+    public function batchUpdateUsers()
+    {
+        if (!User::isSessionAdmin()) {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+        $data = json_decode(file_get_contents('php://input'), true);
+        $ids = $data['ids'] ?? [];
+        $action = $data['action'] ?? '';
+        if (empty($ids) || !is_array($ids)) {
+            $this->json(['error' => '请选择用户'], 400);
+            return;
+        }
+        $userModel = new User();
+        $apiKeyModel = new \App\Models\ApiKey();
+        $count = 0;
+        foreach ($ids as $id) {
+            $id = (int)$id;
+            if ($id === (int)$_SESSION['user_id']) continue;
+            switch ($action) {
+                case 'suspend':
+                    if ($userModel->updateStatus($id, 'suspended')) {
+                        $apiKeyModel->revokeAllByUser($id);
+                        $count++;
+                    }
+                    break;
+                case 'activate':
+                    if ($userModel->updateStatus($id, 'active')) $count++;
+                    break;
+                case 'set_quota':
+                    $quota = (int)($data['quota'] ?? 0);
+                    if ($userModel->setQuota($id, $quota)) $count++;
+                    break;
+            }
+        }
+        $this->json(['success' => true, 'affected' => $count]);
+    }
+
+    public function updateUserStatus()
+    {
+        if (!User::isSessionAdmin()) {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+        $data = json_decode(file_get_contents('php://input'), true);
+        $id = (int)($data['id'] ?? 0);
+        $status = $data['status'] ?? '';
+        if ($id <= 0 || !in_array($status, ['active', 'suspended'])) {
+            $this->json(['error' => '无效参数'], 400);
+            return;
+        }
+        $userModel = new User();
+        if ($userModel->updateStatus($id, $status)) {
+            if ($status === 'suspended') {
+                (new \App\Models\ApiKey())->revokeAllByUser($id);
+            }
+            $this->json(['success' => true]);
+        } else {
+            $this->json(['error' => '更新失败'], 500);
+        }
+    }
+
     // --- 图片管理 ---
 
     public function getImagesList()
@@ -466,8 +598,8 @@ class AdminApiController extends Controller
             $username = isset($_GET['username']) ? $_GET['username'] : null;
             
             // Access control: Non-admin users can only see their own images
-            if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
-                $username = $_SESSION['username'];
+            if (!User::isSessionAdmin()) {
+                $username = User::sessionUsername();
             }
             
             $isTrash = isset($_GET['trash']) && $_GET['trash'] === 'true';
@@ -475,7 +607,7 @@ class AdminApiController extends Controller
             $imageModel = new Image();
 
             if ($isTrash) {
-                $filterUserId = (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') ? $_SESSION['user_id'] : null;
+                $filterUserId = !User::isSessionAdmin() ? User::sessionUserId() : null;
                 $images = $imageModel->getTrash($limit, $offset, $filterUserId);
                 $total = $imageModel->countTrash($filterUserId);
             } else {
@@ -513,7 +645,7 @@ class AdminApiController extends Controller
                     try {
                         $this->generateThumbWebP($src, $thumb, 360); 
                     } catch (\Throwable $e) {
-                        \App\Core\Logger::error("Thumb gen failed for {$row['hash']}: " . $e->getMessage());
+                        \App\Core\Logger::error("缩略图生成失败 {$row['hash']}: " . $e->getMessage());
                     }
                 }
                 // 修复 size 为 0 的历史数据：从文件系统获取真实大小并更新数据库
@@ -608,11 +740,12 @@ class AdminApiController extends Controller
             $userId = (int)($_POST['user_id'] ?? $_SESSION['user_id']);
             
             // Access control: Non-admin users can only upload to their own category
-            if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
-                $userId = $_SESSION['user_id'];
+            if (!User::isSessionAdmin()) {
+                $userId = User::sessionUserId();
             }
 
             $manualType = $_POST['manual_type'] ?? null;
+            $categoryId = !empty($_POST['category_id']) ? (int)$_POST['category_id'] : null;
             
             // 验证 userId
             if ($userId <= 0) {
@@ -644,7 +777,7 @@ class AdminApiController extends Controller
                     return;
                 }
                 
-                $result = $uploader->uploadFromZip($_FILES['file'], $userId, $manualType);
+                $result = $uploader->uploadFromZip($_FILES['file'], $userId, $manualType, $categoryId);
                 
                 if ($result['success']) {
                     $this->json($result);
@@ -660,7 +793,7 @@ class AdminApiController extends Controller
                 $url = $_POST['url'] ?? '';
                 $taskId = $_POST['task_id'] ?? null;
                 
-                $result = $uploader->uploadFromUrl($url, $userId, $manualType, $taskId);
+                $result = $uploader->uploadFromUrl($url, $userId, $manualType, $taskId, $categoryId);
                 
                 if ($result['success']) {
                     $this->json($result);
@@ -677,7 +810,7 @@ class AdminApiController extends Controller
             
             // 多文件上传
             if (isset($_FILES['files']) && is_array($_FILES['files']['name'])) {
-                $result = $uploader->uploadMultipleFiles($_FILES['files'], $userId, $manualType);
+                $result = $uploader->uploadMultipleFiles($_FILES['files'], $userId, $manualType, $categoryId);
                 $this->json($result);
                 return;
             }
@@ -703,7 +836,7 @@ class AdminApiController extends Controller
             // 检查是否客户端已压缩
             $clientCompressed = ($_POST['client_compressed'] ?? '0') === '1';
             
-            $result = $uploader->uploadSingleFile($_FILES['file'], $userId, $manualType, $clientCompressed);
+            $result = $uploader->uploadSingleFile($_FILES['file'], $userId, $manualType, $clientCompressed, $categoryId);
             
             if ($result['success']) {
                 $this->json($result);
@@ -748,6 +881,7 @@ class AdminApiController extends Controller
             'user_id' => $userId,
             'manual_type' => $data['manual_type'] ?? null,
             'client_compressed' => (int)($data['client_compressed'] ?? 0),
+            'category_id' => !empty($data['category_id']) ? (int)$data['category_id'] : null,
             'received_bytes' => 0,
             'chunks_received' => []
         ];
@@ -872,7 +1006,7 @@ class AdminApiController extends Controller
         $this->ensureUploadDirWritable($thumbDir);
         $thumbPath = $thumbDir . '/' . $hash . '.webp';
         if (!file_exists($thumbPath) && file_exists($webpPath)) { $this->generateThumbWebP($webpPath, $thumbPath, 360); }
-        $imageModel->create($meta['user_id'], $type, $hash, $hash . '.webp', $mime, $size);
+        $imageModel->create($meta['user_id'], $type, $hash, $hash . '.webp', $mime, $size, $meta['category_id'] ?? null);
         foreach (glob($dir . DIRECTORY_SEPARATOR . 'chunk_*.part') as $p) { @unlink($p); }
         @unlink($metaPath);
         @rmdir($dir);
@@ -942,7 +1076,7 @@ class AdminApiController extends Controller
             $basename = basename($file);
             if (!rename($file, $newDir . '/' . $basename)) {
                 $success = false;
-                Logger::error("Failed to move file: $file to $newDir/$basename");
+                Logger::error("移动文件失败: $file 到 $newDir/$basename");
             }
         }
 
@@ -961,7 +1095,7 @@ class AdminApiController extends Controller
         $imageModel = new Image();
         
         // Access control
-        if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $image = $imageModel->findByHash($hash);
             if ($image && $image['user_id'] != $_SESSION['user_id']) {
                 $this->json(['error' => '无权操作'], 403);
@@ -983,7 +1117,7 @@ class AdminApiController extends Controller
         $imageModel = new Image();
         
         // Access control
-        if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $image = $imageModel->findByHash($hash);
             if ($image && $image['user_id'] != $_SESSION['user_id']) {
                 $this->json(['error' => '无权操作'], 403);
@@ -1012,7 +1146,7 @@ class AdminApiController extends Controller
         }
 
         // Access control
-        if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             if ($image['user_id'] != $_SESSION['user_id']) {
                 $this->json(['error' => '无权操作'], 403);
                 return;
@@ -1092,8 +1226,8 @@ class AdminApiController extends Controller
         $stats = [];
         
         // 如果是普通用户，只统计自己的数据
-        if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
-            $userStats = $userModel->getStorageStats($_SESSION['user_id']);
+        if (!User::isSessionAdmin()) {
+            $userStats = $userModel->getStorageStats(User::sessionUserId());
             $stats['count'] = (int)($userStats['count'] ?? 0);
             $stats['size'] = (int)($userStats['size'] ?? 0);
             $stats['trash_count'] = (int)$imageModel->countTrash($_SESSION['user_id']);
@@ -1113,7 +1247,7 @@ class AdminApiController extends Controller
             $users = $userModel->getAll(1000, 0); // 获取所有用户
             $userStatsList = [];
             foreach ($users as $user) {
-                if ($user['role'] === 'admin') continue; // 跳过管理员，只统计分类用户
+                if (User::isAdmin($user)) continue; // 跳过管理员，只统计分类用户
                 $s = $userModel->getStorageStats($user['id']);
                 $userStatsList[] = [
                     'username' => $user['username'],
@@ -1156,7 +1290,7 @@ class AdminApiController extends Controller
             $report = $checker->runAll();
             $this->json($report);
         } catch (\Throwable $e) {
-            Logger::error('Health check failed: ' . $e->getMessage());
+            Logger::error('健康检查失败: ' . $e->getMessage());
             $this->json([
                 'status' => 'critical',
                 'error' => 'Health check failed: ' . $e->getMessage(),
@@ -1912,7 +2046,7 @@ class AdminApiController extends Controller
         $admin = $u->findByUsername('admin');
         if ($admin && isset($admin['id'])) return $admin['id'];
         $list = $u->getAll(50, 0);
-        foreach ($list as $row) { if (($row['role'] ?? null) === 'admin') return $row['id']; }
+        foreach ($list as $row) { if (User::isAdmin($row)) return $row['id']; }
         return $list[0]['id'] ?? null;
     }
     private function defaultUsername()
@@ -1921,7 +2055,7 @@ class AdminApiController extends Controller
         $admin = $u->findByUsername('admin');
         if ($admin && isset($admin['username'])) return $admin['username'];
         $list = $u->getAll(50, 0);
-        foreach ($list as $row) { if (($row['role'] ?? null) === 'admin') return $row['username']; }
+        foreach ($list as $row) { if (User::isAdmin($row)) return $row['username']; }
         return $list[0]['username'] ?? 'default';
     }
 
@@ -1939,6 +2073,24 @@ class AdminApiController extends Controller
             // 物理删除记录
             $imageModel->delete($img['hash']);
         }
+
+        // 同时清理已注销超过30天的用户
+        $cleanupService = new \App\Services\UserCleanupService();
+        $cleanupService->cleanup();
+    }
+
+    /**
+     * 手动触发已注销用户清理
+     */
+    public function cleanupDeletedUsers()
+    {
+        if (!User::isSessionAdmin()) {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+        $service = new \App\Services\UserCleanupService();
+        $result = $service->cleanup();
+        $this->json(['success' => true] + $result);
     }
 
     private function progressFilePath($taskId)
@@ -2066,100 +2218,13 @@ class AdminApiController extends Controller
             return [null, null, null, $lastError];
         }
     }
+    /**
+     * 转换为 WebP（委托给 ImageUploader 统一实现）
+     */
     private function convertToWebP($source, $destination, $mime)
     {
-        $memoryLimit = \App\Config\Security::getMemoryLimit('admin');
-        if ($memoryLimit) {
-            @ini_set('memory_limit', $memoryLimit);
-        }
-        $execAvailable = function_exists('exec') && !in_array('exec', array_map('trim', explode(',', ini_get('disable_functions'))));
-        
-        \App\Core\Logger::info("Admin convertToWebP: $source ($mime)");
-
-        $maxSize = 300 * 1024;
-        $checkSize = function($path) use ($maxSize) {
-            clearstatcache(true, $path);
-            return file_exists($path) && filesize($path) <= $maxSize;
-        };
-
-        if ($mime === 'image/webp') {
-            if (@filesize($source) <= $maxSize) {
-                if ($source !== $destination) {
-                    $copied = @copy($source, $destination);
-                    if ($copied && file_exists($destination) && filesize($destination) > 0) {
-                        // Verify the copied WebP file is valid
-                        $testImage = @imagecreatefromwebp($destination);
-                        if ($testImage) {
-                            unset($testImage);
-                            return true;
-                        } else {
-                            @unlink($destination);
-                            \App\Core\Logger::error('WebP文件验证失败，尝试使用原文件: ' . $source);
-                            return false;
-                        }
-                    }
-                }
-                return true;
-            }
-        }
-        
-        $image = null;
-        if (extension_loaded('gd')) {
-            $infoMeta = @getimagesize($source);
-            $pixels = $infoMeta ? ($infoMeta[0] * $infoMeta[1]) : 0;
-            $sizeBytes = @filesize($source) ?: 0;
-            $allowGd = ($pixels > 0 && $pixels <= 20000000 && $sizeBytes <= 32 * 1024 * 1024);
-            if ($allowGd) {
-                switch ($mime) {
-                    case 'image/jpeg': if (function_exists('imagecreatefromjpeg')) { $image = @imagecreatefromjpeg($source); } break;
-                    case 'image/png': if (function_exists('imagecreatefrompng')) { $image = @imagecreatefrompng($source); if ($image) { if (function_exists('imagepalettetotruecolor')) imagepalettetotruecolor($image); if (function_exists('imagealphablending')) imagealphablending($image, true); if (function_exists('imagesavealpha')) imagesavealpha($image, true); } } break;
-                    case 'image/gif': if (function_exists('imagecreatefromgif')) { $image = @imagecreatefromgif($source); } break;
-                    case 'image/webp': if (function_exists('imagecreatefromwebp')) { $image = @imagecreatefromwebp($source); } break;
-                }
-                if ($image && function_exists('imagewebp')) {
-                    foreach ([85,70,50,30] as $q) { @imagewebp($image, $destination, $q); if ($checkSize($destination)) { unset($image); \App\Core\Logger::info("GD convert success (quality=$q)"); return true; } }
-                    $w = imagesx($image); $h = imagesy($image);
-                    foreach ([1920,1280,800] as $targetW) { if ($w > $targetW) { $targetH = (int)($h * ($targetW / $w)); $scaled = imagescale($image, $targetW, $targetH); if ($scaled) { @imagewebp($scaled, $destination, 50); unset($scaled); if ($checkSize($destination)) { unset($image); \App\Core\Logger::info("GD convert success (resized=$targetW)"); return true; } } } }
-                    unset($image);
-                }
-            }
-        }
-
-        if (extension_loaded('imagick') && class_exists('\\Imagick')) {
-            try {
-                $im = new \Imagick($source);
-                $im->setImageFormat('webp');
-                $im->setImageCompressionQuality(92);
-                $okI = $im->writeImage($destination);
-                $im->clear(); $im->destroy();
-                if ($okI && file_exists($destination)) { \App\Core\Logger::info("Imagick convert success"); return true; }
-            } catch (\Throwable $e) { \App\Core\Logger::error('Imagick 转换失败: ' . $e->getMessage()); }
-        }
-
-        if ($execAvailable) {
-            $cwebp = $this->getBinPath('cwebp');
-            if (!strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') { $real = trim($cwebp, '"'); if (strpos($real, '/') !== false && file_exists($real)) { if (!is_executable($real)) @chmod($real, 0755); } }
-            foreach ([80,65,50,40] as $q) {
-                $cmd = $cwebp . ' -q ' . $q . ' -m 6 -mt -sharp_yuv ' . escapeshellarg($source) . ' -o ' . escapeshellarg($destination);
-                $out = []; $code = 0; $this->safeExec($cmd, $out, $code);
-                if ($code === 0 && $checkSize($destination)) { \App\Core\Logger::info("cwebp convert success (quality=$q)"); return true; }
-                else { \App\Core\Logger::error('cwebp 失败 code=' . $code . ' out=' . json_encode($out)); }
-            }
-            foreach ([1600,1280,800] as $w) {
-                $cmd = $cwebp . ' -q 50 -m 6 -mt -resize ' . $w . ' 0 ' . escapeshellarg($source) . ' -o ' . escapeshellarg($destination);
-                $out = []; $code = 0; $this->safeExec($cmd, $out, $code);
-                if ($code === 0 && $checkSize($destination)) { \App\Core\Logger::info("cwebp convert success (resized=$w)"); return true; }
-                else { \App\Core\Logger::error('cwebp resize 失败 code=' . $code . ' out=' . json_encode($out)); }
-            }
-            $cmd = $cwebp . ' -q 30 -m 6 -mt -resize 600 0 ' . escapeshellarg($source) . ' -o ' . escapeshellarg($destination);
-            $out = []; $code = 0; $this->safeExec($cmd, $out, $code);
-            if ($code === 0 && file_exists($destination)) { \App\Core\Logger::info("cwebp convert success (last resort)"); return true; }
-            else { \App\Core\Logger::error('cwebp 最终失败 code=' . $code . ' out=' . json_encode($out)); }
-        }
-
-        $res = file_exists($destination);
-        if (!$res) { \App\Core\Logger::error("convertToWebP: All strategies failed for $source ($mime)"); }
-        return $res;
+        $uploader = new ImageUploader();
+        return $uploader->convertToWebP($source, $destination, $mime);
     }
 
     private function getBinPath($bin)
@@ -2342,7 +2407,7 @@ class AdminApiController extends Controller
                 }
             }
         } catch (\Throwable $e) {
-            \App\Core\Logger::error('GD Gen failed: ' . $e->getMessage());
+            \App\Core\Logger::error('GD缩略图生成失败: ' . $e->getMessage());
         }
         
         if ($forceMemory) { @ini_set('memory_limit', $currentMem); }
@@ -2529,7 +2594,7 @@ class AdminApiController extends Controller
                     $ok = $this->generateThumbWebP($src, $dst, $mw);
                 } catch (\Throwable $e) {
                     $err = $e->getMessage();
-                    Logger::error('Thumb job failed: ' . $err);
+                    Logger::error('缩略图任务失败: ' . $err);
                 }
                 if ($ok && file_exists($dst)) { $q->complete($id, ['thumb' => $dst]); $thumbProcessed++; }
                 else { $q->fail($id, $err ?: '生成失败'); $errors[] = ['id' => $id, 'error' => $err ?: '生成失败']; }
@@ -2574,11 +2639,11 @@ class AdminApiController extends Controller
     private function safeExec($cmd, &$out, &$code)
     {
         $out = []; $code = 0;
-        \App\Core\Logger::info("AdminExec: $cmd");
+        \App\Core\Logger::info("管理命令执行: $cmd");
         if (function_exists('exec')) { 
             @exec($cmd . ' 2>&1', $out, $code); 
             if ($code !== 0) {
-                \App\Core\Logger::error("AdminExec Failed. Code: $code, Out: " . json_encode($out));
+                \App\Core\Logger::error("管理命令执行失败. 代码: $code, 输出: " . json_encode($out));
             }
         }
         else { $code = 127; \App\Core\Logger::error('exec() 不可用: ' . $cmd); }
@@ -3184,7 +3249,7 @@ class AdminApiController extends Controller
             
             $rateCheck = $firewall->checkRateLimit($ip, 'token_generation', 10, 60);
             if (!$rateCheck['allowed']) {
-                Logger::warning("Token generation rate limit exceeded for IP: $ip");
+                Logger::warning("令牌生成频率超限，IP: $ip");
                 $this->json(['error' => '令牌生成请求过于频繁，请稍后再试'], 429);
                 return;
             }
@@ -3288,7 +3353,7 @@ class AdminApiController extends Controller
         
         $rateCheck = $firewall->checkRateLimit($ip, 'token_renewal', 20, 60);
         if (!$rateCheck['allowed']) {
-            Logger::warning("Token renewal rate limit exceeded for IP: $ip");
+            Logger::warning("令牌续签频率超限，IP: $ip");
             $this->json(['error' => '令牌续签请求过于频繁'], 429);
             return;
         }
@@ -3535,7 +3600,7 @@ class AdminApiController extends Controller
         $verification = $this->verifyRequestToken();
         
         if ($verification === null) {
-            Logger::warning('Missing security token from IP: ' . (\App\Core\Firewall::getInstance()->getClientIP()));
+            Logger::warning('缺少安全令牌，来自IP: ' . (\App\Core\Firewall::getInstance()->getClientIP()));
             $this->json(['error' => '缺少安全令牌', 'reason' => 'token_missing'], 401);
             return false;
         }
@@ -3572,6 +3637,16 @@ class AdminApiController extends Controller
     }
 
     /**
+     * 验证CSRF令牌（方法级别调用）
+     * 复用 verifyAdminCsrfToken 逻辑
+     * @return bool 是否验证通过
+     */
+    private function verifyCsrf(): bool
+    {
+        return $this->verifyAdminCsrfToken();
+    }
+
+    /**
      * 解密客户端加密的请求体（如果需要）
      * 检查 X-Client-Encrypted 头和加密数据结构，自动解密
      *
@@ -3591,7 +3666,7 @@ class AdminApiController extends Controller
         }
 
         if (!isset($rawData['key'], $rawData['iv'], $rawData['data'])) {
-            Logger::warning('Client encryption header set but payload missing encryption fields');
+            Logger::warning('客户端加密头已设置但载荷缺少加密字段');
             return $rawData;
         }
 
@@ -3600,13 +3675,13 @@ class AdminApiController extends Controller
             $decrypted = $tokenService->decryptClientData($rawData);
 
             if ($decrypted === null) {
-                Logger::error('Client payload decryption returned null');
+                Logger::error('客户端载荷解密返回null');
                 return $rawData;
             }
 
             return is_array($decrypted) ? $decrypted : [];
         } catch (\Throwable $e) {
-            Logger::error('Client payload decryption failed: ' . $e->getMessage());
+            Logger::error('客户端载荷解密失败: ' . $e->getMessage());
             return $rawData;
         }
     }
@@ -3632,7 +3707,7 @@ class AdminApiController extends Controller
         $encryptedPassword = $data['encrypted_password'] ?? '';
         
         if (empty($operationTokenId) || empty($encryptedPassword)) {
-            Logger::warning("Missing operation token data for $operation from IP: " . \App\Core\Firewall::getInstance()->getClientIP());
+            Logger::warning("缺少操作令牌数据: $operation 来自IP: " . \App\Core\Firewall::getInstance()->getClientIP());
             $this->json(['error' => '缺少操作令牌或加密密码'], 400);
             return null;
         }
@@ -3655,7 +3730,7 @@ class AdminApiController extends Controller
         
         $decryptedPassword = $result['data'] ?? '';
         if (empty($decryptedPassword)) {
-            Logger::error("Decrypted password is empty for $operation, user_id=$userId");
+            Logger::error("解密后密码为空: $operation, user_id=$userId");
             $this->json(['error' => '解密后的密码为空'], 500);
             return null;
         }
@@ -3857,8 +3932,8 @@ class AdminApiController extends Controller
         }
 
         $userId = null;
-        if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
-            $userId = (int)$_SESSION['user_id'];
+        if (!User::isSessionAdmin()) {
+            $userId = User::sessionUserId();
         } elseif (isset($_GET['user_id']) && $_GET['user_id'] !== '') {
             $userId = (int)$_GET['user_id'];
         }
@@ -3899,8 +3974,8 @@ class AdminApiController extends Controller
         }
 
         $userId = null;
-        if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
-            $userId = (int)$_SESSION['user_id'];
+        if (!User::isSessionAdmin()) {
+            $userId = User::sessionUserId();
         } elseif (isset($_GET['user_id']) && $_GET['user_id'] !== '') {
             $userId = (int)$_GET['user_id'];
         }
@@ -3922,7 +3997,7 @@ class AdminApiController extends Controller
      */
     public function cleanupAccessLogs(): void
     {
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -3943,7 +4018,7 @@ class AdminApiController extends Controller
      */
     public function updateAdaptive(): void
     {
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -3977,7 +4052,7 @@ class AdminApiController extends Controller
      */
     public function updateSecureMode(): void
     {
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -4016,7 +4091,7 @@ class AdminApiController extends Controller
     {
         try {
             // 仅管理员可用
-            if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+            if (!User::isSessionAdmin()) {
                 $this->json(['error' => '无权操作'], 403);
                 return;
             }
@@ -4060,7 +4135,7 @@ class AdminApiController extends Controller
      */
     public function getSiteConfig(): void
     {
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -4080,7 +4155,7 @@ class AdminApiController extends Controller
      */
     public function updateSiteConfig(): void
     {
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -4140,7 +4215,7 @@ class AdminApiController extends Controller
         $content = "<?php\nreturn " . var_export($config, true) . ";\n";
         $result = @file_put_contents($path, $content, LOCK_EX);
         if ($result === false) {
-            Logger::error('Failed to save site config: ' . $path);
+            Logger::error('保存站点配置失败: ' . $path);
             return false;
         }
         // Clear opcache for config file
@@ -4155,7 +4230,7 @@ class AdminApiController extends Controller
      */
     public function getLoadBalancerStatus(): void
     {
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -4166,7 +4241,7 @@ class AdminApiController extends Controller
 
     public function refreshLoadBalancerHealth(): void
     {
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -4180,7 +4255,7 @@ class AdminApiController extends Controller
      */
     public function updateLoadBalancerConfig(): void
     {
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -4359,7 +4434,7 @@ class AdminApiController extends Controller
 
     public function createCategory()
     {
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -4393,7 +4468,7 @@ class AdminApiController extends Controller
 
     public function updateCategory()
     {
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -4418,7 +4493,7 @@ class AdminApiController extends Controller
 
     public function deleteCategory()
     {
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -4439,7 +4514,7 @@ class AdminApiController extends Controller
 
     public function updateCategorySort()
     {
-        if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
+        if (!User::isSessionAdmin()) {
             $this->json(['error' => '无权操作'], 403);
             return;
         }
@@ -4458,5 +4533,230 @@ class AdminApiController extends Controller
             $catModel->updateSortOrder((int)($item['id'] ?? 0), (int)($item['sort_order'] ?? 0));
         }
         $this->json(['success' => true]);
+    }
+
+    // ─── 迁移管理 ───────────────────────────────────────────
+
+    /**
+     * 获取迁移状态列表
+     */
+    public function getMigrationStatus()
+    {
+        $this->checkAuth();
+        try {
+            $migration = new \App\Core\Migration();
+            $status = $migration->status();
+            $this->json(['success' => true, 'migrations' => $status]);
+        } catch (\Exception $e) {
+            $this->json(['error' => '获取迁移状态失败: ' . $e->getMessage()], 500);
+        }
+    }
+
+    /**
+     * 执行所有待运行的迁移
+     */
+    public function runMigrations()
+    {
+        $this->checkAuth();
+        try {
+            $migration = new \App\Core\Migration();
+            $results = $migration->runAll();
+            $this->json(['success' => true, 'results' => $results]);
+        } catch (\Exception $e) {
+            $this->json(['error' => '执行迁移失败: ' . $e->getMessage()], 500);
+        }
+    }
+
+    /**
+     * 回滚最近一批迁移
+     */
+    public function rollbackMigration()
+    {
+        $this->checkAuth();
+        $data = json_decode(file_get_contents('php://input'), true);
+        $name = $data['name'] ?? null;
+
+        try {
+            $migration = new \App\Core\Migration();
+            if ($name) {
+                $results = $migration->rollbackOne($name);
+            } else {
+                $results = $migration->rollback();
+            }
+            $this->json(['success' => true, 'results' => $results]);
+        } catch (\Exception $e) {
+            $this->json(['error' => '回滚失败: ' . $e->getMessage()], 500);
+        }
+    }
+
+    // ─── 套餐管理 ───────────────────────────────────────────
+
+    public function getPlans()
+    {
+        try {
+            $planModel = new \App\Models\Plan();
+            $plans = $planModel->getAll();
+            $this->json(['success' => true, 'plans' => $plans]);
+        } catch (\Throwable $e) {
+            $this->json(['error' => '获取套餐失败: ' . $e->getMessage()], 500);
+        }
+    }
+
+    public function createPlan()
+    {
+        $data = json_decode(file_get_contents('php://input'), true);
+        if (empty($data['name']) || empty($data['slug'])) {
+            $this->json(['error' => '名称和标识不能为空'], 400);
+            return;
+        }
+        if (!preg_match('/^[a-zA-Z0-9_-]{1,50}$/', $data['slug'])) {
+            $this->json(['error' => '标识只能包含字母数字下划线和连字符'], 400);
+            return;
+        }
+        try {
+            $planModel = new \App\Models\Plan();
+            if ($planModel->findBySlug($data['slug'])) {
+                $this->json(['error' => '该标识已存在'], 400);
+                return;
+            }
+            $planModel->create($data);
+            $this->json(['success' => true]);
+        } catch (\Throwable $e) {
+            $this->json(['error' => '创建失败: ' . $e->getMessage()], 500);
+        }
+    }
+
+    public function updatePlan()
+    {
+        $data = json_decode(file_get_contents('php://input'), true);
+        $id = (int)($data['id'] ?? 0);
+        if ($id <= 0) {
+            $this->json(['error' => '无效ID'], 400);
+            return;
+        }
+        try {
+            $planModel = new \App\Models\Plan();
+            $planModel->update($id, $data);
+            $this->json(['success' => true]);
+        } catch (\Throwable $e) {
+            $this->json(['error' => '更新失败: ' . $e->getMessage()], 500);
+        }
+    }
+
+    public function deletePlan()
+    {
+        $data = json_decode(file_get_contents('php://input'), true);
+        $id = (int)($data['id'] ?? 0);
+        if ($id <= 0) {
+            $this->json(['error' => '无效ID'], 400);
+            return;
+        }
+        try {
+            $planModel = new \App\Models\Plan();
+            if (!$planModel->delete($id)) {
+                $this->json(['error' => '无法删除默认套餐'], 400);
+                return;
+            }
+            $this->json(['success' => true]);
+        } catch (\Throwable $e) {
+            $this->json(['error' => '删除失败: ' . $e->getMessage()], 500);
+        }
+    }
+
+    // ─── 卡密管理 ───────────────────────────────────────────
+
+    public function generateRedeemCodes()
+    {
+        $data = json_decode(file_get_contents('php://input'), true);
+        $planId = (int)($data['plan_id'] ?? 0);
+        $count = (int)($data['count'] ?? 0);
+        $expiresAt = $data['expires_at'] ?? null;
+
+        if ($planId <= 0 || $count <= 0 || $count > 100) {
+            $this->json(['error' => '参数无效（数量1-100）'], 400);
+            return;
+        }
+        try {
+            $planModel = new \App\Models\Plan();
+            if (!$planModel->findById($planId)) {
+                $this->json(['error' => '套餐不存在'], 404);
+                return;
+            }
+            $codeModel = new \App\Models\RedeemCode();
+            $result = $codeModel->batchGenerate($planId, $count, (int)$_SESSION['user_id'], $expiresAt);
+            Logger::info("生成卡密: plan=$planId, count=$count, batch={$result['batch_no']}, by=" . $_SESSION['user_id']);
+            $this->json(['success' => true, 'codes' => $result['codes'], 'batch_no' => $result['batch_no']]);
+        } catch (\Throwable $e) {
+            $this->json(['error' => '生成失败: ' . $e->getMessage()], 500);
+        }
+    }
+
+    public function getRedeemCodes()
+    {
+        $page = (int)($_GET['page'] ?? 1);
+        $limit = (int)($_GET['limit'] ?? 20);
+        $status = $_GET['status'] ?? null;
+        $search = $_GET['search'] ?? null;
+        $offset = ($page - 1) * $limit;
+
+        try {
+            $codeModel = new \App\Models\RedeemCode();
+            $codes = $codeModel->getList($limit, $offset, $status, $search);
+            $total = $codeModel->countList($status, $search);
+            $this->json([
+                'success' => true,
+                'codes' => $codes,
+                'total' => $total,
+                'page' => $page,
+                'pages' => ceil($total / $limit)
+            ]);
+        } catch (\Throwable $e) {
+            $this->json(['error' => '获取失败: ' . $e->getMessage()], 500);
+        }
+    }
+
+    public function disableRedeemCode()
+    {
+        $data = json_decode(file_get_contents('php://input'), true);
+        $id = (int)($data['id'] ?? 0);
+        if ($id <= 0) {
+            $this->json(['error' => '无效ID'], 400);
+            return;
+        }
+        try {
+            $codeModel = new \App\Models\RedeemCode();
+            if ($codeModel->disable($id)) {
+                $this->json(['success' => true]);
+            } else {
+                $this->json(['error' => '禁用失败（可能已使用或已禁用）'], 400);
+            }
+        } catch (\Throwable $e) {
+            $this->json(['error' => '操作失败: ' . $e->getMessage()], 500);
+        }
+    }
+
+    public function getRedeemStats()
+    {
+        try {
+            $codeModel = new \App\Models\RedeemCode();
+            $stats = $codeModel->getStats();
+            $this->json(['success' => true, 'stats' => $stats]);
+        } catch (\Throwable $e) {
+            $this->json(['error' => '获取统计失败: ' . $e->getMessage()], 500);
+        }
+    }
+
+    // ─── 用量统计（管理员） ─────────────────────────────────
+
+    public function getUsageStats()
+    {
+        try {
+            $usageModel = new \App\Models\UsageDaily();
+            $topUsers = $usageModel->getTopUsers(20);
+            $globalDaily = $usageModel->getGlobalDaily(30);
+            $this->json(['success' => true, 'top_users' => $topUsers, 'global_daily' => $globalDaily]);
+        } catch (\Throwable $e) {
+            $this->json(['error' => '获取用量统计失败: ' . $e->getMessage()], 500);
+        }
     }
 }

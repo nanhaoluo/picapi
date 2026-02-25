@@ -4,17 +4,19 @@ namespace App\Core;
 
 /**
  * 路由分发器
- * 
- * 性能优化：
- * - 按 HTTP 方法分组存储路由，dispatch 时只遍历当前方法的路由
- * - 静态路由使用哈希表直接匹配（O(1)），动态路由才走正则
+ *
+ * 性能优化（借鉴 FastRoute 思路）：
+ * - 静态路由使用哈希表直接匹配（O(1)）
+ * - 动态路由按前缀分组，减少无效匹配
+ * - 按 HTTP 方法分组，dispatch 时只检查当前方法的路由
+ * - 支持 GET / POST / DELETE / PUT / PATCH
  */
 class Router
 {
-	// Static routes: method -> path -> callback (O(1) lookup)
+	/** 静态路由: method -> path -> callback (O(1) lookup) */
 	private array $staticRoutes = [];
 
-	// Dynamic routes: method -> [{pattern, callback}, ...]
+	/** 动态路由: method -> prefix -> [{pattern, callback}, ...] */
 	private array $dynamicRoutes = [];
 
 	public function get(string $path, $callback): void
@@ -32,27 +34,57 @@ class Router
 		$this->addRoute('DELETE', $path, $callback);
 	}
 
+	public function put(string $path, $callback): void
+	{
+		$this->addRoute('PUT', $path, $callback);
+	}
+
+	public function patch(string $path, $callback): void
+	{
+		$this->addRoute('PATCH', $path, $callback);
+	}
+
 	private function addRoute(string $method, string $path, $callback): void
 	{
-		// Detect if route has dynamic segments
+		// 静态路由 — 哈希表直接查找
 		if (strpos($path, '{') === false) {
-			// Static route — hash table lookup
 			$this->staticRoutes[$method][$path] = $callback;
 			return;
 		}
 
-		// Dynamic route — compile regex
-		$pattern = preg_replace('/\{[a-zA-Z0-9_]+\}/', '([^/]+)', $path);
-		$pattern = '#^' . $pattern . '$#';
+		// 动态路由 — 编译正则 + 按前缀分组
+		$pattern = '#^' . preg_replace('/\{[a-zA-Z0-9_]+\}/', '([^/]+)', $path) . '$#';
 
-		if (!isset($this->dynamicRoutes[$method])) {
-			$this->dynamicRoutes[$method] = [];
-		}
+		// 提取静态前缀用于快速过滤（取第一个 { 之前的部分）
+		$bracePos = strpos($path, '{');
+		$prefix = substr($path, 0, $bracePos);
+		// 取前缀的第一段作为分组 key（如 /api/admin → /api）
+		$groupKey = $this->extractGroupKey($prefix);
 
-		$this->dynamicRoutes[$method][] = [
+		$this->dynamicRoutes[$method][$groupKey][] = [
 			'pattern' => $pattern,
-			'callback' => $callback
+			'callback' => $callback,
+			'prefix' => $prefix,
 		];
+	}
+
+	/**
+	 * 提取路由前缀的分组 key
+	 * /api/admin/users/ → /api/admin
+	 * /u/ → /u
+	 * / → /
+	 */
+	private function extractGroupKey(string $prefix): string
+	{
+		$prefix = rtrim($prefix, '/');
+		if ($prefix === '') return '/';
+
+		// 取前两段路径作为分组 key
+		$parts = explode('/', ltrim($prefix, '/'), 3);
+		if (count($parts) >= 2) {
+			return '/' . $parts[0] . '/' . $parts[1];
+		}
+		return '/' . $parts[0];
 	}
 
 	public function dispatch(): void
@@ -64,24 +96,37 @@ class Router
 			$uri = '/';
 		}
 
-		// 1. Try static route first (O(1))
+		// 1. 静态路由 O(1) 查找
 		$callback = $this->staticRoutes[$method][$uri] ?? null;
 		if ($callback !== null) {
 			$this->invoke($callback, []);
 			return;
 		}
 
-		// 2. Try dynamic routes (only for current method)
-		$routes = $this->dynamicRoutes[$method] ?? [];
-		foreach ($routes as $route) {
-			if (preg_match($route['pattern'], $uri, $matches)) {
-				array_shift($matches);
-				$this->invoke($route['callback'], $matches);
+		// 2. 动态路由 — 按前缀分组匹配
+		$groups = $this->dynamicRoutes[$method] ?? [];
+
+		// 先尝试精确分组匹配
+		$groupKey = $this->extractGroupKey($uri);
+		if (isset($groups[$groupKey])) {
+			$result = $this->matchRoutes($groups[$groupKey], $uri);
+			if ($result !== null) {
+				$this->invoke($result['callback'], $result['params']);
 				return;
 			}
 		}
 
-		Logger::info('404 Not Found: ' . $method . ' ' . $uri);
+		// 再遍历所有分组（处理通配路由如 /{username}）
+		foreach ($groups as $key => $routes) {
+			if ($key === $groupKey) continue; // 已尝试过
+			$result = $this->matchRoutes($routes, $uri);
+			if ($result !== null) {
+				$this->invoke($result['callback'], $result['params']);
+				return;
+			}
+		}
+
+		Logger::info('404 未找到: ' . $method . ' ' . $uri);
 		http_response_code(404);
 
 		if ($this->isJsonRequest()) {
@@ -92,10 +137,28 @@ class Router
 		}
 	}
 
+	/**
+	 * 在一组路由中匹配 URI
+	 */
+	private function matchRoutes(array $routes, string $uri): ?array
+	{
+		foreach ($routes as $route) {
+			// 前缀快速过滤
+			if ($route['prefix'] !== '' && strpos($uri, $route['prefix']) !== 0) {
+				continue;
+			}
+			if (preg_match($route['pattern'], $uri, $matches)) {
+				array_shift($matches);
+				return ['callback' => $route['callback'], 'params' => $matches];
+			}
+		}
+		return null;
+	}
+
 	private function isJsonRequest(): bool
 	{
 		$accept = $_SERVER['HTTP_ACCEPT'] ?? '';
-		return strpos($accept, 'application/json') !== false || 
+		return strpos($accept, 'application/json') !== false ||
 			   strpos($_SERVER['REQUEST_URI'] ?? '', '/api/') === 0;
 	}
 
@@ -103,30 +166,47 @@ class Router
 	{
 		$viewPath = __DIR__ . '/../../app/Views/errors/html/error_general.php';
 		if (file_exists($viewPath)) {
-			// Variables $code and $message are already available in the scope
-			// extract(['code' => $code, 'message' => $message]); 
 			include $viewPath;
 		} else {
 			echo "Error $code: $message";
 		}
 	}
 
+	private $container;
+
+	public function __construct(Container $container = null)
+	{
+		$this->container = $container;
+	}
+
 	/**
 	 * Invoke route callback
-	 *
-	 * @param mixed $callback Controller array or callable
-	 * @param array $params Matched route parameters
 	 */
 	private function invoke($callback, array $params): void
 	{
 		if (is_array($callback)) {
-			$controller = new $callback[0]();
+			$controllerClass = $callback[0];
 			$action = $callback[1] ?? null;
+
 			if ($action === null) {
-				Logger::error('Route callback missing action method');
+				Logger::error('路由回调缺少 action 方法');
 				http_response_code(500);
 				return;
 			}
+
+			// 使用容器解析控制器
+			if ($this->container) {
+				try {
+					$controller = $this->container->make($controllerClass);
+				} catch (\Throwable $e) {
+					Logger::error("容器解析控制器失败 $controllerClass: " . $e->getMessage());
+					// 回退到手动实例化
+					$controller = new $controllerClass();
+				}
+			} else {
+				$controller = new $controllerClass();
+			}
+
 			call_user_func_array([$controller, $action], $params);
 		} else {
 			call_user_func_array($callback, $params);

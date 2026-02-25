@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls -la \"c:\\\\Users\\\\Administrator\\\\Desktop\\\\img\\(1\\)\\\\app\\\\Views\\\\user\"\" 2>/dev/null || echo \"Directory does not exist \")",
+      "Bash(ls -la \"c:\\\\Users\\\\Administrator\\\\Desktop\\\\img\\(1\\)\\\\app\\\\Views\\\\errors\"\" 2>/dev/null || echo \"Directory does not exist \")",
+      "Bash(ls -la \"c:\\\\Users\\\\Administrator\\\\Desktop\\\\img\\(1\\)\\\\app\\\\Services\\\\Storage\"\" 2>/dev/null || echo \"Directory does not exist \")",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(test:*)",
+      "Bash(php -l:*)",
+      "Bash(for f in app/Controllers/SecureAdminApiController.php app/Core/Firewall.php app/Core/RateLimiter.php app/Core/Router.php app/Core/Migration.php app/Models/Image.php app/Models/User.php app/Controllers/AuthController.php)",
+      "Bash(do php:*)",
+      "Bash(done)",
+      "Bash(git add:*)",
+      "Bash(ls:*)"
+    ]
+  }
+}

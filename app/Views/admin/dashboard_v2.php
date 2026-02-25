@@ -114,6 +114,16 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 				</div>
 				<span class="nav-label">访问控制</span>
 			</div>
+	
+			<div class="nav-item" data-view="quota">
+				<div class="nav-icon">
+					<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+						<rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect>
+						<line x1="1" y1="10" x2="23" y2="10"></line>
+					</svg>
+				</div>
+				<span class="nav-label">套餐卡密</span>
+			</div>
 		</nav>
 
 		<div class="sidebar-footer">
@@ -236,6 +246,11 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 					清理
 				</button>
 			</div>
+
+			<!-- Actions: Quota -->
+			<div class="view-header-actions" id="header-actions-quota" style="display:none">
+				<button class="btn btn-sm btn-primary" id="refresh-quota-btn">刷新</button>
+			</div>
 		</div>
 
 		<!-- Dashboard View -->
@@ -318,6 +333,31 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 				</div>
 			</div>
 
+			<!-- Migration Management -->
+			<div class="glass-card section-card" id="migration-card">
+				<div class="section-card-header">
+					<div class="section-card-title">
+						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/></svg>
+						<h3>数据库迁移</h3>
+					</div>
+					<div style="display:flex;gap:8px;">
+						<button class="btn btn-sm" id="migration-refresh-btn">刷新</button>
+						<button class="btn btn-sm btn-primary" id="migration-run-btn">执行迁移</button>
+						<button class="btn btn-sm btn-danger" id="migration-rollback-btn">回滚上批</button>
+					</div>
+				</div>
+				<div class="table-container">
+					<table>
+						<thead>
+							<tr><th>迁移名称</th><th>状态</th><th>批次</th><th>执行时间</th><th>操作</th></tr>
+						</thead>
+						<tbody id="migration-tbody">
+							<tr><td colspan="5" style="text-align:center;padding:20px;color:var(--on-surface-variant);">加载中...</td></tr>
+						</tbody>
+					</table>
+				</div>
+			</div>
+
 			<!-- API Preview Cards -->
 			<div class="section-card-header" style="margin-bottom:16px;">
 				<div class="section-card-title">
@@ -344,17 +384,25 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 		<!-- Category Management View -->
 		<div id="users-view" class="view-section">
 			<div class="glass-card">
-				<div class="search-box">
-					<svg class="search-box-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-					<input type="text" id="user-search" class="md-input search-box-input" placeholder="搜索分类...">
-				</div>
-				<div class="table-container">
-					<table id="users-table">
-						<thead>
-							<tr><th>ID</th><th>分类名称</th><th>账号状态</th><th>自适应</th><th>安全模式</th><th class="mobile-hide">创建时间</th><th>操作</th></tr>
-						</thead>
+				<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+					<div class="search-box" style="flex:1;min-width:200px;">
+						<svg class="search-box-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+						<input type="text" id="user-search" class="md-input search-box-input" placeholder="搜索分类...">
+					</div>
+					<button class="md-btn md-btn-outline" style="font-size:12px;padding:6px 12px;white-space:nowrap;" onclick="PicAPI.UserManager.cleanupDeletedUsers()">🗑️ 清理已注销用户</button>
+					</div>
+					<div id="batch-toolbar" style="display:none;padding:8px 12px;background:var(--md-primary-container,#e8def8);border-radius:8px;margin:8px 0;align-items:center;gap:8px;flex-wrap:wrap;">
+						<span id="batch-count" style="font-size:13px;font-weight:600;">已选 0 项</span>
+						<button class="md-btn md-btn-outline" style="font-size:12px;padding:4px 10px;" onclick="PicAPI.UserManager.batchAction('suspend')">批量禁用</button>
+						<button class="md-btn md-btn-outline" style="font-size:12px;padding:4px 10px;" onclick="PicAPI.UserManager.batchAction('activate')">批量启用</button>
+					</div>
+					<div class="table-container">
+						<table id="users-table">
+							<thead>
+								<tr><th style="width:32px;"><input type="checkbox" id="batch-select-all" onchange="PicAPI.UserManager.toggleSelectAll(this)"></th><th>ID</th><th>分类名称</th><th>账号状态</th><th>自适应</th><th>安全模式</th><th class="mobile-hide">创建时间</th><th>操作</th></tr>
+							</thead>
 						<tbody>
-							<tr><td colspan="7" style="text-align:center;padding:40px;">
+							<tr><td colspan="8" style="text-align:center;padding:40px;">
 								<div class="skeleton" style="width:120px;height:16px;margin:0 auto;border-radius:var(--radius-sm);"></div>
 							</td></tr>
 						</tbody>
@@ -406,6 +454,145 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 				<div id="access-control-content">
 					<div class="glass-card" style="text-align:center;padding:40px;">
 						<div class="skeleton" style="width:120px;height:16px;margin:0 auto;border-radius:var(--radius-sm);"></div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<!-- Quota & Redeem Code Management View -->
+		<div id="quota-view" class="view-section view-scroll">
+			<div style="padding:24px;">
+				<!-- Plans Section -->
+				<div class="glass-card section-card" style="margin-bottom:24px;">
+					<div class="section-card-header">
+						<div class="section-card-title">
+							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
+							<h3>套餐管理</h3>
+						</div>
+						<button class="btn btn-sm btn-primary" id="create-plan-btn">新增套餐</button>
+					</div>
+					<div class="table-container">
+						<table>
+							<thead>
+								<tr><th>名称</th><th>标识</th><th>存储</th><th>带宽/月</th><th>上传/日</th><th>API/日</th><th>天数</th><th>默认</th><th>操作</th></tr>
+							</thead>
+							<tbody id="plans-tbody">
+								<tr><td colspan="9" style="text-align:center;padding:20px;">加载中...</td></tr>
+							</tbody>
+						</table>
+					</div>
+				</div>
+
+				<!-- Redeem Code Generation -->
+				<div class="glass-card section-card" style="margin-bottom:24px;">
+					<div class="section-card-header">
+						<div class="section-card-title">
+							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+							<h3>生成卡密</h3>
+						</div>
+					</div>
+					<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;padding:16px 0;">
+						<div>
+							<label style="font-size:12px;display:block;margin-bottom:4px;">套餐</label>
+							<select id="redeem-plan-select" class="md-select" style="min-width:140px;"></select>
+						</div>
+						<div>
+							<label style="font-size:12px;display:block;margin-bottom:4px;">数量</label>
+							<input type="number" id="redeem-count" class="md-input" value="10" min="1" max="100" style="width:80px;">
+						</div>
+						<div>
+							<label style="font-size:12px;display:block;margin-bottom:4px;">有效期(天,0=永久)</label>
+							<input type="number" id="redeem-expire-days" class="md-input" value="0" min="0" style="width:100px;">
+						</div>
+						<button class="btn btn-primary" id="generate-codes-btn">批量生成</button>
+					</div>
+					<div id="generated-codes-area" style="display:none;margin-top:12px;">
+						<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+							<span style="font-size:13px;font-weight:600;">生成结果</span>
+							<button class="btn btn-sm" id="copy-codes-btn">复制全部</button>
+						</div>
+						<textarea id="generated-codes-text" readonly style="width:100%;height:120px;font-family:monospace;font-size:12px;padding:8px;border-radius:8px;border:1px solid var(--outline-variant,#ccc);background:var(--surface-container,#f5f5f5);resize:vertical;"></textarea>
+					</div>
+				</div>
+
+				<!-- Redeem Code List -->
+				<div class="glass-card section-card" style="margin-bottom:24px;">
+					<div class="section-card-header">
+						<div class="section-card-title">
+							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+							<h3>卡密列表</h3>
+						</div>
+						<div style="display:flex;gap:8px;align-items:center;">
+							<select id="redeem-status-filter" class="md-select" style="font-size:12px;">
+								<option value="">全部状态</option>
+								<option value="unused">未使用</option>
+								<option value="used">已使用</option>
+								<option value="disabled">已禁用</option>
+								<option value="expired">已过期</option>
+							</select>
+							<input type="text" id="redeem-search" class="md-input" placeholder="搜索卡密..." style="width:160px;font-size:12px;">
+						</div>
+					</div>
+					<div class="table-container">
+						<table>
+							<thead>
+								<tr><th>卡密</th><th>套餐</th><th>状态</th><th>使用者</th><th>创建时间</th><th>操作</th></tr>
+							</thead>
+							<tbody id="redeem-codes-tbody">
+								<tr><td colspan="6" style="text-align:center;padding:20px;">加载中...</td></tr>
+							</tbody>
+						</table>
+					</div>
+					<div class="pagination" id="redeem-codes-pagination"></div>
+				</div>
+
+				<!-- Redeem Stats -->
+				<div class="glass-card section-card" style="margin-bottom:24px;">
+					<div class="section-card-header">
+						<div class="section-card-title">
+							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+							<h3>卡密统计</h3>
+						</div>
+					</div>
+					<div id="redeem-stats-content" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:16px;padding:16px 0;">
+						<div style="text-align:center;"><div style="font-size:24px;font-weight:700;" id="stat-codes-total">-</div><div style="font-size:12px;color:var(--on-surface-variant);">总计</div></div>
+						<div style="text-align:center;"><div style="font-size:24px;font-weight:700;color:#4CAF50;" id="stat-codes-unused">-</div><div style="font-size:12px;color:var(--on-surface-variant);">未使用</div></div>
+						<div style="text-align:center;"><div style="font-size:24px;font-weight:700;color:#2196F3;" id="stat-codes-used">-</div><div style="font-size:12px;color:var(--on-surface-variant);">已使用</div></div>
+						<div style="text-align:center;"><div style="font-size:24px;font-weight:700;color:#FF9800;" id="stat-codes-expired">-</div><div style="font-size:12px;color:var(--on-surface-variant);">已过期</div></div>
+						<div style="text-align:center;"><div style="font-size:24px;font-weight:700;color:#f44336;" id="stat-codes-disabled">-</div><div style="font-size:12px;color:var(--on-surface-variant);">已禁用</div></div>
+					</div>
+				</div>
+
+				<!-- Usage Stats: Bandwidth Chart -->
+				<div class="glass-card section-card" style="margin-bottom:24px;">
+					<div class="section-card-header">
+						<div class="section-card-title">
+							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+							<h3>全站带宽趋势（近14天）</h3>
+						</div>
+					</div>
+					<div id="usage-chart-container" style="padding:8px 0;">
+						<div style="text-align:center;padding:20px;color:var(--on-surface-variant);">加载中...</div>
+					</div>
+				</div>
+
+				<!-- Usage Stats: Top Users -->
+				<div class="glass-card section-card">
+					<div class="section-card-header">
+						<div class="section-card-title">
+							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+							<h3>本月用量排行</h3>
+						</div>
+					</div>
+					<div class="table-container">
+						<table>
+							<thead>
+								<tr><th>#</th><th>用户</th><th>上传次数</th><th>带宽消耗</th><th>API调用</th></tr>
+							</thead>
+							<tbody id="usage-top-users-tbody">
+								<tr><td colspan="5" style="text-align:center;padding:16px;">加载中...</td></tr>
+							</tbody>
+						</table>
 					</div>
 				</div>
 			</div>
@@ -482,6 +669,7 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 	<script nonce="<?= $csp_nonce ?>" src="/assets/js/admin/security.js"></script>
 	<script nonce="<?= $csp_nonce ?>" src="/assets/js/admin-security.js"></script>
 	<script nonce="<?= $csp_nonce ?>" src="/assets/js/admin/stats.js"></script>
+	<script nonce="<?= $csp_nonce ?>" src="/assets/js/admin/quota.js"></script>
 	<script nonce="<?= $csp_nonce ?>" src="/assets/js/admin/particles.js"></script>
 	<script nonce="<?= $csp_nonce ?>" src="/assets/js/admin/events.js"></script>
 

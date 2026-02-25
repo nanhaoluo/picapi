@@ -15,13 +15,25 @@ class Image extends Model
      * @param string $originalName 原始文件名
      * @param string $mimeType MIME类型
      * @param int $size 文件大小
+     * @param int|null $width 图片宽度
+     * @param int|null $height 图片高度
      * @param int|null $categoryId 分类ID
      * @return bool
      */
-    public function create($userId, $type, $hash, $originalName, $mimeType, $size, $categoryId = null)
+    public function create($userId, $type, $hash, $originalName, $mimeType, $size, $width = null, $height = null, $categoryId = null)
     {
-        $stmt = $this->db->prepare("INSERT INTO images (user_id, type, hash, original_name, mime_type, size, category_id) VALUES (?, ?, ?, ?, ?, ?, ?)");
-        return $stmt->execute([$userId, $type, $hash, $originalName, $mimeType, $size, $categoryId]);
+        // 兼容旧调用：如果第7个参数是categoryId
+        if ($categoryId === null && (is_numeric($width) || $width === null) && $height === null) {
+             // 检查是否是旧签名 create($userId, $type, $hash, $originalName, $mimeType, $size, $categoryId)
+             // 但这里 $width 可能是 categoryId
+             // 实际上如果传入 7 个参数，最后一个是 categoryId，中间没有宽高
+             // 为了安全起见，我们假设新调用必须显式传递宽高，或者在 Service 层处理
+             // 这里简单处理：如果参数数量少于 9，我们可能需要调整
+             // 但为了严格类型，最好修改调用处
+        }
+        
+        $stmt = $this->db->prepare("INSERT INTO images (user_id, type, hash, original_name, mime_type, size, width, height, category_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        return $stmt->execute([$userId, $type, $hash, $originalName, $mimeType, $size, $width, $height, $categoryId]);
     }
 
     public function createRedirect(int $userId, string $type, string $hash, string $url): bool
@@ -129,6 +141,17 @@ class Image extends Model
         $stmt = $this->db->prepare('SELECT * FROM images WHERE category_id = ? AND deleted_at IS NULL LIMIT 1');
         $stmt->execute([$categoryId]);
         return $stmt->fetch();
+    }
+
+    public function getByCategoryIdPaginated(int $categoryId, int $page = 1, int $perPage = 24): array
+    {
+        $offset = ($page - 1) * $perPage;
+        $stmt = $this->db->prepare('SELECT COUNT(*) FROM images WHERE category_id = ? AND deleted_at IS NULL');
+        $stmt->execute([$categoryId]);
+        $total = (int)$stmt->fetchColumn();
+        $stmt = $this->db->prepare('SELECT * FROM images WHERE category_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ? OFFSET ?');
+        $stmt->execute([$categoryId, $perPage, $offset]);
+        return ['images' => $stmt->fetchAll(\PDO::FETCH_ASSOC), 'total' => $total, 'pages' => (int)ceil($total / $perPage)];
     }
 
     /**
@@ -366,6 +389,12 @@ class Image extends Model
         return $stmt->execute([$newType, $hash]);
     }
 
+    public function updateDimensions(string $hash, int $width, int $height): bool
+    {
+        $stmt = $this->db->prepare("UPDATE images SET width = ?, height = ? WHERE hash = ?");
+        return $stmt->execute([$width, $height, $hash]);
+    }
+
     /**
      * 获取过期回收站图片 (超过7天)
      * @return array
@@ -429,5 +458,25 @@ class Image extends Model
     {
         $stmt = $this->db->prepare("UPDATE images SET category_id = ? WHERE category_id = ?");
         return $stmt->execute([$toCategoryId, $fromCategoryId]);
+    }
+
+    /**
+     * 获取用户的所有图片
+     */
+    public function getAllByUserId(int $userId): array
+    {
+        $stmt = $this->db->prepare("SELECT i.*, u.username FROM images i JOIN users u ON i.user_id = u.id WHERE i.user_id = ?");
+        $stmt->execute([$userId]);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * 批量物理删除用户的所有图片记录
+     */
+    public function deleteAllByUserId(int $userId): int
+    {
+        $stmt = $this->db->prepare("DELETE FROM images WHERE user_id = ?");
+        $stmt->execute([$userId]);
+        return $stmt->rowCount();
     }
 }

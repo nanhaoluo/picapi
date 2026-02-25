@@ -42,7 +42,7 @@ set_exception_handler(function ($e) {
     Logger::error("Uncaught Exception: $msg at $file:$line\n" . $e->getTraceAsString());
     http_response_code(500);
     header('Content-Type: application/json');
-    echo json_encode(['error' => '服务器异常', 'details' => $msg]);
+    echo json_encode(['error' => '服务器异常']);
 });
 
 register_shutdown_function(function () {
@@ -79,7 +79,14 @@ if (!$firewallCheck['allowed']) {
 // RateLimiter 已由 Firewall 统一处理，不再重复检查
 $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
-$router = new Router();
+// 初始化依赖注入容器
+$container = new \App\Core\Container();
+
+// 注册基础服务
+// 这里可以注册更多服务，如 Database, Logger 等，以便在控制器中注入
+// 目前主要用于自动注入 Controller 的依赖（如 Model）
+
+$router = new Router($container);
 
 // 首页路由
 $router->get('/', ['App\Controllers\HomeController', 'index']);
@@ -101,6 +108,8 @@ $router->get('/dashboard', ['App\Controllers\UserDashboardController', 'index'])
 
 // User profile page
 $router->get('/u/{username}', ['App\Controllers\UserDashboardController', 'userProfile']);
+$router->get('/u/{username}/{slug}', ['App\Controllers\UserDashboardController', 'categoryRandom']);
+$router->get('/u/{username}/{slug}/list', ['App\Controllers\UserDashboardController', 'categoryList']);
 
 // User API Routes
 $router->get('/api/user/keys', ['App\Controllers\UserApiController', 'getKeys']);
@@ -114,7 +123,13 @@ $router->post('/api/user/categories', ['App\Controllers\UserApiController', 'cre
 $router->post('/api/user/categories/{id}', ['App\Controllers\UserApiController', 'updateCategory']);
 $router->delete('/api/user/categories/{id}', ['App\Controllers\UserApiController', 'deleteCategory']);
 $router->post('/api/user/categories/{id}/toggle', ['App\Controllers\UserApiController', 'toggleCategory']);
+$router->post('/api/user/categories/sort', ['App\Controllers\UserApiController', 'sortCategories']);
 $router->post('/api/user/images/{id}/move', ['App\Controllers\UserApiController', 'moveImage']);
+$router->post('/api/user/account/delete', ['App\Controllers\UserApiController', 'deleteAccount']);
+$router->post('/api/user/redeem', ['App\Controllers\UserApiController', 'redeemCode']);
+$router->get('/api/user/quota', ['App\Controllers\UserApiController', 'getQuotaInfo']);
+$router->get('/api/user/usage-history', ['App\Controllers\UserApiController', 'getUsageHistory']);
+$router->get('/api/user/redeem-history', ['App\Controllers\UserApiController', 'getRedeemHistory']);
 
 // Auth & API Keys
 $router->post('/auth/api-keys', ['App\Controllers\AuthController', 'createApiKey']);
@@ -129,153 +144,85 @@ $router->get('/imgadmin/logout', ['App\Controllers\AdminController', 'logout']);
 $router->post('/imgadmin/password', ['App\Controllers\AdminController', 'changePassword']);
 
 // 管理后台 API 路由
-$router->get('/api/admin/users', ['App\Controllers\AdminApiController', 'getUsers']);
-$router->post('/api/admin/users/create', ['App\Controllers\AdminApiController', 'createUser']);
-$router->post('/api/admin/users/update', ['App\Controllers\AdminApiController', 'updateUser']);
-$router->post('/api/admin/users/reset-password', ['App\Controllers\AdminApiController', 'resetPassword']);
-$router->post('/api/admin/users/delete', ['App\Controllers\AdminApiController', 'deleteUser']);
+$router->get('/api/admin/users', ['App\Controllers\Admin\UserController', 'getUsers']);
+$router->post('/api/admin/users/create', ['App\Controllers\Admin\UserController', 'createUser']);
+$router->post('/api/admin/users/update', ['App\Controllers\Admin\UserController', 'updateUser']);
+$router->post('/api/admin/users/delete', ['App\Controllers\Admin\UserController', 'deleteUser']);
+$router->post('/api/admin/users/impersonate', ['App\Controllers\Admin\UserController', 'impersonateUser']);
+$router->post('/api/admin/users/stop-impersonate', ['App\Controllers\Admin\UserController', 'stopImpersonate']);
+$router->post('/api/admin/users/bulk-update', ['App\Controllers\Admin\UserController', 'bulkUpdateUsers']);
+$router->post('/api/admin/users/status', ['App\Controllers\Admin\UserController', 'updateUserStatus']);
 
-$router->get('/api/admin/images', ['App\Controllers\AdminApiController', 'getImagesList']);
-$router->post('/api/admin/images/upload', ['App\Controllers\AdminApiController', 'uploadImage']);
-$router->post('/api/admin/images/move', ['App\Controllers\AdminApiController', 'moveImage']);
-$router->post('/api/admin/images/delete', ['App\Controllers\AdminApiController', 'softDeleteImage']);
-$router->post('/api/admin/images/restore', ['App\Controllers\AdminApiController', 'restoreImage']);
-$router->post('/api/admin/images/destroy', ['App\Controllers\AdminApiController', 'deleteImagePermanent']);
-$router->post('/api/admin/trash/clear', ['App\Controllers\AdminApiController', 'clearTrash']);
-$router->post('/api/admin/images/regenerate-thumb', ['App\Controllers\AdminApiController', 'refreshImageCache']);
-$router->post('/api/admin/thumbs/enqueue', ['App\\Controllers\\AdminApiController', 'enqueueThumb']);
-$router->get('/api/admin/thumbs/status', ['App\\Controllers\\AdminApiController', 'thumbStatus']);
-$router->post('/api/admin/thumbs/tick', ['App\\Controllers\\AdminApiController', 'processThumbQueue']);
+$router->get('/api/admin/images', ['App\Controllers\Admin\ImageController', 'getImagesList']);
+$router->post('/api/admin/images/upload', ['App\Controllers\Admin\ImageController', 'uploadImage']);
+$router->post('/api/admin/images/move', ['App\Controllers\Admin\ImageController', 'moveImage']);
+$router->post('/api/admin/images/delete', ['App\Controllers\Admin\ImageController', 'softDeleteImage']);
+$router->post('/api/admin/images/restore', ['App\Controllers\Admin\ImageController', 'restoreImage']);
+$router->post('/api/admin/images/destroy', ['App\Controllers\Admin\ImageController', 'deleteImagePermanent']);
+$router->post('/api/admin/trash/clear', ['App\Controllers\Admin\ImageController', 'clearTrash']);
+$router->post('/api/admin/images/regenerate-thumb', ['App\Controllers\Admin\ImageController', 'refreshImageCache']);
+$router->post('/api/admin/thumbs/enqueue', ['App\Controllers\Admin\ImageController', 'enqueueThumb']);
+$router->get('/api/admin/thumbs/status', ['App\Controllers\Admin\ImageController', 'thumbStatus']);
+$router->post('/api/admin/thumbs/tick', ['App\Controllers\Admin\ImageController', 'processThumbQueue']);
 $router->get('/api/admin/stats', ['App\Controllers\AdminApiController', 'getStats']);
 $router->get('/api/admin/health', ['App\Controllers\AdminApiController', 'healthCheck']);
-$router->get('/api/admin/queue/tasks', function() {
-    if (session_status() == PHP_SESSION_NONE) {
-        session_start();
-    }
-    \App\Core\SecurityMiddleware::applySecurityHeaders();
-    if (!\App\Core\SecurityMiddleware::validateSession() || !isset($_SESSION['user_id'])) {
-        http_response_code(401);
-        header('Content-Type: application/json');
-        echo json_encode(['error' => '会话已过期，请重新登录']);
-        return;
-    }
-    $dir = __DIR__ . '/../storage/queue/tasks';
-    $items = [];
-    if (is_dir($dir)) {
-        $files = glob($dir . '/*.json') ?: [];
-        foreach ($files as $file) {
-            $raw = @file_get_contents($file);
-            $data = @json_decode($raw, true);
-            if (!is_array($data)) continue;
-            $payload = $data['payload'] ?? [];
-            $items[] = [
-                'id' => $data['id'] ?? basename($file, '.json'),
-                'status' => $data['status'] ?? 'unknown',
-                'type' => $payload['type'] ?? ($data['type'] ?? null),
-                'payload' => $payload,
-                'attempts' => (int)($data['attempts'] ?? 0),
-                'created_at' => (int)($data['created_at'] ?? filemtime($file)),
-                'updated_at' => (int)($data['updated_at'] ?? filemtime($file)),
-                'error' => $data['error'] ?? null,
-                'result' => $data['result'] ?? null
-            ];
-        }
-    }
-    $status = isset($_GET['status']) ? trim((string)$_GET['status']) : '';
-    if ($status !== '') {
-        $items = array_values(array_filter($items, function($item) use ($status) {
-            return ($item['status'] ?? '') === $status;
-        }));
-    }
-    usort($items, function($a, $b) {
-        return ($b['created_at'] ?? 0) <=> ($a['created_at'] ?? 0);
-    });
-    $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 50;
-    if ($limit <= 0) $limit = 50;
-    if ($limit > 200) $limit = 200;
-    header('Content-Type: application/json');
-    echo json_encode(['items' => array_slice($items, 0, $limit)]);
-});
+$router->get('/api/admin/queue/tasks', ['App\Controllers\Admin\QueueController', 'getTasks']);
 $router->post('/api/admin/uploads/scan', ['App\Controllers\AdminApiController', 'scanUploads']);
-$router->post('/api/admin/images/refresh', ['App\\Controllers\\AdminApiController', 'refreshImages']);
-$router->post('/api/admin/images/enhance', ['App\\Controllers\\AdminApiController', 'enhanceImage']);
-$router->post('/api/admin/images/replace', ['App\\Controllers\\AdminApiController', 'replaceImage']);
-$router->post('/api/admin/images/update-size', ['App\\Controllers\\AdminApiController', 'updateImageSize']);
-$router->post('/api/admin/images/lowres/allow', ['App\\Controllers\\AdminApiController', 'allowLowRes']);
-$router->post('/api/admin/images/lowres/disallow', ['App\\Controllers\\AdminApiController', 'disallowLowRes']);
-$router->get('/api/admin/uploads/invalids', ['App\\Controllers\\AdminApiController', 'listInvalids']);
-$router->post('/api/admin/uploads/invalids/delete', ['App\\Controllers\\AdminApiController', 'deleteInvalids']);
-$router->post('/api/admin/uploads/invalids/archive', ['App\\Controllers\\AdminApiController', 'archiveInvalids']);
+$router->post('/api/admin/images/refresh', ['App\Controllers\Admin\ImageController', 'refreshImageCache']);
+$router->post('/api/admin/images/enhance', ['App\Controllers\AdminApiController', 'enhanceImage']);
+$router->post('/api/admin/images/replace', ['App\Controllers\AdminApiController', 'replaceImage']);
+$router->post('/api/admin/images/update-size', ['App\Controllers\AdminApiController', 'updateImageSize']);
+$router->post('/api/admin/images/lowres/allow', ['App\Controllers\Admin\ImageController', 'allowLowRes']);
+$router->post('/api/admin/images/lowres/disallow', ['App\Controllers\Admin\ImageController', 'disallowLowRes']);
+$router->get('/api/admin/uploads/invalids', ['App\Controllers\AdminApiController', 'listInvalids']);
+$router->post('/api/admin/uploads/invalids/delete', ['App\Controllers\AdminApiController', 'deleteInvalids']);
+$router->post('/api/admin/uploads/invalids/archive', ['App\Controllers\AdminApiController', 'archiveInvalids']);
 $router->get('/api/admin/download-progress', ['App\Controllers\AdminApiController', 'getDownloadProgress']);
-$router->post('/api/admin/uploads/init', ['App\\Controllers\\AdminApiController', 'initResumableUpload']);
-$router->post('/api/admin/uploads/chunk', ['App\\Controllers\\AdminApiController', 'uploadChunk']);
-$router->post('/api/admin/uploads/complete', ['App\\Controllers\\AdminApiController', 'completeUpload']);
-$router->get('/api/admin/uploads/status', ['App\\Controllers\\AdminApiController', 'getUploadStatus']);
-$router->get('/api/admin/images/download/{hash}', ['App\\Controllers\\AdminApiController', 'downloadImage']);
-$router->post('/api/admin/compression/scan', ['App\\Controllers\\AdminApiController', 'scanOversizedImages']);
-$router->post('/api/admin/compression/process', ['App\\Controllers\\AdminApiController', 'processCompressionQueue']);
-$router->get('/api/admin/compression/status', ['App\\Controllers\\AdminApiController', 'getCompressionQueueStatus']);
+$router->post('/api/admin/uploads/init', ['App\Controllers\AdminApiController', 'initResumableUpload']);
+$router->post('/api/admin/uploads/chunk', ['App\Controllers\AdminApiController', 'uploadChunk']);
+$router->post('/api/admin/uploads/complete', ['App\Controllers\AdminApiController', 'completeUpload']);
+$router->get('/api/admin/uploads/status', ['App\Controllers\AdminApiController', 'getUploadStatus']);
+$router->get('/api/admin/images/download/{hash}', ['App\Controllers\AdminApiController', 'downloadImage']);
+$router->post('/api/admin/compression/scan', ['App\Controllers\AdminApiController', 'scanOversizedImages']);
+$router->post('/api/admin/compression/process', ['App\Controllers\AdminApiController', 'processCompressionQueue']);
+$router->get('/api/admin/compression/status', ['App\Controllers\AdminApiController', 'getCompressionQueueStatus']);
 
 // 防火墙管理 API
-$router->get('/api/admin/firewall/stats', ['App\\Controllers\\AdminApiController', 'getFirewallStats']);
-$router->get('/api/admin/firewall/banned', ['App\\Controllers\\AdminApiController', 'getBannedIPs']);
-$router->post('/api/admin/firewall/ban', ['App\\Controllers\\AdminApiController', 'banIP']);
-$router->post('/api/admin/firewall/unban', ['App\\Controllers\\AdminApiController', 'unbanIP']);
+$router->get('/api/admin/firewall/stats', ['App\Controllers\Admin\FirewallController', 'getStats']);
+$router->get('/api/admin/firewall/banned', ['App\Controllers\Admin\FirewallController', 'getBannedIPs']);
+$router->post('/api/admin/firewall/ban', ['App\Controllers\Admin\FirewallController', 'banIP']);
+$router->post('/api/admin/firewall/unban', ['App\Controllers\Admin\FirewallController', 'unbanIP']);
 
 // Crypto API (RSA handshake + AES session key exchange)
-$router->post('/api/admin/crypto/handshake', ['App\\Controllers\\CryptoController', 'handshake']);
-$router->post('/api/admin/crypto/session', ['App\\Controllers\\CryptoController', 'session']);
+$router->post('/api/admin/crypto/handshake', ['App\Controllers\CryptoController', 'handshake']);
+$router->post('/api/admin/crypto/session', ['App\Controllers\CryptoController', 'session']);
 
 // 批量API（减少HTTP请求）
-$router->post('/api/admin/access-control/batch', ['App\\Controllers\\AdminApiController', 'getAccessControlBatch']);
+$router->post('/api/admin/access-control/batch', ['App\Controllers\Admin\FirewallController', 'getAccessControlBatch']);
 
 // 安全令牌 API
-$router->post('/api/admin/security/token', ['App\\Controllers\\AdminApiController', 'generateSecurityToken']);
-$router->post('/api/admin/security/token/renew', ['App\\Controllers\\AdminApiController', 'renewSecurityToken']);
-$router->post('/api/admin/security/token/verify', ['App\\Controllers\\AdminApiController', 'verifySecurityToken']);
-$router->post('/api/admin/security/token/revoke', ['App\\Controllers\\AdminApiController', 'revokeSecurityToken']);
+$router->post('/api/admin/security/token', ['App\Controllers\Admin\FirewallController', 'generateSecurityToken']);
+$router->post('/api/admin/security/token/renew', ['App\Controllers\Admin\FirewallController', 'renewSecurityToken']);
+$router->post('/api/admin/security/token/verify', ['App\Controllers\Admin\FirewallController', 'verifySecurityToken']);
+$router->post('/api/admin/security/token/revoke', ['App\Controllers\Admin\FirewallController', 'revokeSecurityToken']);
 
-// 访问控制 API（加密内容下发 + 管理员管理）
-$router->post('/api/admin/access-control/content', ['App\\Controllers\\AccessControlController', 'getEncryptedContent']);
-$router->post('/api/admin/access-control/delete-admin', ['App\\Controllers\\AccessControlController', 'deleteAdmin']);
-$router->post('/api/admin/access-control/reset-admin-password', ['App\\Controllers\\AccessControlController', 'resetAdminPassword']);
-
-// RSA 操作令牌 API（敏感操作双层加密）
-$router->post('/api/admin/security/operation-token', ['App\\Controllers\\AdminApiController', 'generateOperationToken']);
-
-// 站点配置 API
-$router->get('/api/admin/site-config', ['App\\Controllers\\AdminApiController', 'getSiteConfig']);
-$router->post('/api/admin/site-config', ['App\\Controllers\\AdminApiController', 'updateSiteConfig']);
-
-// 负载均衡 API
-$router->get('/api/admin/load-balancer', ['App\\Controllers\\AdminApiController', 'getLoadBalancerStatus']);
-$router->post('/api/admin/load-balancer', ['App\\Controllers\\AdminApiController', 'updateLoadBalancerConfig']);
-$router->post('/api/admin/load-balancer/refresh', ['App\\Controllers\\AdminApiController', 'refreshLoadBalancerHealth']);
-
-// 防火墙配置 API
-$router->get('/api/admin/firewall/config', ['App\\Controllers\\AdminApiController', 'getFirewallConfig']);
-$router->post('/api/admin/firewall/config', ['App\\Controllers\\AdminApiController', 'updateFirewallConfig']);
-$router->post('/api/admin/firewall/config/reset', ['App\\Controllers\\AdminApiController', 'resetFirewallConfig']);
-$router->get('/api/admin/firewall/config/export', ['App\\Controllers\\AdminApiController', 'exportFirewallConfig']);
-$router->post('/api/admin/firewall/config/import', ['App\\Controllers\\AdminApiController', 'importFirewallConfig']);
-
-// 分类管理 API
-$router->get('/api/admin/categories', ['App\\Controllers\\AdminApiController', 'getCategories']);
-$router->post('/api/admin/categories/create', ['App\\Controllers\\AdminApiController', 'createCategory']);
-$router->post('/api/admin/categories/update', ['App\\Controllers\\AdminApiController', 'updateCategory']);
-$router->post('/api/admin/categories/delete', ['App\\Controllers\\AdminApiController', 'deleteCategory']);
-$router->post('/api/admin/categories/sort', ['App\\Controllers\\AdminApiController', 'updateCategorySort']);
-
-// 访问统计 API
-$router->get('/api/admin/access-stats', ['App\\Controllers\\AdminApiController', 'getAccessStats']);
-$router->get('/api/admin/access-logs', ['App\\Controllers\\AdminApiController', 'getAccessLogs']);
-$router->post('/api/admin/access-logs/cleanup', ['App\\Controllers\\AdminApiController', 'cleanupAccessLogs']);
-
-// 自适应开关 API
-$router->post('/api/admin/users/adaptive', ['App\\Controllers\\AdminApiController', 'updateAdaptive']);
-
-// 安全模式开关 API
-$router->post('/api/admin/users/secure-mode', ['App\\Controllers\\AdminApiController', 'updateSecureMode']);
+// 访问控制
+$router->post('/api/admin/categories', ['App\Controllers\AdminApiController', 'createCategory']);
+$router->post('/api/admin/categories/update', ['App\Controllers\AdminApiController', 'updateCategory']);
+$router->post('/api/admin/categories/delete', ['App\Controllers\AdminApiController', 'deleteCategory']);
+$router->post('/api/admin/categories/sort', ['App\Controllers\AdminApiController', 'updateCategorySort']);
+$router->get('/api/admin/migration/status', ['App\Controllers\AdminApiController', 'getMigrationStatus']);
+$router->post('/api/admin/migration/run', ['App\Controllers\AdminApiController', 'runMigrations']);
+$router->post('/api/admin/migration/rollback', ['App\Controllers\AdminApiController', 'rollbackMigration']);
+$router->get('/api/admin/plans', ['App\Controllers\AdminApiController', 'getPlans']);
+$router->post('/api/admin/plans', ['App\Controllers\AdminApiController', 'createPlan']);
+$router->post('/api/admin/plans/update', ['App\Controllers\AdminApiController', 'updatePlan']);
+$router->post('/api/admin/plans/delete', ['App\Controllers\AdminApiController', 'deletePlan']);
+$router->post('/api/admin/redeem/generate', ['App\Controllers\AdminApiController', 'generateRedeemCodes']);
+$router->get('/api/admin/redeem/list', ['App\Controllers\AdminApiController', 'getRedeemCodes']);
+$router->post('/api/admin/redeem/disable', ['App\Controllers\AdminApiController', 'disableRedeemCode']);
+$router->get('/api/admin/redeem/stats', ['App\Controllers\AdminApiController', 'getRedeemStats']);
+$router->get('/api/admin/usage/stats', ['App\Controllers\AdminApiController', 'getUsageStats']);
 
 // 管理后台预览（不参与速率限制，不记录访问日志）
 $router->get('/imgadmin/preview/{username}/{type}', ['App\\Controllers\\ImageController', 'previewRandom']);

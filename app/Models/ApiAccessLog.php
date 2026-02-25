@@ -17,10 +17,7 @@ class ApiAccessLog extends Model
 	public function __construct()
 	{
 		parent::__construct();
-		if (!self::$tableChecked) {
-			self::$tableChecked = true;
-			\App\Core\Database::getInstance()->ensureAccessLogsTable();
-		}
+		// 表结构由 Migration 系统统一管理，不再在构造函数中检查
 	}
 
 	/**

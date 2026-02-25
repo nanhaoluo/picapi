@@ -68,7 +68,7 @@ class Firewall
 				reason TEXT DEFAULT ""
 			)');
 		} catch (\Throwable $e) {
-			Logger::error('Firewall SQLite init failed: ' . $e->getMessage());
+			Logger::error('防火墙SQLite初始化失败: ' . $e->getMessage());
 			$this->db = null;
 		}
 	}
@@ -283,7 +283,7 @@ class Firewall
 
 			foreach ($sqliPatterns as $pattern) {
 				if (preg_match($pattern, $value)) {
-					Logger::warning("WAF-SQLi: IP=$ip target=$key pattern=$pattern");
+					Logger::warning("WAF-SQL注入: IP=$ip 目标=$key 规则=$pattern");
 					if ($wafMode) {
 						return ['allowed' => false, 'reason' => '检测到SQL注入特征', 'code' => 403];
 					}
@@ -292,7 +292,7 @@ class Firewall
 
 			foreach ($xssPatterns as $pattern) {
 				if (preg_match($pattern, $value)) {
-					Logger::warning("WAF-XSS: IP=$ip target=$key pattern=$pattern");
+					Logger::warning("WAF-XSS: IP=$ip 目标=$key 规则=$pattern");
 					if ($wafMode) {
 						return ['allowed' => false, 'reason' => '检测到XSS特征', 'code' => 403];
 					}
@@ -302,7 +302,7 @@ class Firewall
 			if ($key === 'uri') {
 				foreach ($pathPatterns as $pattern) {
 					if (preg_match($pattern, $value)) {
-						Logger::warning("WAF-Path: IP=$ip pattern=$pattern");
+						Logger::warning("WAF-路径遍历: IP=$ip 规则=$pattern");
 						if ($wafMode) {
 							return ['allowed' => false, 'reason' => '非法路径请求', 'code' => 403];
 						}
@@ -657,7 +657,7 @@ class Firewall
 			}
 			$this->bannedCache = $bans;
 		} catch (\Throwable $e) {
-			Logger::error('loadBannedIPs failed: ' . $e->getMessage());
+			Logger::error('加载封禁IP列表失败: ' . $e->getMessage());
 			$this->bannedCache = [];
 		}
 		return $this->bannedCache;
@@ -673,7 +673,7 @@ class Firewall
 				$stmt->execute([$ip, $info['banned_at'] ?? 0, $info['expires_at'] ?? 0, $info['reason'] ?? '']);
 			}
 		} catch (\Throwable $e) {
-			Logger::error('saveBannedIPs failed: ' . $e->getMessage());
+			Logger::error('保存封禁IP列表失败: ' . $e->getMessage());
 		}
 		$this->bannedCache = $bans;
 	}
@@ -691,7 +691,7 @@ class Firewall
 			}
 			return ['ws' => (int)$row['window_start'], 'c' => (int)$row['count']];
 		} catch (\Throwable $e) {
-			Logger::error('getRateLimitData failed: ' . $e->getMessage());
+			Logger::error('获取限流数据失败: ' . $e->getMessage());
 			return [];
 		}
 	}
@@ -715,7 +715,7 @@ class Firewall
 			$stmt = $this->db->prepare('INSERT OR REPLACE INTO rate_limits (key, window_start, count, data) VALUES (?, ?, ?, ?)');
 			$stmt->execute([$key, $ws, $c, $extra]);
 		} catch (\Throwable $e) {
-			Logger::error('saveRateLimitDataDirect failed: ' . $e->getMessage());
+			Logger::error('保存限流数据失败: ' . $e->getMessage());
 		}
 	}
 
@@ -726,7 +726,7 @@ class Firewall
 				$stmt = $this->db->prepare('DELETE FROM rate_limits WHERE key = ?');
 				$stmt->execute([$key]);
 			} catch (\Throwable $e) {
-				Logger::error('deleteRateLimitData failed: ' . $e->getMessage());
+				Logger::error('删除限流数据失败: ' . $e->getMessage());
 			}
 		}
 		unset($this->rateLimitCache[$key], $this->pendingWrites[$key]);
@@ -750,7 +750,7 @@ class Firewall
 			$stats['expired_bans_removed'] = $stmt->rowCount();
 			if ($stats['expired_bans_removed'] > 0) { $this->bannedCache = null; }
 		} catch (\Throwable $e) {
-			Logger::error('Firewall cleanup failed: ' . $e->getMessage());
+			Logger::error('防火墙清理失败: ' . $e->getMessage());
 		}
 		if ($stats['rate_rows_deleted'] > 0 || $stats['expired_bans_removed'] > 0) {
 			Logger::info("防火墙清理: 删除 {$stats['rate_rows_deleted']} 条限流记录, 移除 {$stats['expired_bans_removed']} 个过期封禁");

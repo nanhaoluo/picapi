@@ -200,7 +200,8 @@ PicAPI.ViewManager = {
             'users': '分类管理',
             'images': '图片管理',
             'access-control': '访问控制',
-            'stats': '访问统计'
+            'stats': '访问统计',
+            'quota': '套餐卡密'
         };
         const titleEl = document.getElementById('global-header-title');
         if (titleEl) titleEl.textContent = titleMap[view] || 'PicAPI';
@@ -212,7 +213,8 @@ PicAPI.ViewManager = {
             'users': 'header-actions-users',
             'images': 'header-actions-images',
             'access-control': 'header-actions-access-control',
-            'stats': 'header-actions-stats'
+            'stats': 'header-actions-stats',
+            'quota': 'header-actions-quota'
         };
         const activeActions = document.getElementById(actionsIdMap[view]);
         if (activeActions) activeActions.style.display = 'flex';
@@ -338,6 +340,7 @@ PicAPI.ViewManager = {
                 } else if (PicAPI.Stats) {
                     PicAPI.Stats.load();
                 }
+                if (PicAPI.MigrationManager) PicAPI.MigrationManager.loadStatus();
                 break;
             case 'images':
                 if (PicAPI.Images) {
@@ -354,6 +357,9 @@ PicAPI.ViewManager = {
                 break;
             case 'stats':
                 if (PicAPI.AccessStats) PicAPI.AccessStats.init();
+                break;
+            case 'quota':
+                if (PicAPI.Quota) PicAPI.Quota.loadAll();
                 break;
         }
     },
@@ -474,7 +480,7 @@ PicAPI.init = function(config = {}) {
         });
 
         // 切换到保存的视图
-        if (['dashboard', 'users', 'images', 'access-control', 'stats'].includes(savedView)) {
+        if (['dashboard', 'users', 'images', 'access-control', 'stats', 'quota'].includes(savedView)) {
             this.ViewManager.switchView(savedView);
         }
         

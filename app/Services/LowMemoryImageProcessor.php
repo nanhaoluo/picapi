@@ -193,7 +193,7 @@ class LowMemoryImageProcessor
         // 读取文件头
         $handle = @fopen($filePath, 'rb');
         if ($handle === false) {
-            Logger::error("Cannot open file for MIME detection: $filePath");
+            Logger::error("无法打开文件进行MIME检测: $filePath");
             return 'application/octet-stream';
         }
         
@@ -201,7 +201,7 @@ class LowMemoryImageProcessor
         fclose($handle);
         
         if ($header === false || strlen($header) < 4) {
-            Logger::warning("Failed to read file header: $filePath");
+            Logger::warning("读取文件头失败: $filePath");
             // 使用getimagesize作为备选
             $info = @getimagesize($filePath);
             return $info && isset($info['mime']) ? $info['mime'] : 'application/octet-stream';
@@ -238,14 +238,14 @@ class LowMemoryImageProcessor
     {
         $src = @fopen($source, 'rb');
         if ($src === false) {
-            Logger::error("Cannot open source file: $source");
+            Logger::error("无法打开源文件: $source");
             return false;
         }
         
         $dst = @fopen($destination, 'wb');
         if ($dst === false) {
             fclose($src);
-            Logger::error("Cannot open destination file: $destination");
+            Logger::error("无法打开目标文件: $destination");
             return false;
         }
         
@@ -253,13 +253,13 @@ class LowMemoryImageProcessor
             while (!feof($src)) {
                 $chunk = @fread($src, $chunkSize);
                 if ($chunk === false) {
-                    Logger::error("Failed to read chunk from: $source");
+                    Logger::error("读取数据块失败: $source");
                     break;
                 }
                 
                 $written = @fwrite($dst, $chunk);
                 if ($written === false) {
-                    Logger::error("Failed to write chunk to: $destination");
+                    Logger::error("写入数据块失败: $destination");
                     break;
                 }
             }
@@ -282,13 +282,13 @@ class LowMemoryImageProcessor
     {
         $ctx = hash_init($algo);
         if ($ctx === false) {
-            Logger::error("Failed to initialize hash context");
+            Logger::error("初始化哈希上下文失败");
             return null;
         }
         
         $handle = @fopen($filePath, 'rb');
         if ($handle === false) {
-            Logger::error("Cannot open file for hashing: $filePath");
+            Logger::error("无法打开文件进行哈希计算: $filePath");
             return null;
         }
         
@@ -296,7 +296,7 @@ class LowMemoryImageProcessor
             while (!feof($handle)) {
                 $chunk = @fread($handle, 8192);
                 if ($chunk === false) {
-                    Logger::error("Failed to read chunk for hashing: $filePath");
+                    Logger::error("哈希计算读取数据块失败: $filePath");
                     fclose($handle);
                     return null;
                 }

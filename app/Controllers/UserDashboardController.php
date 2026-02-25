@@ -75,7 +75,7 @@ class UserDashboardController extends Controller
     public function login()
     {
         if (isset($_SESSION['user_id'])) {
-            if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin') {
+            if (User::isSessionAdmin()) {
                 $this->redirect('/imgadmin');
             }
             $this->redirect('/dashboard');
@@ -120,8 +120,12 @@ class UserDashboardController extends Controller
         $user = $userModel->findByUsername($username);
 
         if ($user && password_verify($password, $user['password'])) {
-            // Check if account is active
-            if (!isset($user['is_account']) || $user['is_account'] != 1) {
+            if (($user['status'] ?? 'active') === 'suspended') {
+                $this->view('login', ['error' => '账号已被禁用', 'csrf_token' => $this->generateCsrfToken()]);
+                return;
+            }
+            // 非账号记录（仅分类）不允许登录
+            if (!User::isAccount($user)) {
                 $this->view('login', ['error' => '此分类不支持登录', 'csrf_token' => $this->generateCsrfToken()]);
                 return;
             }
@@ -135,8 +139,8 @@ class UserDashboardController extends Controller
             $_SESSION['login_time'] = time();
             $_SESSION['login_ip'] = $firewall->getClientIP();
             
-            // Redirect based on role
-            if ($user['role'] === 'admin') {
+            // 根据角色跳转
+            if (User::isAdmin($user)) {
                 $this->redirect('/imgadmin');
             } else {
                 $this->redirect('/dashboard');
@@ -164,7 +168,7 @@ class UserDashboardController extends Controller
     {
         $userModel = new User();
         $profileUser = $userModel->findByUsername($username);
-        if (!$profileUser || (int)($profileUser['is_account'] ?? 0) !== 1) {
+        if (!$profileUser || !User::isAccount($profileUser)) {
             http_response_code(404);
             echo '用户不存在';
             return;
@@ -178,6 +182,63 @@ class UserDashboardController extends Controller
             'profileUser' => $profileUser,
             'categories' => $categories,
             'imageCount' => $stats['count'] ?? 0,
+        ]);
+    }
+
+    public function categoryRandom($username, $slug)
+    {
+        $userModel = new User();
+        $profileUser = $userModel->findByUsername($username);
+        if (!$profileUser || !User::isAccount($profileUser)) {
+            http_response_code(404);
+            echo '未找到';
+            return;
+        }
+        $catModel = new Category();
+        $cat = $catModel->findByUserAndSlug((int)$profileUser['id'], $slug);
+        if (!$cat || !(int)($cat['is_public'] ?? 0)) {
+            http_response_code(404);
+            echo '分类不存在';
+            return;
+        }
+        $imageModel = new Image();
+        $image = $imageModel->getRandomByCategoryId((int)$cat['id']);
+        if (!$image) {
+            http_response_code(404);
+            echo '该分类暂无图片';
+            return;
+        }
+        $imgUser = $userModel->findById($image['user_id']);
+        $path = '/uploads/' . ($imgUser['username'] ?? $username) . '/' . $image['type'] . '/' . $image['hash'] . '.webp';
+        header('Location: ' . $path, true, 302);
+    }
+
+    public function categoryList($username, $slug)
+    {
+        $userModel = new User();
+        $profileUser = $userModel->findByUsername($username);
+        if (!$profileUser || !User::isAccount($profileUser)) {
+            http_response_code(404);
+            echo '未找到';
+            return;
+        }
+        $catModel = new Category();
+        $cat = $catModel->findByUserAndSlug((int)$profileUser['id'], $slug);
+        if (!$cat || !(int)($cat['is_public'] ?? 0)) {
+            http_response_code(404);
+            echo '分类不存在';
+            return;
+        }
+        $page = max(1, (int)($_GET['page'] ?? 1));
+        $imageModel = new Image();
+        $result = $imageModel->getByCategoryIdPaginated((int)$cat['id'], $page);
+        $this->view('user/category_list', [
+            'profileUser' => $profileUser,
+            'category' => $cat,
+            'images' => $result['images'],
+            'total' => $result['total'],
+            'pages' => $result['pages'],
+            'page' => $page,
         ]);
     }
 
@@ -285,7 +346,7 @@ class UserDashboardController extends Controller
             $catModel->create((int)$newUser['id'], '默认', 'default', '默认分类', true);
         }
 
-        Logger::info("New user registered: $username");
+        Logger::info("新用户注册: $username");
         $this->view('register', $this->regViewData(['success' => '注册成功！请登录。']));
     }
 }

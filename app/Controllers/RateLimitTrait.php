@@ -21,7 +21,7 @@ trait RateLimitTrait
         try {
             return SecurityMiddleware::checkRateLimit($key, $limit, $window);
         } catch (\Throwable $e) {
-            Logger::error("RateLimit Error: " . $e->getMessage());
+            Logger::error("限流检查异常: " . $e->getMessage());
             return false;
         }
     }

@@ -50,8 +50,8 @@ class AdminController extends Controller
         $images = [];
         $userId = null;
         
-        if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
-            $userId = $_SESSION['user_id'];
+        if (!User::isSessionAdmin()) {
+            $userId = User::sessionUserId();
         }
         
         try {
@@ -61,7 +61,7 @@ class AdminController extends Controller
                 $stats = ['count' => 0, 'size' => 0];
             }
         } catch (\Throwable $e) {
-            Logger::error('Dashboard stats error: ' . $e->getMessage());
+            Logger::error('仪表盘统计加载失败: ' . $e->getMessage());
         }
 
         $firstLoginResetRequired = false;
@@ -72,7 +72,7 @@ class AdminController extends Controller
                     $firstLoginResetRequired = true;
                 }
             } catch (\Throwable $e) {
-                Logger::error('Fetch user error: ' . $e->getMessage());
+                Logger::error('获取用户信息失败: ' . $e->getMessage());
             }
         }
         
@@ -87,7 +87,7 @@ class AdminController extends Controller
                 $images = [];
             }
         } catch (\Throwable $e) {
-            Logger::error('Dashboard images error: ' . $e->getMessage());
+            Logger::error('仪表盘图片加载失败: ' . $e->getMessage());
         }
         
         $this->view('admin/dashboard', [
@@ -123,7 +123,7 @@ class AdminController extends Controller
         $honeypot1 = $_POST['website'] ?? '';
         $honeypot2 = $_POST['email_confirm'] ?? '';
         if (!empty($honeypot1) || !empty($honeypot2)) {
-            Logger::warning('Honeypot triggered on login from ' . (\App\Core\Firewall::getInstance()->getClientIP()));
+            Logger::warning('蜜罐字段触发，来自 ' . (\App\Core\Firewall::getInstance()->getClientIP()));
             // 静默拒绝，不给提示
             usleep(random_int(500000, 1500000));
             $this->view('admin/login', ['error' => '用户名或密码错误', 'csrf_token' => $this->generateCsrfToken()]);
@@ -134,7 +134,7 @@ class AdminController extends Controller
         $formTime = (int)($_POST['form_time'] ?? 0);
         $minSubmitSeconds = 2;
         if ($formTime > 0 && (time() - $formTime) < $minSubmitSeconds) {
-            Logger::warning('Form submitted too fast on login from ' . (\App\Core\Firewall::getInstance()->getClientIP()));
+            Logger::warning('登录表单提交过快，来自 ' . (\App\Core\Firewall::getInstance()->getClientIP()));
             usleep(random_int(500000, 1000000));
             $this->view('admin/login', ['error' => '用户名或密码错误', 'csrf_token' => $this->generateCsrfToken()]);
             return;
@@ -160,10 +160,9 @@ class AdminController extends Controller
         $genericError = '用户名或密码错误';
 
         if ($user && password_verify($password, $user['password'])) {
-            // 检查是否为账号
-            if (!isset($user['is_account']) || $user['is_account'] != 1) {
-                Logger::info("Non-account user attempted login: $username from " . $firewall->getClientIP());
-                // 使用统一错误信息
+            // 非账号记录（仅分类）不允许登录
+            if (!User::isAccount($user)) {
+                Logger::info("非账号用户尝试登录: $username 来自 " . $firewall->getClientIP());
                 $this->view('admin/login', ['error' => $genericError, 'csrf_token' => $this->generateCsrfToken()]);
                 return;
             }
@@ -180,7 +179,7 @@ class AdminController extends Controller
             $_SESSION['login_time'] = time();
             $_SESSION['login_ip'] = $firewall->getClientIP();
             
-            Logger::info('管理员登录成功: ' . $username . ' from ' . $firewall->getClientIP());
+            Logger::info('管理员登录成功: ' . $username . ' 来自 ' . $firewall->getClientIP());
             
             // Check for forced password reset
             if (!empty($user['first_login_reset_required'])) {
@@ -194,7 +193,7 @@ class AdminController extends Controller
             
             // 登录失败，记录
             $firewall->recordLoginFailure($username);
-            Logger::info("Admin login failed for username: $username from " . $firewall->getClientIP());
+            Logger::info("管理员登录失败: $username 来自 " . $firewall->getClientIP());
             $this->view('admin/login', ['error' => $genericError, 'csrf_token' => $this->generateCsrfToken()]);
         }
     }
@@ -250,8 +249,8 @@ class AdminController extends Controller
         $image = $imageModel->findByHash($hash);
         if ($image) {
             // Check ownership
-            if (isset($_SESSION['role']) && $_SESSION['role'] !== 'admin') {
-                if ($image['user_id'] != $_SESSION['user_id']) {
+            if (!User::isSessionAdmin()) {
+                if ($image['user_id'] != User::sessionUserId()) {
                     http_response_code(403);
                     header('Content-Type: application/json');
                     echo json_encode(['error' => '无权操作']);

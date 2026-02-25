@@ -31,7 +31,7 @@ class HomeController extends Controller
             $username = preg_replace('/[^a-zA-Z0-9_\-]/', '', $_GET['api']);
             if (!$username) { $this->json(['error' => '无效分类'], 400); return; }
             $u = $userModel->findByUsername($username);
-            if (!$u || ($u['role'] ?? 'user') === 'admin') { $this->json(['error' => '分类不存在'], 404); return; }
+            if (!$u || User::isAdmin($u)) { $this->json(['error' => '分类不存在'], 404); return; }
             $imgModel = new Image();
             $image = $imgModel->getRandom($username, 'pc');
             if (!$image) { $image = $imgModel->getRandom($username, 'mobile'); }

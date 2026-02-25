@@ -179,35 +179,6 @@ class SecurityMiddleware
     }
     
     /**
-     * 清理输入数据
-     */
-    public static function sanitizeInput($data)
-    {
-        if (is_array($data)) {
-            return array_map([self::class, 'sanitizeInput'], $data);
-        }
-        
-        if (is_string($data)) {
-            // Remove NULL bytes
-            $data = str_replace("\0", '', $data);
-            // Remove CRLF / LF / CR (prevent log injection and header injection)
-            $data = str_replace(["\r\n", "\r", "\n"], ' ', $data);
-            // Remove ANSI escape sequences (prevent log poisoning)
-            $data = preg_replace('/\x1b\[[0-9;]*[a-zA-Z]/', '', $data);
-            // Remove javascript: protocol (prevent XSS)
-            $data = preg_replace('/javascript\s*:/i', 'blocked:', $data);
-            // Remove data: URI with dangerous MIME types (prevent XSS)
-            $data = preg_replace('/data\s*:\s*text\/html/i', 'blocked:text/html', $data);
-            // Remove event handler attributes (onerror, onload, etc.)
-            $data = preg_replace('/\bon\w+\s*=/i', 'blocked=', $data);
-            // Escape HTML special characters
-            $data = htmlspecialchars($data, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        }
-        
-        return $data;
-    }
-    
-    /**
      * 验证会话
      */
     public static function validateSession(): bool
@@ -246,7 +217,7 @@ class SecurityMiddleware
     
     /**
      * 检查并执行防火墙自动清理
-     * CleanupService 内部已有概率触发和日志记录
+     * 概率触发（1/200），避免每个请求都实例化清理服务
      */
     private static function checkFirewallCleanup(): void
     {
@@ -254,6 +225,11 @@ class SecurityMiddleware
             return;
         }
         self::$cleanupChecked = true;
+        
+        // 在中间件层做概率过滤，避免不必要的服务实例化
+        if (mt_rand(1, 200) !== 1) {
+            return;
+        }
         
         try {
             $cleanupService = FirewallCleanupService::getInstance();

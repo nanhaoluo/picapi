@@ -88,7 +88,7 @@ $username = htmlspecialchars($profileUser['username'] ?? '');
         <?php else: ?>
             <div class="categories-grid">
                 <?php foreach ($categories as $cat): ?>
-                    <a class="cat-card" href="/<?= htmlspecialchars($profileUser['username']) ?>/<?= htmlspecialchars($cat['slug']) ?>">
+                    <a class="cat-card" href="/u/<?= htmlspecialchars($profileUser['username']) ?>/<?= htmlspecialchars($cat['slug']) ?>/list">
                         <h3><?= htmlspecialchars($cat['name']) ?></h3>
                         <?php if (!empty($cat['description'])): ?>
                             <div class="desc"><?= htmlspecialchars($cat['description']) ?></div>
