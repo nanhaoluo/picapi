@@ -389,17 +389,17 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 						<svg class="search-box-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
 						<input type="text" id="user-search" class="md-input search-box-input" placeholder="搜索分类...">
 					</div>
-					<button class="md-btn md-btn-outline" style="font-size:12px;padding:6px 12px;white-space:nowrap;" onclick="PicAPI.UserManager.cleanupDeletedUsers()">🗑️ 清理已注销用户</button>
+					<button class="md-btn md-btn-outline" id="cleanup-deleted-users-btn" style="font-size:12px;padding:6px 12px;white-space:nowrap;">🗑️ 清理已注销用户</button>
 					</div>
 					<div id="batch-toolbar" style="display:none;padding:8px 12px;background:var(--md-primary-container,#e8def8);border-radius:8px;margin:8px 0;align-items:center;gap:8px;flex-wrap:wrap;">
 						<span id="batch-count" style="font-size:13px;font-weight:600;">已选 0 项</span>
-						<button class="md-btn md-btn-outline" style="font-size:12px;padding:4px 10px;" onclick="PicAPI.UserManager.batchAction('suspend')">批量禁用</button>
-						<button class="md-btn md-btn-outline" style="font-size:12px;padding:4px 10px;" onclick="PicAPI.UserManager.batchAction('activate')">批量启用</button>
+						<button class="md-btn md-btn-outline" id="batch-suspend-btn" style="font-size:12px;padding:4px 10px;">批量禁用</button>
+						<button class="md-btn md-btn-outline" id="batch-activate-btn" style="font-size:12px;padding:4px 10px;">批量启用</button>
 					</div>
 					<div class="table-container">
 						<table id="users-table">
 							<thead>
-								<tr><th style="width:32px;"><input type="checkbox" id="batch-select-all" onchange="PicAPI.UserManager.toggleSelectAll(this)"></th><th>ID</th><th>分类名称</th><th>账号状态</th><th>自适应</th><th>安全模式</th><th class="mobile-hide">创建时间</th><th>操作</th></tr>
+								<tr><th style="width:32px;"><input type="checkbox" id="batch-select-all"></th><th>ID</th><th>分类名称</th><th>账号状态</th><th>自适应</th><th>安全模式</th><th class="mobile-hide">创建时间</th><th>操作</th></tr>
 							</thead>
 						<tbody>
 							<tr><td colspan="8" style="text-align:center;padding:40px;">

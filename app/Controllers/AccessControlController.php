@@ -366,13 +366,13 @@ class AccessControlController extends Controller
         <div id="firewall-rules-container">
             <p class="loading">加载中...</p>
         </div>
-        <button class="btn btn-primary" onclick="PicAPI.Security.showAddRuleDialog()">
+        <button class="btn btn-primary" id="add-firewall-rule-btn">
             添加规则
         </button>
     </div>
     
     <div class="panel-footer">
-        <button class="btn btn-secondary" onclick="PicAPI.Security.revokeToken('{$tokenIdJs}')">
+        <button class="btn btn-secondary" id="revoke-token-btn" data-token-id="{$tokenIdJs}">
             注销令牌
         </button>
     </div>
@@ -456,6 +456,23 @@ class AccessControlController extends Controller
     }
 }
 </style>
+<script nonce="<?= \App\Core\SecurityMiddleware::getCspNonce() ?>">
+document.addEventListener('DOMContentLoaded', function() {
+	const addRuleBtn = document.getElementById('add-firewall-rule-btn');
+	if (addRuleBtn) {
+		addRuleBtn.addEventListener('click', function() {
+			if (PicAPI && PicAPI.Security) PicAPI.Security.showAddRuleDialog();
+		});
+	}
+	const revokeBtn = document.getElementById('revoke-token-btn');
+	if (revokeBtn) {
+		revokeBtn.addEventListener('click', function() {
+			const tokenId = this.dataset.tokenId;
+			if (tokenId && PicAPI && PicAPI.Security) PicAPI.Security.revokeToken(tokenId);
+		});
+	}
+});
+</script>
 HTML;
         
         return $html;

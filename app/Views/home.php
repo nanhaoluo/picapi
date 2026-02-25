@@ -134,7 +134,7 @@
             <div class="card">
                 <span class="tag"><?= $adaptiveOn ? '自适应' : '不区分' ?></span>
                 <h2><?= $uname ?></h2>
-                <div class="card-image-container" onclick="refreshPreview('<?= $uname ?>', this)" data-username="<?= $uname ?>" data-preview="<?= htmlspecialchars($previewUrl) ?>">
+                <div class="card-image-container" data-username="<?= $uname ?>" data-preview="<?= htmlspecialchars($previewUrl) ?>">
                     <div class="img-bg"></div>
                     <img alt="<?= $uname ?>">
                     <div class="loading"><div class="spinner"></div><span>加载中</span></div>
@@ -284,6 +284,14 @@
                 }
                 applyBlob(img, container, result.blob, overlay);
             });
+        });
+
+        // 点击刷新预览（事件委托，替代 inline onclick）
+        document.addEventListener('click', function(e) {
+            const container = e.target.closest('.card-image-container');
+            if (!container) return;
+            const username = container.dataset.username;
+            if (username) refreshPreview(username, container);
         });
     </script>
 </body>

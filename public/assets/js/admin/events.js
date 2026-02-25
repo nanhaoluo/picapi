@@ -188,6 +188,21 @@ PicAPI.Events = {
 	},
 
 	attachUserEvents() {
+		// Cleanup deleted users
+		const cleanupBtn = document.getElementById('cleanup-deleted-users-btn');
+		if (cleanupBtn) cleanupBtn.addEventListener('click', () => PicAPI.UserManager?.cleanupDeletedUsers());
+
+		// Batch actions
+		const batchSuspend = document.getElementById('batch-suspend-btn');
+		if (batchSuspend) batchSuspend.addEventListener('click', () => PicAPI.UserManager?.batchAction('suspend'));
+
+		const batchActivate = document.getElementById('batch-activate-btn');
+		if (batchActivate) batchActivate.addEventListener('click', () => PicAPI.UserManager?.batchAction('activate'));
+
+		// Batch select all
+		const batchSelectAll = document.getElementById('batch-select-all');
+		if (batchSelectAll) batchSelectAll.addEventListener('change', (e) => PicAPI.UserManager?.toggleSelectAll(e.target));
+
 		// API Preview
 		const apiSearch = document.getElementById('api-search');
 		if (apiSearch) apiSearch.addEventListener('input', () => PicAPI.UserManager?.applyApiFilter());
