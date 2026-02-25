@@ -23,25 +23,29 @@
 
 		console.log('[上传优化] 初始化客户端处理');
 
-		// 创建优化上传器实例
-		const uploader = new OptimizedUploader({
-			apiUrl: '/api/upload',
-			token: getAuthToken(),
-			useClientProcessing: true,
-			maxConcurrent: 3
-		});
+		try {
+			// 创建优化上传器实例
+			const uploader = new OptimizedUploader({
+				apiUrl: '/api/upload',
+				token: getAuthToken(),
+				useClientProcessing: true,
+				maxConcurrent: 3
+			});
 
-		// 拦截表单提交
-		uploadForm.addEventListener('submit', function(e) {
-			e.preventDefault();
-			handleOptimizedUpload(uploadForm, uploader);
-		});
+			// 拦截表单提交
+			uploadForm.addEventListener('submit', function(e) {
+				e.preventDefault();
+				handleOptimizedUpload(uploadForm, uploader);
+			});
 
-		// 添加拖拽上传支持
-		setupDragAndDrop(uploadForm, uploader);
+			// 添加拖拽上传支持
+			setupDragAndDrop(uploadForm, uploader);
 
-		// 显示优化状态
-		showOptimizationStatus();
+			// 显示优化状态
+			showOptimizationStatus();
+		} catch (error) {
+			console.error('[上传优化] 初始化失败:', error);
+		}
 	}
 
 	/**
@@ -145,6 +149,7 @@
 				}
 
 			} catch (error) {
+				console.error('[上传优化] 拖拽上传失败:', error);
 				showMessage('拖拽上传失败: ' + error.message, 'error');
 			} finally {
 				setTimeout(() => {
@@ -198,7 +203,7 @@
 		// 显示客户端处理信息
 		if (progress.current && progress.current.clientProcessed) {
 			const info = progress.current.processingInfo;
-			if (info) {
+			if (info && info.originalSize > 0) {
 				const ratio = ((1 - info.compressedSize / info.originalSize) * 100).toFixed(1);
 				stats += ` | 客户端压缩: ${ratio}%`;
 			}
@@ -230,7 +235,7 @@
 			}
 		});
 
-		if (clientProcessed > 0) {
+		if (clientProcessed > 0 && totalOriginalSize > 0) {
 			const avgRatio = ((1 - totalCompressedSize / totalOriginalSize) * 100).toFixed(1);
 			console.log(`[上传统计] 客户端处理: ${clientProcessed}, 服务器处理: ${serverProcessed}, 平均压缩率: ${avgRatio}%`);
 			
@@ -260,24 +265,28 @@
 	 * 显示优化状态
 	 */
 	function showOptimizationStatus() {
-		const processor = new ClientImageProcessor();
-		const capabilities = processor.detectCapabilities();
+		try {
+			const processor = new ClientImageProcessor();
+			const capabilities = processor.detectCapabilities();
 
-		if (capabilities.canvas && capabilities.webp) {
-			console.log('[上传优化] ✅ 客户端处理已启用');
-			
-			// 在页面上显示提示
-			const statusDiv = document.createElement('div');
-			statusDiv.className = 'optimization-status';
-			statusDiv.style.cssText = 'margin: 10px 0; padding: 8px 12px; background: #e3f2fd; border-left: 4px solid #2196F3; font-size: 13px; color: #1976D2;';
-			statusDiv.innerHTML = '⚡ 客户端智能压缩已启用，上传速度更快，服务器负担更小';
-			
-			const form = document.querySelector('form[action*="upload"]');
-			if (form) {
-				form.insertBefore(statusDiv, form.firstChild);
+			if (capabilities.canvas && capabilities.webp) {
+				console.log('[上传优化] ✅ 客户端处理已启用');
+				
+				// 在页面上显示提示
+				const statusDiv = document.createElement('div');
+				statusDiv.className = 'optimization-status';
+				statusDiv.style.cssText = 'margin: 10px 0; padding: 8px 12px; background: #e3f2fd; border-left: 4px solid #2196F3; font-size: 13px; color: #1976D2;';
+				statusDiv.innerHTML = '⚡ 客户端智能压缩已启用，上传速度更快，服务器负担更小';
+				
+				const form = document.querySelector('form[action*="upload"]');
+				if (form) {
+					form.insertBefore(statusDiv, form.firstChild);
+				}
+			} else {
+				console.log('[上传优化] ⚠️ 浏览器不支持客户端处理，将使用服务器处理');
 			}
-		} else {
-			console.log('[上传优化] ⚠️ 浏览器不支持客户端处理，将使用服务器处理');
+		} catch (error) {
+			console.error('[上传优化] 检测浏览器能力失败:', error);
 		}
 	}
 
@@ -323,9 +332,14 @@
 	 * 获取认证令牌
 	 */
 	function getAuthToken() {
-		// 从 cookie 或 localStorage 获取
-		const token = localStorage.getItem('auth_token') || getCookie('auth_token');
-		return token || '';
+		try {
+			// 从 cookie 或 localStorage 获取
+			const token = localStorage.getItem('auth_token') || getCookie('auth_token');
+			return token || '';
+		} catch (error) {
+			console.error('[上传优化] 获取认证令牌失败:', error);
+			return '';
+		}
 	}
 
 	/**
