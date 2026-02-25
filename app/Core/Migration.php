@@ -73,6 +73,10 @@ class Migration
                 'up' => [$this, 'upCreateGalleryTables'],
                 'down' => [$this, 'downCreateGalleryTables'],
             ],
+            'add_image_soft_delete' => [
+                'up' => [$this, 'upAddImageSoftDelete'],
+                'down' => [$this, 'downAddImageSoftDelete'],
+            ],
             'create_categories_table' => [
                 'up' => [$this, 'upCreateCategoriesTable'],
                 'down' => [$this, 'downCreateCategoriesTable'],
@@ -464,6 +468,17 @@ class Migration
         $this->db->exec("DROP TABLE IF EXISTS album_images");
         $this->db->exec("DROP TABLE IF EXISTS albums");
         $this->db->exec("DROP TABLE IF EXISTS galleries");
+    }
+
+    // ── images.deleted_at (soft delete support, must run before create_categories_table)
+    private function upAddImageSoftDelete(): void
+    {
+        $this->safeAddColumn('images', 'deleted_at', "DATETIME DEFAULT NULL COMMENT '软删除时间'");
+    }
+
+    private function downAddImageSoftDelete(): void
+    {
+        $this->safeDropColumn('images', 'deleted_at');
     }
 
     public function downCreateCategoriesTable(): void

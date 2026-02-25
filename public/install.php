@@ -365,7 +365,10 @@ function upgradeDatabase(PDO $pdo): void
         'secure_mode' => "TINYINT(1) DEFAULT 1 COMMENT '安全模式(1=开启一次性链接,0=直接跳转)'",
         'storage_quota' => "BIGINT UNSIGNED DEFAULT 1073741824 COMMENT '存储配额(字节)，默认1GB'",
         'storage_used' => "BIGINT UNSIGNED DEFAULT 0 COMMENT '已用存储(字节)'",
-        'keep_original' => "TINYINT(1) DEFAULT 0 COMMENT '是否保留原图(1=是,0=否)'"
+        'keep_original' => "TINYINT(1) DEFAULT 0 COMMENT '是否保留原图(1=是,0=否)'",
+        'status' => "ENUM('active','suspended','deleted') NOT NULL DEFAULT 'active' COMMENT '用户状态'",
+        'api_token' => "VARCHAR(64) DEFAULT NULL COMMENT 'API访问令牌'",
+        'deleted_at' => "TIMESTAMP NULL DEFAULT NULL COMMENT '软删除时间'"
     ];
     checkAndAddColumns($pdo, 'users', $userCols);
 
@@ -374,7 +377,10 @@ function upgradeDatabase(PDO $pdo): void
         'title' => "VARCHAR(255) DEFAULT NULL COMMENT '图片标题'",
         'description' => "TEXT DEFAULT NULL COMMENT '图片描述'",
         'is_public' => "TINYINT(1) DEFAULT 0 COMMENT '是否公开(1=是,0=否)'",
-        'has_original' => "TINYINT(1) DEFAULT 0 COMMENT '是否存在原图(1=是,0=否)'"
+        'has_original' => "TINYINT(1) DEFAULT 0 COMMENT '是否存在原图(1=是,0=否)'",
+        'deleted_at' => "DATETIME DEFAULT NULL COMMENT '软删除时间'",
+        'width' => "INT UNSIGNED DEFAULT NULL COMMENT '图片宽度'",
+        'height' => "INT UNSIGNED DEFAULT NULL COMMENT '图片高度'"
     ];
     checkAndAddColumns($pdo, 'images', $imageCols);
 
