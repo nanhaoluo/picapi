@@ -57,15 +57,17 @@
   - 测试不可能，耦合度拉满
   - 修复方案：引入简单 DI 容器，或至少通过构造函数注入
 
-- [ ] **`User` 既是"用户"又是"分类"**
+- [x] **`User` 既是"用户"又是"分类"**
   - `is_account` 字段区分"真用户"和"仅分类"，到处 `if $u['role'] === 'admin'` 跳过
   - 两个不同概念塞进同一张表，导致条件判断遍地
   - 修复方案：长期应拆分为独立表；短期至少封装判断逻辑到 Model 方法
+  - ✅ User 模型已封装 isAccount/isAdmin/isCategory/isSessionAdmin 等静态方法，硬编码检查已替换
 
-- [ ] **数据库迁移机制重复**
+- [x] **数据库迁移机制重复**
   - `Database` 类里有 `ensureTables()`、`ensureColumns()`、`ensureAccessLogsTable()` 等
   - 同时项目还有独立的 `Migration.php`
   - 修复方案：统一使用 Migration 系统，移除 Database 类中的 DDL 逻辑
+  - ✅ Database 类已清理所有 DDL 方法，Migration 为唯一 DDL 机制
 
 ### 🟡 性能问题
 
@@ -74,51 +76,61 @@
   - 最多重试 10 次，最坏情况一个请求读 10 个文件 header
   - 修复方案：上传时将分辨率存入数据库，查询时直接判断
 
-- [ ] **`adaptive()` 用 session 做公共 API 限流**
+- [x] **`adaptive()` 用 session 做公共 API 限流**
   - `app/Controllers/ImageController.php:1122` — 每个随机图片请求 `session_start()`
   - session 文件锁导致同一用户并发请求串行化
   - 修复方案：改用 Firewall 的 SQLite 限流，移除 session 依赖
+  - ✅ 已改用 Firewall SQLite 的 checkIpRateLimit，无 session 依赖
 
-- [ ] **`recordAccess()` 同步写 3 次数据库**
+- [x] **`recordAccess()` 同步写 3 次数据库**
   - `app/Controllers/ImageController.php:529` — 记录访问日志 + 更新带宽 + 更新 API 调用次数
   - 注释写"非阻塞"，实际完全同步阻塞
   - 修复方案：合并为单次写入，或使用队列异步处理
+  - ✅ 带宽和 API 调用已合并为 incrementBandwidthAndApiCalls 单次写入
 
-- [ ] **`file_get_contents()` 读整个文件到内存**
+- [x] **`file_get_contents()` 读整个文件到内存**
   - `app/Services/ImageUploader.php:680,688` — 大文件全量读入内存再上传到存储
   - 与注释"针对低内存服务器(2GB)优化"自相矛盾
   - 修复方案：改用 `putStream()` 流式上传（StorageInterface 已有该方法）
+  - ✅ 已改用 putStream() 流式上传
 
-- [ ] **每个请求都执行防火墙清理检查**
+- [x] **每个请求都执行防火墙清理检查**
   - `SecurityMiddleware::applySecurityHeaders()` 调用 `checkFirewallCleanup()`
   - 每个请求都实例化 `FirewallCleanupService`
   - 修复方案：降低检查频率，或移到 cron job
+  - ✅ 已添加 1/200 概率触发 + 静态标志防重复
 
 ### 🟢 代码质量
 
-- [ ] **`convertToWebP()` 写了两遍**
+- [x] **`convertToWebP()` 写了两遍**
   - `ImageController` 第 855-975 行和 `ImageUploader` 第 1042-1203 行逻辑重复
   - 修复方案：统一使用 `ImageUploader::convertToWebP()`，删除 `ImageController` 中的副本
+  - ✅ ImageController::convertToWebP 已委托给 ImageUploader
 
-- [ ] **`random()`/`adaptive()`/`internalPreview()`/`previewRandom()` 大量重复**
+- [x] **`random()`/`adaptive()`/`internalPreview()`/`previewRandom()` 大量重复**
   - 四个方法做几乎相同的事：查用户 → 查图片 → 重定向
   - 修复方案：提取公共方法 `serveRandomImage()`，各入口只处理差异逻辑
+  - ✅ 已提取 findAdaptiveRandomImage + serveRandomResult 公共方法，previewRandom 已复用
 
-- [ ] **日志中英文混杂**
+- [x] **日志中英文混杂**
   - `Logger::info("分类不存在: $username")` 和 `Logger::info("GD convert success")` 交替
   - 修复方案：统一使用中文或英文，方便搜索排查
+  - ✅ 日志已基本统一为中文，仅保留技术术语英文（GD/Imagick/WebP/CSRF/RSA）
 
-- [ ] **`composer.json` 每个请求加载 Imagick stub**
+- [x] **`composer.json` 每个请求加载 Imagick stub**
   - `files` autoload 里加载 `stubs/Imagick.php`，即使已安装 Imagick 扩展
   - 修复方案：改为条件加载，或移到 `require-dev`
+  - ✅ Imagick stub 已从 composer.json 移除
 
-- [ ] **`AdminApiController` 手动 require autoload**
+- [x] **`AdminApiController` 手动 require autoload**
   - 第 13-16 行 `require_once autoload.php` 兜底，说明 autoload 机制不可靠
   - 修复方案：排查根因，移除兜底代码
+  - ✅ 已移除兜底 require_once 代码
 
-- [ ] **上传流程无数据库事务**
+- [x] **上传流程无数据库事务**
   - 文件写入 + 数据库插入 + 配额更新无事务保护
   - 修复方案：关键操作包裹在 `beginTransaction/commit/rollback` 中
+  - ✅ processImageFile 和 processZipEntry 已添加事务保护，回滚时清理存储文件
 
 ---
 
