@@ -26,7 +26,7 @@
     - `checkUploadQuota()` 在表缺失时静默 `return true` 无任何日志
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.12_
 
-- [-] 2. Write preservation property tests (BEFORE implementing fix)
+- [x] 2. Write preservation property tests (BEFORE implementing fix)
   - **Property 2: Preservation** - 正常数据库状态下端点行为不变
   - **IMPORTANT**: Follow observation-first methodology
   - Observe behavior on UNFIXED code for non-buggy inputs (all tables exist, DB connection normal):
@@ -46,7 +46,7 @@
 
 - [ ] 3. Fix: 创建 DatabaseErrorHandler 并修复 28 个端点的数据库异常处理
 
-  - [~] 3.1 Create `app/Core/DatabaseErrorHandler.php` utility class
+  - [-] 3.1 Create `app/Core/DatabaseErrorHandler.php` utility class
     - 创建 `DatabaseErrorHandler` 类，包含以下静态方法和常量：
     - `TABLE_MIGRATION_MAP` 常量: plans/redeem_codes/subscriptions/usage_daily → create_quota_system_tables, api_access_logs → create_access_logs_table, categories → create_categories_table
     - `isTableNotFound(\Throwable $e): bool` — 检测 SQLSTATE 42S02（同时检查 `$e->getCode()` 和异常消息中的 SQLSTATE 模式）
