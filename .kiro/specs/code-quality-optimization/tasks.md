@@ -78,11 +78,11 @@
     - 确认失败时 rollback 并清理存储文件
     - 确认清理失败时记录 warning 日志含文件路径
     - _Requirements: 12.1, 12.2, 12.3_
-  - [-] 5.3 验证 `processZipEntry()` 也具备相同的事务保护
+  - [x] 5.3 验证 `processZipEntry()` 也具备相同的事务保护
     - 确认 processZipEntry 有 beginTransaction/commit/rollback
     - 如缺失则补充事务保护逻辑
     - _Requirements: 12.4_
-  - [~] 5.4 编写 Property 8 属性测试：上传事务原子性
+  - [-] 5.4 编写 Property 8 属性测试：上传事务原子性
     - **Property 8: 上传事务原子性**
     - 模拟数据库失败，验证事务回滚且存储文件被清理
     - **Validates: Requirements 12.1, 12.2**
