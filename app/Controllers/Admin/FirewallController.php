@@ -139,82 +139,183 @@ class FirewallController extends BaseController
     // --- 安全令牌相关 ---
 
     public function generateSecurityToken()
-    {
-        $this->checkAuth();
-        
-        $tokenService = SecurityToken::getInstance();
-        $clientInfo = [
-            'ip' => Firewall::getInstance()->getClientIP(),
-            'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
-            'fingerprint' => $_POST['fingerprint'] ?? ''
-        ];
-        
-        $token = $tokenService->generateToken($_SESSION['user_id'], $clientInfo);
-        
-        if ($token) {
-            $this->json(['success' => true, 'token' => $token]);
-        } else {
-            $this->json(['error' => '生成令牌失败'], 500);
+        {
+            $this->checkAuth();
+
+            // 前端通过 JSON body 发送数据
+            $input = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($input)) {
+                $input = [];
+            }
+
+            // 支持客户端加密数据解密
+            if (!empty($input['encrypted']) && !empty($input['iv']) && !empty($input['key'])) {
+                $tokenService = SecurityToken::getInstance();
+                $decrypted = $tokenService->decryptClientData($input);
+                if ($decrypted !== null) {
+                    $input = $decrypted;
+                } else {
+                    Logger::warning('客户端加密数据解密失败');
+                }
+            }
+
+            $fingerprint = $input['fingerprint'] ?? '';
+            $deviceInfo = $input['device_info'] ?? [];
+            $certInfo = $input['cert_info'] ?? [];
+
+            $clientInfo = [
+                'ip' => Firewall::getInstance()->getClientIP(),
+                'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
+                'fingerprint' => $fingerprint,
+                'device_info' => $deviceInfo,
+                'cert_info' => $certInfo,
+            ];
+
+            $userId = (int)($_SESSION['user_id'] ?? 0);
+            $username = $_SESSION['username'] ?? '';
+
+            if ($userId <= 0) {
+                Logger::error('生成安全令牌失败: 无效的用户ID');
+                $this->json(['error' => '用户未登录'], 401);
+                return;
+            }
+
+            try {
+                $tokenService = SecurityToken::getInstance();
+                $result = $tokenService->generateToken($clientInfo, $userId, $username);
+
+                if (!empty($result['token'])) {
+                    $this->json([
+                        'success' => true,
+                        'token' => $result['token'],
+                        'token_id' => $result['token_id'] ?? '',
+                        'expires_at' => $result['expires_at'] ?? 0,
+                        'expires_in' => $result['expires_in'] ?? 0,
+                        'issued_at' => $result['issued_at'] ?? time(),
+                        'binding_info' => $result['binding_info'] ?? [],
+                    ]);
+                } else {
+                    Logger::error('生成安全令牌失败: generateToken返回空结果');
+                    $this->json(['error' => '生成令牌失败'], 500);
+                }
+            } catch (\Throwable $e) {
+                Logger::error('生成安全令牌异常: ' . $e->getMessage(), [
+                    'user_id' => $userId,
+                    'file' => $e->getFile(),
+                    'line' => $e->getLine(),
+                ]);
+                $this->json(['error' => '生成令牌失败'], 500);
+            }
         }
-    }
 
     public function renewSecurityToken()
-    {
-        $this->checkAuth();
-        
-        $oldToken = $_POST['token'] ?? '';
-        if (!$oldToken) {
-            $this->json(['error' => '缺少令牌'], 400);
-            return;
+        {
+            $this->checkAuth();
+
+            // 支持 JSON body 和 POST 参数
+            $input = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($input)) {
+                $input = [];
+            }
+
+            $oldToken = $input['token'] ?? $_POST['token'] ?? '';
+            if (!$oldToken) {
+                $this->json(['error' => '缺少令牌'], 400);
+                return;
+            }
+
+            $fingerprint = $input['fingerprint'] ?? $_POST['fingerprint'] ?? '';
+            $deviceInfo = $input['device_info'] ?? [];
+            $certInfo = $input['cert_info'] ?? [];
+
+            $clientInfo = [
+                'ip' => Firewall::getInstance()->getClientIP(),
+                'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
+                'fingerprint' => $fingerprint,
+                'device_info' => $deviceInfo,
+                'cert_info' => $certInfo,
+            ];
+
+            $userId = (int)($_SESSION['user_id'] ?? 0);
+            $username = $_SESSION['username'] ?? '';
+
+            try {
+                $tokenService = SecurityToken::getInstance();
+                $result = $tokenService->renewToken($oldToken, $clientInfo, $userId, $username);
+
+                if (!empty($result['success'])) {
+                    $this->json([
+                        'success' => true,
+                        'token' => $result['token'] ?? '',
+                        'token_id' => $result['token_id'] ?? '',
+                        'expires_at' => $result['expires_at'] ?? 0,
+                        'expires_in' => $result['expires_in'] ?? 0,
+                        'binding_info' => $result['binding_info'] ?? [],
+                    ]);
+                } else {
+                    $this->json(['error' => '刷新令牌失败', 'reason' => $result['reason'] ?? 'unknown'], 401);
+                }
+            } catch (\Throwable $e) {
+                Logger::error('刷新安全令牌异常: ' . $e->getMessage());
+                $this->json(['error' => '刷新令牌失败'], 500);
+            }
         }
-        
-        $tokenService = SecurityToken::getInstance();
-        $newToken = $tokenService->renewToken($oldToken);
-        
-        if ($newToken) {
-            $this->json(['success' => true, 'token' => $newToken]);
-        } else {
-            $this->json(['error' => '刷新令牌失败'], 401);
-        }
-    }
 
     public function verifySecurityToken()
-    {
-        $this->checkAuth();
-        
-        $token = $_POST['token'] ?? '';
-        if (!$token) {
-            $this->json(['error' => '缺少令牌'], 400);
-            return;
+        {
+            $this->checkAuth();
+
+            $input = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($input)) {
+                $input = [];
+            }
+
+            $token = $input['token'] ?? $_POST['token'] ?? '';
+            if (!$token) {
+                $this->json(['error' => '缺少令牌'], 400);
+                return;
+            }
+
+            $clientInfo = [
+                'ip' => Firewall::getInstance()->getClientIP(),
+                'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
+                'fingerprint' => $input['fingerprint'] ?? $_POST['fingerprint'] ?? '',
+            ];
+
+            try {
+                $tokenService = SecurityToken::getInstance();
+                $result = $tokenService->verifyToken($token, $clientInfo);
+                $this->json($result);
+            } catch (\Throwable $e) {
+                Logger::error('验证安全令牌异常: ' . $e->getMessage());
+                $this->json(['valid' => false, 'error' => '验证失败'], 500);
+            }
         }
-        
-        $clientInfo = [
-            'ip' => Firewall::getInstance()->getClientIP(),
-            'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
-            'fingerprint' => $_POST['fingerprint'] ?? ''
-        ];
-        
-        $tokenService = SecurityToken::getInstance();
-        $result = $tokenService->verifyToken($token, $clientInfo);
-        
-        $this->json($result);
-    }
 
     public function revokeSecurityToken()
-    {
-        $this->checkAuth();
-        
-        $token = $_POST['token'] ?? '';
-        if (!$token) {
-            $this->json(['error' => '缺少令牌'], 400);
-            return;
+        {
+            $this->checkAuth();
+
+            $input = json_decode(file_get_contents('php://input'), true);
+            if (!is_array($input)) {
+                $input = [];
+            }
+
+            $token = $input['token'] ?? $_POST['token'] ?? '';
+            if (!$token) {
+                $this->json(['error' => '缺少令牌'], 400);
+                return;
+            }
+
+            try {
+                $tokenService = SecurityToken::getInstance();
+                $tokenService->revokeToken($token);
+                $this->json(['success' => true]);
+            } catch (\Throwable $e) {
+                Logger::error('撤销安全令牌异常: ' . $e->getMessage());
+                $this->json(['error' => '撤销令牌失败'], 500);
+            }
         }
-        
-        $tokenService = SecurityToken::getInstance();
-        $tokenService->revokeToken($token);
-        
-        $this->json(['success' => true]);
-    }
 
     /**
      * 验证请求中的安全令牌（从 X-Security-Token 头）

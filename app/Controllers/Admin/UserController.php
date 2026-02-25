@@ -320,7 +320,7 @@ class UserController extends BaseController
         }
 
         $data = json_decode(file_get_contents('php://input'), true);
-        $targetId = (int)($data['id'] ?? 0);
+        $targetId = (int)($data['user_id'] ?? $data['id'] ?? 0);
         
         $userModel = new User();
         $targetUser = $userModel->findById($targetId);
