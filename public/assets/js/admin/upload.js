@@ -90,6 +90,9 @@ PicAPI.Upload = {
                         category_id: document.getElementById('upload-category-id')?.value || ''
                     })
                 });
+                if (!res.ok) {
+                    throw new Error('HTTP ' + res.status);
+                }
                 const data = await res.json();
                 if (data.success) {
                     completed++;
@@ -160,6 +163,9 @@ PicAPI.Upload = {
                         category_id: document.getElementById('upload-category-id')?.value || ''
                     })
                 });
+                if (!res.ok) {
+                    throw new Error('HTTP ' + res.status);
+                }
                 const data = await res.json();
                 if (data.success) {
                     completed++;
@@ -168,6 +174,7 @@ PicAPI.Upload = {
                 }
             } catch (e) {
                 console.error('301 upload failed:', url, e);
+                PicAPI.UI.showToast('网络错误: ' + url, 'error');
             }
 
             this.updateMiniIndicator(`上传中 ${completed}/${total}`);
@@ -228,11 +235,16 @@ PicAPI.Upload = {
             const res = await fetch('/api/admin/categories?user_id=' + userId, {
                 headers: { 'X-CSRF-Token': PicAPI.State?.csrfToken || '' }
             });
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
             const data = await res.json();
             const cats = data.categories || [];
             sel.innerHTML = '<option value="">未分类</option>' +
                 cats.map(c => '<option value="' + c.id + '">' + PicAPI.Utils.escapeHtml(c.name) + '</option>').join('');
-        } catch (e) {}
+        } catch (e) {
+            console.error('加载分类失败:', e);
+        }
     },
     
     /**
@@ -857,8 +869,7 @@ PicAPI.ResumableUploader = {
 				'Content-Type': 'application/json',
 				'X-CSRF-Token': PicAPI.State?.csrfToken || ''
 			},
-			body: JSON.stringify(initBody
-			})
+			body: JSON.stringify(initBody)
 		});
 
 		if (!res.ok) {
