@@ -77,6 +77,9 @@ window.PicAPI.Images = {
             
             const res = await fetch(`/api/admin/images?page=${page}&limit=${pageSize}&type=${type}${trashQuery}${userQuery}`);
             if (this.lastApiCall !== ts) return;
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
             const data = await res.json();
             
             grid.innerHTML = '';
@@ -301,7 +304,7 @@ window.PicAPI.Images = {
             try {
                 const res = await fetch('/api/admin/users?page=1&limit=999');
                 if (!res.ok) {
-                    console.error('Failed to load categories:', res.status);
+                    console.error('加载分类列表失败:', res.status);
                     return;
                 }
                 const data = await res.json();
@@ -775,10 +778,18 @@ window.PicAPI.Images = {
         // Try server-side regeneration first
         fetch('/api/admin/images/regenerate-thumb', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': PicAPI.State?.csrfToken || ''
+            },
             body: JSON.stringify({ hash: hash })
         })
-            .then(function(res) { return res.json(); })
+            .then(function(res) {
+                if (!res.ok) {
+                    throw new Error('HTTP ' + res.status);
+                }
+                return res.json();
+            })
             .then(function(data) {
                 if (data && data.success) {
                     img.src = '/temp/' + hash + '.webp?t=' + Date.now();
@@ -1080,6 +1091,9 @@ window.PicAPI.Images = {
                 },
                 body: JSON.stringify({ hash, type: newType.toLowerCase() })
             });
+            if (!res.ok) {
+                throw new Error('HTTP ' + res.status);
+            }
             const data = await res.json();
             if (data.success) {
                 PicAPI.UI.showToast('分类已更改');

@@ -138,10 +138,10 @@
   - [x] 9.6 修复 `public/assets/js/admin/core.js` 代码质量
     - var → const/let，== → ===，添加 try/catch 错误处理
     - _Requirements: 13.2, 13.3, 13.4_
-  - [-] 9.7 修复 `public/assets/js/admin/categories.js` 代码质量
+  - [x] 9.7 修复 `public/assets/js/admin/categories.js` 代码质量
     - var → const/let，== → ===，API 响应错误检查
     - _Requirements: 13.2, 13.3, 13.4, 13.5_
-  - [~] 9.8 修复 `public/assets/js/admin/images.js` 代码质量
+  - [-] 9.8 修复 `public/assets/js/admin/images.js` 代码质量
     - var → const/let，== → ===，API 响应错误检查
     - _Requirements: 13.2, 13.3, 13.4, 13.5_
   - [~] 9.9 修复 `public/assets/js/admin/upload.js` 代码质量
