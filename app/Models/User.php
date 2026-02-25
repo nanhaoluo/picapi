@@ -35,14 +35,15 @@ class User extends Model
     }
 
     /**
-     * 判断用户记录是否为普通分类（非管理员、用于图片分类的记录）
+     * 判断用户记录是否为仅分类记录（非真实账号）
+     * 与 isAccount() 互为逻辑反
      * @param array|null $user 用户行数据
      * @return bool
      */
     public static function isCategory(?array $user): bool
     {
         if (!$user) return false;
-        return ($user['role'] ?? '') !== 'admin';
+        return !self::isAccount($user);
     }
 
     /**
