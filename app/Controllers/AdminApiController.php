@@ -420,10 +420,9 @@ class AdminApiController extends Controller
         }
         
         $username = $u['username'] ?? '';
-        $targetRole = $u['role'] ?? 'user';
         
         // 删除管理员需要密码确认
-        if ($targetRole === 'admin') {
+        if (User::isAdmin($u)) {
             $confirmPassword = $data['confirm_password'] ?? '';
             if (empty($confirmPassword)) {
                 $this->json(['error' => '删除管理员需要输入当前密码确认'], 400);
@@ -460,7 +459,7 @@ class AdminApiController extends Controller
         }
         
         if ($okDb && $okFs) {
-            Logger::info('用户删除成功: id=' . $targetId . ', username=' . $username . ', role=' . $targetRole . ', by=' . ($_SESSION['user_id'] ?? 'unknown'));
+            Logger::info('用户删除成功: id=' . $targetId . ', username=' . $username . ', role=' . ($u['role'] ?? 'user') . ', by=' . ($_SESSION['user_id'] ?? 'unknown'));
             $this->json(['success' => true, 'message' => '用户删除成功']);
         } else {
             Logger::error('用户删除失败: id=' . $targetId . ', db=' . ($okDb ? 'ok' : 'fail') . ', fs=' . ($okFs ? 'ok' : 'fail'));

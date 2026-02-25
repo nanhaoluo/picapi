@@ -7,11 +7,11 @@
 ## Tasks
 
 - [ ] 1. User Model 职责封装与调用方统一
-  - [-] 1.1 验证 `app/Models/User.php` 的 `isAccount()`, `isAdmin()`, `isCategory()` 静态方法实现
+  - [x] 1.1 验证 `app/Models/User.php` 的 `isAccount()`, `isAdmin()`, `isCategory()` 静态方法实现
     - 确认方法签名接受 `?array` 参数，null 输入返回 false
     - 确认 `isAccount()` 和 `isCategory()` 互为逻辑反
     - _Requirements: 1.1, 1.2, 1.3, 1.5_
-  - [~] 1.2 扫描并替换所有直接检查 `is_account` 或 `role` 字段的调用方
+  - [-] 1.2 扫描并替换所有直接检查 `is_account` 或 `role` 字段的调用方
     - 搜索所有 `['is_account']`、`['role']`、`$user['is_account']`、`$user['role']` 的直接比较
     - 替换为 `User::isAccount()`、`User::isAdmin()`、`User::isCategory()` 调用
     - _Requirements: 1.4_

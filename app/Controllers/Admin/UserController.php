@@ -259,10 +259,9 @@ class UserController extends BaseController
         }
         
         $username = $u['username'] ?? '';
-        $targetRole = $u['role'] ?? 'user';
         
         // 删除管理员需要密码确认
-        if ($targetRole === 'admin') {
+        if (User::isAdmin($u)) {
             $confirmPassword = $data['confirm_password'] ?? '';
             if (empty($confirmPassword)) {
                 $this->json(['error' => '删除管理员需要输入当前密码确认'], 400);

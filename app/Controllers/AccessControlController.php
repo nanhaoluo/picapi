@@ -150,7 +150,7 @@ class AccessControlController extends Controller
             return;
         }
 
-        if (($user['role'] ?? '') !== 'admin') {
+        if (!User::isAdmin($user)) {
             $this->json(['error' => '该用户不是管理员'], 400);
             return;
         }
@@ -227,7 +227,7 @@ class AccessControlController extends Controller
                 return;
             }
 
-            if (($user['role'] ?? '') !== 'admin') {
+            if (!User::isAdmin($user)) {
                 $this->json(['error' => '该用户不是管理员'], 400);
                 return;
             }
