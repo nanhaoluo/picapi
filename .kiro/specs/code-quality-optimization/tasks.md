@@ -156,10 +156,10 @@
   - [x] 9.12 修复 `public/assets/js/admin/modals.js`、`events.js`、`ui.js` 代码质量
     - var → const/let，== → ===，添加 try/catch 错误处理
     - _Requirements: 13.2, 13.3, 13.4_
-  - [-] 9.13 修复 `public/assets/js/admin/quota.js`、`stats.js`、`image-compress.js` 代码质量
+  - [x] 9.13 修复 `public/assets/js/admin/quota.js`、`stats.js`、`image-compress.js` 代码质量
     - var → const/let，== → ===，API 响应错误检查
     - _Requirements: 13.2, 13.3, 13.4, 13.5_
-  - [~] 9.14 修复 `public/assets/js/admin/theme.js`、`animations.js`、`particles.js`、`icons.js`、`appearance.js`、`crypto.js` 代码质量
+  - [-] 9.14 修复 `public/assets/js/admin/theme.js`、`animations.js`、`particles.js`、`icons.js`、`appearance.js`、`crypto.js` 代码质量
     - var → const/let，== → ===
     - _Requirements: 13.3, 13.4_
 

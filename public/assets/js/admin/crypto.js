@@ -363,13 +363,13 @@
 				const ctx = c.getContext('2d');
 				if (!ctx) return 'font-no-ctx';
 				const baseW = {};
-				baseFonts.forEach(function(f) {
+				baseFonts.forEach((f) => {
 					ctx.font = '72px ' + f;
 					baseW[f] = ctx.measureText(testStr).width;
 				});
 				const detected = [];
-				testFonts.forEach(function(font) {
-					baseFonts.forEach(function(base) {
+				testFonts.forEach((font) => {
+					baseFonts.forEach((base) => {
 						ctx.font = '72px ' + font + ',' + base;
 						if (ctx.measureText(testStr).width !== baseW[base]) {
 							detected.push(font);
