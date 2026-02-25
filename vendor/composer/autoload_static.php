@@ -10,42 +10,49 @@ class ComposerStaticInitfb3d2dd81295d211a3793bd6f56b525d
         '6124b4c8570aa390c21fafd04a26c69f' => __DIR__ . '/..' . '/myclabs/deep-copy/src/DeepCopy/deep_copy.php',
         'a84de8315bd92c71bcb39ff2ace7383d' => __DIR__ . '/..' . '/giorgiosironi/eris/src/Generator/functions.php',
         'ec07570ca5a812141189b1fa81503674' => __DIR__ . '/..' . '/phpunit/phpunit/src/Framework/Assert/Functions.php',
-        '4740ddea4db079e37b941aceeb890100' => __DIR__ . '/../..' . '/stubs/Imagick.php',
     );
 
     public static $prefixLengthsPsr4 = array (
-        'P' => 
+        'T' =>
+        array (
+            'Tests\\' => 6,
+        ),
+        'P' =>
         array (
             'PhpParser\\' => 10,
         ),
-        'E' => 
+        'E' =>
         array (
             'Eris\\' => 5,
         ),
-        'D' => 
+        'D' =>
         array (
             'DeepCopy\\' => 9,
         ),
-        'A' => 
+        'A' =>
         array (
             'App\\' => 4,
         ),
     );
 
     public static $prefixDirsPsr4 = array (
-        'PhpParser\\' => 
+        'Tests\\' =>
+        array (
+            0 => __DIR__ . '/../..' . '/tests',
+        ),
+        'PhpParser\\' =>
         array (
             0 => __DIR__ . '/..' . '/nikic/php-parser/lib/PhpParser',
         ),
-        'Eris\\' => 
+        'Eris\\' =>
         array (
             0 => __DIR__ . '/..' . '/giorgiosironi/eris/src',
         ),
-        'DeepCopy\\' => 
+        'DeepCopy\\' =>
         array (
             0 => __DIR__ . '/..' . '/myclabs/deep-copy/src/DeepCopy',
         ),
-        'App\\' => 
+        'App\\' =>
         array (
             0 => __DIR__ . '/../..' . '/app',
         ),

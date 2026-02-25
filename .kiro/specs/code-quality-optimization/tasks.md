@@ -11,11 +11,11 @@
     - 确认方法签名接受 `?array` 参数，null 输入返回 false
     - 确认 `isAccount()` 和 `isCategory()` 互为逻辑反
     - _Requirements: 1.1, 1.2, 1.3, 1.5_
-  - [-] 1.2 扫描并替换所有直接检查 `is_account` 或 `role` 字段的调用方
+  - [x] 1.2 扫描并替换所有直接检查 `is_account` 或 `role` 字段的调用方
     - 搜索所有 `['is_account']`、`['role']`、`$user['is_account']`、`$user['role']` 的直接比较
     - 替换为 `User::isAccount()`、`User::isAdmin()`、`User::isCategory()` 调用
     - _Requirements: 1.4_
-  - [~] 1.3 编写 Property 1 属性测试：User 类型判断方法一致性
+  - [-] 1.3 编写 Property 1 属性测试：User 类型判断方法一致性
     - **Property 1: User 类型判断方法一致性**
     - 使用 Eris 生成随机 user 数组（is_account: 0/1, role: admin/user/null）
     - 验证 isAccount 和 isCategory 互为逻辑反，isAdmin 仅在 role==='admin' 时为 true，null 输入返回 false

@@ -1,0 +1,1 @@
+{"version":1,"defects":[],"times":{"Tests\\Property\\UserTypeConsistencyTest::testIsAccountAndIsCategoryAreLogicalInverses":0.014,"Tests\\Property\\UserTypeConsistencyTest::testIsAdminOnlyTrueWhenRoleIsAdmin":0.002,"Tests\\Property\\UserTypeConsistencyTest::testNullInputReturnsFalse":0}}
