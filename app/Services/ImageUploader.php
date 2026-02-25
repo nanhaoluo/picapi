@@ -502,16 +502,19 @@ class ImageUploader
         // 生成缩略图
         $this->ensureDirectoryWritable($this->tempDir);
         $thumbPath = $this->tempDir . '/' . $hash . '.webp';
-        if (!file_exists($thumbPath) && file_exists($destPath)) {
-            $this->generateThumbnail($destPath, $thumbPath, 300);
+        if (!file_exists($thumbPath) && file_exists($webpPath)) {
+            $this->generateThumbnail($webpPath, $thumbPath, 300);
         }
         
-        // 数据库操作使用事务保护
+        // 数据库操作使用事务保护（配额更新 + 图片记录必须原子性）
         $db = \App\Core\Database::getInstance()->getConnection();
         $db->beginTransaction();
         try {
+            // 更新存储配额
+            $this->userModel->updateStorageUsed($userId, $size);
+            
             // 保存到数据库
-            $this->imageModel->create($userId, $type, $hash, $originalName, $mime, $size, $width, $height, $categoryId);
+            $this->imageModel->create($userId, $type, $hash, $entry, $realMime, $size, $info[0], $info[1], $categoryId);
             
             // 记录上传用量
             (new \App\Models\UsageDaily())->incrementUpload($userId, $size);
@@ -519,6 +522,13 @@ class ImageUploader
             $db->commit();
         } catch (\Throwable $e) {
             $db->rollBack();
+            // 回滚文件：尝试删除已上传的存储文件
+            if (file_exists($webpPath)) {
+                $deleted = @unlink($webpPath);
+                if (!$deleted) {
+                    Logger::warning('事务回滚后清理存储文件失败: ' . $webpPath);
+                }
+            }
             Logger::error('ZIP条目事务失败: ' . $e->getMessage());
             return ['success' => false, 'error' => '保存失败'];
         }

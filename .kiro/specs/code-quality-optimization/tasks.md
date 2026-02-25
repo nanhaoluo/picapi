@@ -73,12 +73,12 @@
     - 确认使用 fopen/fclose 而非 file_get_contents
     - 确认 finally 块中释放文件句柄
     - _Requirements: 5.1, 5.2, 5.3, 5.4_
-  - [-] 5.2 验证 `processImageFile()` 的事务保护（beginTransaction/commit/rollback）
+  - [x] 5.2 验证 `processImageFile()` 的事务保护（beginTransaction/commit/rollback）
     - 确认数据库操作包裹在事务中
     - 确认失败时 rollback 并清理存储文件
     - 确认清理失败时记录 warning 日志含文件路径
     - _Requirements: 12.1, 12.2, 12.3_
-  - [~] 5.3 验证 `processZipEntry()` 也具备相同的事务保护
+  - [-] 5.3 验证 `processZipEntry()` 也具备相同的事务保护
     - 确认 processZipEntry 有 beginTransaction/commit/rollback
     - 如缺失则补充事务保护逻辑
     - _Requirements: 12.4_
