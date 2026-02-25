@@ -64,7 +64,7 @@
     - _Preservation: Non-42S02 exceptions and normal DB operations unaffected_
     - _Requirements: 2.10, 2.11, 2.12_
 
-  - [-] 3.2 Fix AdminApiController.php - Add try/catch to 8 unprotected methods
+  - [x] 3.2 Fix AdminApiController.php - Add try/catch to 8 unprotected methods
     - 为以下 8 个完全没有 try/catch 的方法添加 try/catch + DatabaseErrorHandler:
       - 访问日志: `getAccessStats()`, `getAccessLogs()`, `cleanupAccessLogs()` (3 个)
       - 管理员分类: `getCategories()`, `createCategory()`, `updateCategory()`, `deleteCategory()`, `updateCategorySort()` (5 个)
@@ -75,7 +75,7 @@
     - _Preservation: Normal DB operations return same 200 responses as before_
     - _Requirements: 2.6, 2.7, 2.8, 2.9_
 
-  - [~] 3.3 Fix AdminApiController.php - Replace catch blocks in 9 quota endpoints
+  - [-] 3.3 Fix AdminApiController.php - Replace catch blocks in 9 quota endpoints
     - 替换以下 9 个配额端点的 catch 块，改用 DatabaseErrorHandler:
       - `getPlans()`, `createPlan()`, `updatePlan()`, `deletePlan()`
       - `generateRedeemCodes()`, `getRedeemCodes()`, `disableRedeemCode()`

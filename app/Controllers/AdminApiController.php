@@ -4638,7 +4638,8 @@ class AdminApiController extends Controller
             $plans = $planModel->getAll();
             $this->json(['success' => true, 'plans' => $plans]);
         } catch (\Throwable $e) {
-            $this->json(['error' => '获取套餐失败: ' . $e->getMessage()], 500);
+            $result = DatabaseErrorHandler::handleException($e, '获取套餐', true);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -4662,7 +4663,8 @@ class AdminApiController extends Controller
             $planModel->create($data);
             $this->json(['success' => true]);
         } catch (\Throwable $e) {
-            $this->json(['error' => '创建失败: ' . $e->getMessage()], 500);
+            $result = DatabaseErrorHandler::handleException($e, '创建套餐', true);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -4679,7 +4681,8 @@ class AdminApiController extends Controller
             $planModel->update($id, $data);
             $this->json(['success' => true]);
         } catch (\Throwable $e) {
-            $this->json(['error' => '更新失败: ' . $e->getMessage()], 500);
+            $result = DatabaseErrorHandler::handleException($e, '更新套餐', true);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -4699,7 +4702,8 @@ class AdminApiController extends Controller
             }
             $this->json(['success' => true]);
         } catch (\Throwable $e) {
-            $this->json(['error' => '删除失败: ' . $e->getMessage()], 500);
+            $result = DatabaseErrorHandler::handleException($e, '删除套餐', true);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -4727,7 +4731,8 @@ class AdminApiController extends Controller
             Logger::info("生成卡密: plan=$planId, count=$count, batch={$result['batch_no']}, by=" . $_SESSION['user_id']);
             $this->json(['success' => true, 'codes' => $result['codes'], 'batch_no' => $result['batch_no']]);
         } catch (\Throwable $e) {
-            $this->json(['error' => '生成失败: ' . $e->getMessage()], 500);
+            $result = DatabaseErrorHandler::handleException($e, '生成卡密', true);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -4751,7 +4756,8 @@ class AdminApiController extends Controller
                 'pages' => ceil($total / $limit)
             ]);
         } catch (\Throwable $e) {
-            $this->json(['error' => '获取失败: ' . $e->getMessage()], 500);
+            $result = DatabaseErrorHandler::handleException($e, '获取卡密列表', true);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -4771,7 +4777,8 @@ class AdminApiController extends Controller
                 $this->json(['error' => '禁用失败（可能已使用或已禁用）'], 400);
             }
         } catch (\Throwable $e) {
-            $this->json(['error' => '操作失败: ' . $e->getMessage()], 500);
+            $result = DatabaseErrorHandler::handleException($e, '禁用卡密', true);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -4782,7 +4789,8 @@ class AdminApiController extends Controller
             $stats = $codeModel->getStats();
             $this->json(['success' => true, 'stats' => $stats]);
         } catch (\Throwable $e) {
-            $this->json(['error' => '获取统计失败: ' . $e->getMessage()], 500);
+            $result = DatabaseErrorHandler::handleException($e, '获取卡密统计', true);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 
@@ -4796,7 +4804,8 @@ class AdminApiController extends Controller
             $globalDaily = $usageModel->getGlobalDaily(30);
             $this->json(['success' => true, 'top_users' => $topUsers, 'global_daily' => $globalDaily]);
         } catch (\Throwable $e) {
-            $this->json(['error' => '获取用量统计失败: ' . $e->getMessage()], 500);
+            $result = DatabaseErrorHandler::handleException($e, '获取用量统计', true);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
 }
