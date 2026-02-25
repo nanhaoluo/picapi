@@ -21,7 +21,7 @@
     - 验证 isAccount 和 isCategory 互为逻辑反，isAdmin 仅在 role==='admin' 时为 true，null 输入返回 false
     - **Validates: Requirements 1.1, 1.2, 1.3, 1.5**
 
-- [ ] 2. 数据库迁移机制与合并写入验证
+- [x] 2. 数据库迁移机制与合并写入验证
   - [x] 2.1 验证 `app/Core/Database.php` 不包含 DDL 方法
     - 确认无 `ensureTables()`、`ensureColumns()`、`ensureAccessLogsTable()` 等方法
     - 确认 Database 类仅包含连接管理逻辑
@@ -38,28 +38,28 @@
     - **Property 2: Migration 执行幂等性**
     - 验证重复调用 runAll() 不会重复执行已完成的迁移
     - **Validates: Requirements 2.4**
-  - [-] 2.5 编写 Property 4 属性测试：带宽与 API 调用合并递增
+  - [x] 2.5 编写 Property 4 属性测试：带宽与 API 调用合并递增
     - **Property 4: 带宽与 API 调用合并递增**
     - 验证 incrementBandwidthAndApiCalls() 正确递增 bandwidth_bytes 和 api_calls
     - **Validates: Requirements 4.2**
 
-- [ ] 3. Checkpoint - 确保架构基础验证通过
+- [x] 3. Checkpoint - 确保架构基础验证通过
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 4. ImageController 重构：限流、随机图片公共方法、WebP 委托
-  - [~] 4.1 验证 `adaptive()` 方法使用 Firewall SQLite 限流，无 session_start()
+  - [x] 4.1 验证 `adaptive()` 方法使用 Firewall SQLite 限流，无 session_start()
     - 确认 `checkIpRateLimit()` 基于 Firewall 实现
     - 确认返回 429 状态码当请求超限
     - _Requirements: 3.1, 3.2, 3.3, 3.4_
-  - [~] 4.2 验证 `findAdaptiveRandomImage()` 和 `serveRandomResult()` 公共方法
+  - [x] 4.2 验证 `findAdaptiveRandomImage()` 和 `serveRandomResult()` 公共方法
     - 确认 `random()`, `adaptive()`, `internalPreview()`, `previewRandom()` 均调用公共方法
     - 确认公共方法保持原有功能行为和错误处理
     - _Requirements: 8.1, 8.2, 8.3, 8.4_
-  - [~] 4.3 验证 ImageController 的 `convertToWebP()` 委托给 `ImageUploader::convertToWebP()`
+  - [x] 4.3 验证 ImageController 的 `convertToWebP()` 委托给 `ImageUploader::convertToWebP()`
     - 确认 ImageController 不包含独立的 WebP 转换逻辑
     - 确认 AdminApiController 的 convertToWebP() 也委托给 ImageUploader
     - _Requirements: 7.1, 7.2, 7.3_
-  - [~] 4.4 编写 Property 3 属性测试：IP 限流正确性
+  - [-] 4.4 编写 Property 3 属性测试：IP 限流正确性
     - **Property 3: IP 限流正确性**
     - 验证超过阈值时返回 allowed: false，未超过时返回 allowed: true
     - **Validates: Requirements 3.3, 3.4**
