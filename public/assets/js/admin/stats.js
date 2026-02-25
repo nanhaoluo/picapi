@@ -858,6 +858,7 @@ PicAPI.MigrationManager = {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': PicAPI.State?.csrfToken || '' }
             });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
             const data = await res.json();
             if (data.success) {
                 PicAPI.UI.showToast('迁移执行完成', 'success');
@@ -877,6 +878,7 @@ PicAPI.MigrationManager = {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': PicAPI.State?.csrfToken || '' }
             });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
             const data = await res.json();
             if (data.success) {
                 PicAPI.UI.showToast('回滚完成', 'success');
@@ -897,6 +899,7 @@ PicAPI.MigrationManager = {
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': PicAPI.State?.csrfToken || '' },
                 body: JSON.stringify({ name })
             });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
             const data = await res.json();
             if (data.success) {
                 PicAPI.UI.showToast('回滚 ' + name + ' 完成', 'success');

@@ -93,7 +93,7 @@ PicAPI.Quota = {
             try {
                 const data = await PicAPI.API.get('/api/admin/plans');
                 const plans = data.plans || [];
-                plan = plans.find(p => p.id == planId);
+                plan = plans.find(p => p.id === planId);
             } catch (e) { /* ignore */ }
         }
 
