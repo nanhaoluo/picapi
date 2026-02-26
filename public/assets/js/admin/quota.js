@@ -6,8 +6,12 @@
 PicAPI.Quota = {
     currentPage: 1,
     pageSize: 20,
+    _initialized: false,
+    selectedIds: new Set(),
 
     init() {
+        if (this._initialized) return;
+        this._initialized = true;
         this.bindEvents();
     },
 
@@ -29,9 +33,23 @@ PicAPI.Quota = {
 
         const searchInput = document.getElementById('redeem-search');
         if (searchInput) searchInput.addEventListener('input', PicAPI.Utils.debounce(() => { this.currentPage = 1; this.loadCodes(); }, 400));
+
+        // 批量操作事件
+        const selectAll = document.getElementById('redeem-select-all');
+        if (selectAll) selectAll.addEventListener('change', (e) => this.toggleSelectAll(e.target.checked));
+
+        const batchDisableBtn = document.getElementById('redeem-batch-disable-btn');
+        if (batchDisableBtn) batchDisableBtn.addEventListener('click', () => this.batchAction('disable'));
+
+        const batchDeleteBtn = document.getElementById('redeem-batch-delete-btn');
+        if (batchDeleteBtn) batchDeleteBtn.addEventListener('click', () => this.batchAction('delete'));
+
+        const batchCancelBtn = document.getElementById('redeem-batch-cancel-btn');
+        if (batchCancelBtn) batchCancelBtn.addEventListener('click', () => this.clearSelection());
     },
 
     loadAll() {
+        this.init();
         this.loadPlans();
         this.loadCodes();
         this.loadStats();
@@ -55,7 +73,7 @@ PicAPI.Quota = {
         const tbody = document.getElementById('plans-tbody');
         if (!tbody) return;
         if (!plans.length) {
-            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:20px;">暂无套餐</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:20px;">暂无套餐</td></tr>';
             return;
         }
         tbody.innerHTML = plans.map(p => `<tr>
@@ -66,6 +84,7 @@ PicAPI.Quota = {
             <td>${p.upload_limit}</td>
             <td>${p.api_limit}</td>
             <td>${p.duration_days || '∞'}</td>
+            <td>${p.subscriber_count || 0}</td>
             <td>${p.is_default ? '✓' : ''}</td>
             <td style="white-space:nowrap;">
                 <button class="btn btn-sm" data-plan-edit="${p.id}">编辑</button>
@@ -102,12 +121,11 @@ PicAPI.Quota = {
 
         const title = plan ? '编辑套餐' : '新增套餐';
         const modal = document.createElement('div');
-        modal.className = 'modal active';
+        modal.className = 'modal';
         modal.id = 'planEditModal';
-        modal.style.cssText = 'display:flex;z-index:9999;';
-        modal.innerHTML = `<div class="modal-content" style="max-width:440px;">
+        modal.innerHTML = `<div class="modal-content" style="max-width:440px;max-height:90vh;overflow-y:auto;">
             <h3>${title}</h3>
-            <div style="display:grid;gap:12px;margin-top:16px;">
+            <div class="modal-form">
                 <div><label style="font-size:12px;">名称</label><input type="text" id="plan-name" class="md-input" value="${plan ? this.esc(plan.name) : ''}"></div>
                 <div><label style="font-size:12px;">标识(slug)</label><input type="text" id="plan-slug" class="md-input" value="${plan ? this.esc(plan.slug) : ''}" ${plan ? 'readonly style="opacity:0.6"' : ''}></div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
@@ -119,20 +137,23 @@ PicAPI.Quota = {
                     <div><label style="font-size:12px;">API/日</label><input type="number" id="plan-api" class="md-input" value="${plan ? plan.api_limit : 200}"></div>
                 </div>
                 <div><label style="font-size:12px;">有效天数(0=永久)</label><input type="number" id="plan-duration" class="md-input" value="${plan ? (plan.duration_days || 0) : 30}"></div>
-                <div style="display:flex;gap:8px;justify-content:flex-end;">
-                    <button class="btn" id="plan-modal-cancel">取消</button>
+                <div class="modal-actions">
+                    <button class="btn btn-cancel" id="plan-modal-cancel">取消</button>
                     <button class="btn btn-primary" id="plan-modal-save">保存</button>
                 </div>
             </div>
         </div>`;
         document.body.appendChild(modal);
 
-        modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
-        modal.querySelector('#plan-modal-cancel').addEventListener('click', () => modal.remove());
-        modal.querySelector('#plan-modal-save').addEventListener('click', () => this.savePlan(planId || 0, modal));
+        // 使用统一的模态框显示方式
+        modal.addEventListener('click', (e) => { if (e.target === modal) PicAPI.UI.closeModal('planEditModal'); });
+        modal.querySelector('#plan-modal-cancel').addEventListener('click', () => PicAPI.UI.closeModal('planEditModal'));
+        modal.querySelector('#plan-modal-save').addEventListener('click', () => this.savePlan(planId || 0));
+        PicAPI.UI.showModal('planEditModal');
     },
 
-    async savePlan(planId, modal) {
+    async savePlan(planId) {
+        const durationRaw = parseInt(document.getElementById('plan-duration').value);
         const body = {
             name: document.getElementById('plan-name').value,
             slug: document.getElementById('plan-slug').value,
@@ -140,7 +161,7 @@ PicAPI.Quota = {
             bandwidth_limit: parseInt(document.getElementById('plan-bandwidth').value) * 1048576,
             upload_limit: parseInt(document.getElementById('plan-upload').value),
             api_limit: parseInt(document.getElementById('plan-api').value),
-            duration_days: parseInt(document.getElementById('plan-duration').value) || null,
+            duration_days: isNaN(durationRaw) ? 0 : durationRaw,
         };
         try {
             let data;
@@ -151,7 +172,8 @@ PicAPI.Quota = {
                 data = await PicAPI.API.post('/api/admin/plans/create', body);
             }
             if (!data.success) throw new Error(data.error || 'Unknown error');
-            if (modal) modal.remove();
+            PicAPI.UI.closeModal('planEditModal');
+            setTimeout(() => { const el = document.getElementById('planEditModal'); if (el) el.remove(); }, 300);
             PicAPI.UI.showToast('套餐已保存', 'success');
             this.loadPlans();
         } catch (e) {
@@ -234,13 +256,15 @@ PicAPI.Quota = {
     renderCodes(codes) {
         const tbody = document.getElementById('redeem-codes-tbody');
         if (!tbody) return;
+        this.clearSelection();
         if (!codes.length) {
-            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:20px;">暂无卡密</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:20px;">暂无卡密</td></tr>';
             return;
         }
         const statusMap = { unused: '未使用', used: '已使用', disabled: '已禁用', expired: '已过期' };
         const statusColor = { unused: '#4CAF50', used: '#2196F3', disabled: '#f44336', expired: '#FF9800' };
         tbody.innerHTML = codes.map(c => `<tr>
+            <td><input type="checkbox" class="redeem-row-check" data-id="${c.id}" value="${c.id}"></td>
             <td><code style="font-size:11px;">${this.esc(c.code)}</code></td>
             <td>${this.esc(c.plan_name || '-')}</td>
             <td><span style="color:${statusColor[c.status] || '#666'};font-weight:600;">${statusMap[c.status] || c.status}</span></td>
@@ -251,6 +275,9 @@ PicAPI.Quota = {
 
         tbody.querySelectorAll('[data-code-disable]').forEach(btn => {
             btn.addEventListener('click', () => this.disableCode(parseInt(btn.dataset.codeDisable)));
+        });
+        tbody.querySelectorAll('.redeem-row-check').forEach(cb => {
+            cb.addEventListener('change', () => this.onRowCheckChange(cb));
         });
     },
 
@@ -354,6 +381,64 @@ PicAPI.Quota = {
         }).join('');
 
         container.innerHTML = `<div style="display:flex;align-items:flex-end;gap:4px;height:140px;padding:8px 0;">${bars}</div>`;
+    },
+
+    // ========== 批量操作 ==========
+    toggleSelectAll(checked) {
+        document.querySelectorAll('.redeem-row-check').forEach(cb => {
+            cb.checked = checked;
+            const id = parseInt(cb.dataset.id);
+            if (checked) this.selectedIds.add(id); else this.selectedIds.delete(id);
+        });
+        this.updateBatchBar();
+    },
+
+    onRowCheckChange(cb) {
+        const id = parseInt(cb.dataset.id);
+        if (cb.checked) this.selectedIds.add(id); else this.selectedIds.delete(id);
+        const allCbs = document.querySelectorAll('.redeem-row-check');
+        const selectAll = document.getElementById('redeem-select-all');
+        if (selectAll) selectAll.checked = allCbs.length > 0 && this.selectedIds.size >= allCbs.length;
+        this.updateBatchBar();
+    },
+
+    updateBatchBar() {
+        const bar = document.getElementById('redeem-batch-bar');
+        const countEl = document.getElementById('redeem-selected-count');
+        if (!bar) return;
+        if (this.selectedIds.size > 0) {
+            bar.style.display = 'block';
+            if (countEl) countEl.textContent = this.selectedIds.size;
+        } else {
+            bar.style.display = 'none';
+        }
+    },
+
+    clearSelection() {
+        this.selectedIds.clear();
+        document.querySelectorAll('.redeem-row-check').forEach(cb => cb.checked = false);
+        const selectAll = document.getElementById('redeem-select-all');
+        if (selectAll) selectAll.checked = false;
+        this.updateBatchBar();
+    },
+
+    async batchAction(action) {
+        const count = this.selectedIds.size;
+        if (count === 0) { PicAPI.UI.showToast('请先选择卡密', 'error'); return; }
+        const actionLabel = action === 'disable' ? '禁用' : '删除';
+        if (!confirm(`确定批量${actionLabel} ${count} 个卡密？${action === 'delete' ? '\n注意：只能删除未使用和已禁用的卡密，已使用的不会被删除。' : ''}`)) return;
+        try {
+            const data = await PicAPI.API.post('/api/admin/redeem/batch', {
+                ids: Array.from(this.selectedIds), action
+            });
+            if (!data.success) throw new Error(data.error || 'Unknown error');
+            PicAPI.UI.showToast(`已${actionLabel} ${data.affected} 个卡密`, 'success');
+            this.clearSelection();
+            this.loadCodes();
+            this.loadStats();
+        } catch (e) {
+            PicAPI.UI.showToast(`批量${actionLabel}失败: ` + e.message, 'error');
+        }
     },
 
     esc(str) {

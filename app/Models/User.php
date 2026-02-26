@@ -355,7 +355,7 @@ class User extends Model
      */
     public function getAll($limit = 10, $offset = 0, $role = null)
     {
-        $sql = "SELECT id, username, role, is_account, first_login_reset_required, temp_password, adaptive_enabled, secure_mode, status, created_at FROM users";
+        $sql = "SELECT id, username, role, is_account, first_login_reset_required, temp_password, adaptive_enabled, secure_mode, show_in_home, status, created_at FROM users";
         $params = [];
         if ($role) {
             $sql .= " WHERE role = ?";
@@ -498,6 +498,24 @@ class User extends Model
     {
         $stmt = $this->db->prepare('UPDATE users SET secure_mode = ? WHERE id = ?');
         return $stmt->execute([$enabled ? 1 : 0, $id]);
+    }
+
+    /**
+     * 更新主页展示开关
+     */
+    public function updateShowInHome(int $id, bool $enabled): bool
+    {
+        $stmt = $this->db->prepare('UPDATE users SET show_in_home = ? WHERE id = ?');
+        return $stmt->execute([$enabled ? 1 : 0, $id]);
+    }
+
+    /**
+     * 清除用户密码（设为空字符串哈希，使其无法登录）
+     */
+    public function clearPassword(int $id): bool
+    {
+        $stmt = $this->db->prepare("UPDATE users SET password = '' WHERE id = ?");
+        return $stmt->execute([$id]);
     }
 
     /**

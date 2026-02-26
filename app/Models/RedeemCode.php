@@ -78,6 +78,30 @@ class RedeemCode extends Model
     }
 
     /**
+     * 批量禁用卡密
+     */
+    public function batchDisable(array $ids): int
+    {
+        if (empty($ids)) return 0;
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->prepare("UPDATE redeem_codes SET status = 'disabled' WHERE id IN ($placeholders) AND status = 'unused'");
+        $stmt->execute(array_map('intval', $ids));
+        return $stmt->rowCount();
+    }
+
+    /**
+     * 批量删除卡密
+     */
+    public function batchDelete(array $ids): int
+    {
+        if (empty($ids)) return 0;
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->prepare("DELETE FROM redeem_codes WHERE id IN ($placeholders) AND status IN ('unused', 'disabled')");
+        $stmt->execute(array_map('intval', $ids));
+        return $stmt->rowCount();
+    }
+
+    /**
      * 获取卡密列表（分页）
      */
     public function getList(int $limit = 20, int $offset = 0, ?string $status = null, ?string $search = null): array

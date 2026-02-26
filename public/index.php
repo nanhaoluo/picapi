@@ -125,6 +125,7 @@ $router->delete('/api/user/categories/{id}', ['App\Controllers\UserApiController
 $router->post('/api/user/categories/{id}/toggle', ['App\Controllers\UserApiController', 'toggleCategory']);
 $router->post('/api/user/categories/sort', ['App\Controllers\UserApiController', 'sortCategories']);
 $router->post('/api/user/images/{id}/move', ['App\Controllers\UserApiController', 'moveImage']);
+$router->post('/api/user/password', ['App\Controllers\UserApiController', 'changePassword']);
 $router->post('/api/user/account/delete', ['App\Controllers\UserApiController', 'deleteAccount']);
 $router->post('/api/user/redeem', ['App\Controllers\UserApiController', 'redeemCode']);
 $router->get('/api/user/quota', ['App\Controllers\UserApiController', 'getQuotaInfo']);
@@ -152,6 +153,14 @@ $router->post('/api/admin/users/impersonate', ['App\Controllers\Admin\UserContro
 $router->post('/api/admin/users/stop-impersonate', ['App\Controllers\Admin\UserController', 'stopImpersonate']);
 $router->post('/api/admin/users/bulk-update', ['App\Controllers\Admin\UserController', 'bulkUpdateUsers']);
 $router->post('/api/admin/users/status', ['App\Controllers\Admin\UserController', 'updateUserStatus']);
+$router->get('/api/admin/users/cleanup-deleted/preview', ['App\Controllers\AdminApiController', 'previewCleanupDeletedUsers']);
+$router->post('/api/admin/users/cleanup-deleted', ['App\Controllers\AdminApiController', 'cleanupDeletedUsers']);
+$router->post('/api/admin/users/reset-password', ['App\Controllers\AdminApiController', 'resetPassword']);
+$router->post('/api/admin/users/adaptive', ['App\Controllers\AdminApiController', 'updateAdaptive']);
+$router->post('/api/admin/users/secure-mode', ['App\Controllers\AdminApiController', 'updateSecureMode']);
+$router->post('/api/admin/users/toggle-account', ['App\Controllers\AdminApiController', 'toggleAccountMode']);
+$router->post('/api/admin/users/show-in-home', ['App\Controllers\AdminApiController', 'updateShowInHome']);
+$router->post('/api/admin/users/batch', ['App\Controllers\AdminApiController', 'batchUpdateUsers']);
 
 $router->get('/api/admin/images', ['App\Controllers\Admin\ImageController', 'getImagesList']);
 $router->post('/api/admin/images/upload', ['App\Controllers\Admin\ImageController', 'uploadImage']);
@@ -216,11 +225,14 @@ $router->post('/api/admin/migration/run', ['App\Controllers\AdminApiController',
 $router->post('/api/admin/migration/rollback', ['App\Controllers\AdminApiController', 'rollbackMigration']);
 $router->get('/api/admin/plans', ['App\Controllers\AdminApiController', 'getPlans']);
 $router->post('/api/admin/plans', ['App\Controllers\AdminApiController', 'createPlan']);
+$router->post('/api/admin/plans/create', ['App\Controllers\AdminApiController', 'createPlan']);
 $router->post('/api/admin/plans/update', ['App\Controllers\AdminApiController', 'updatePlan']);
 $router->post('/api/admin/plans/delete', ['App\Controllers\AdminApiController', 'deletePlan']);
+$router->post('/api/admin/plans/assign', ['App\Controllers\AdminApiController', 'assignPlan']);
 $router->post('/api/admin/redeem/generate', ['App\Controllers\AdminApiController', 'generateRedeemCodes']);
 $router->get('/api/admin/redeem/list', ['App\Controllers\AdminApiController', 'getRedeemCodes']);
 $router->post('/api/admin/redeem/disable', ['App\Controllers\AdminApiController', 'disableRedeemCode']);
+$router->post('/api/admin/redeem/batch', ['App\Controllers\AdminApiController', 'batchRedeemCodes']);
 $router->get('/api/admin/redeem/stats', ['App\Controllers\AdminApiController', 'getRedeemStats']);
 $router->get('/api/admin/usage/stats', ['App\Controllers\AdminApiController', 'getUsageStats']);
 $router->get('/api/admin/access-stats', ['App\Controllers\AdminApiController', 'getAccessStats']);

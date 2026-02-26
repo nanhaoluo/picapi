@@ -480,6 +480,63 @@ class UserApiController extends Controller
         }
     }
 
+    /**
+     * Change password for current user
+     */
+    public function changePassword()
+    {
+        $this->checkAuth();
+        $userId = (int)$_SESSION['user_id'];
+
+        $data = json_decode(file_get_contents('php://input'), true);
+        $oldPassword = $data['old_password'] ?? '';
+        $newPassword = $data['new_password'] ?? '';
+
+        if (empty($oldPassword) || empty($newPassword)) {
+            $this->json(['status' => 'error', 'message' => '请填写所有密码字段'], 400);
+            return;
+        }
+
+        $minPassLen = 8;
+        if (strlen($newPassword) < $minPassLen) {
+            $this->json(['status' => 'error', 'message' => '新密码至少' . $minPassLen . '个字符'], 400);
+            return;
+        }
+
+        if (!preg_match('/\d/', $newPassword)) {
+            $this->json(['status' => 'error', 'message' => '密码必须包含数字'], 400);
+            return;
+        }
+
+        if (!preg_match('/[!@#$%^&*(),.?":{}|<>\-_=+\[\]\\\\\/~`]/', $newPassword)) {
+            $this->json(['status' => 'error', 'message' => '密码必须包含特殊字符'], 400);
+            return;
+        }
+
+        try {
+            $userModel = new User();
+            $user = $userModel->findById($userId);
+            if (!$user) {
+                $this->json(['status' => 'error', 'message' => '用户不存在'], 404);
+                return;
+            }
+
+            if (!password_verify($oldPassword, $user['password'])) {
+                Logger::warning('密码修改失败(旧密码错误): user=' . ($user['username'] ?? $userId));
+                $this->json(['status' => 'error', 'message' => '当前密码错误'], 403);
+                return;
+            }
+
+            $hash = password_hash($newPassword, PASSWORD_DEFAULT);
+            $userModel->updatePassword($userId, $hash);
+            Logger::info('密码修改成功: user=' . ($user['username'] ?? $userId));
+            $this->json(['status' => 'success', 'message' => '密码修改成功']);
+        } catch (\Throwable $e) {
+            Logger::error('密码修改失败: ' . $e->getMessage());
+            $this->json(['status' => 'error', 'message' => '修改失败'], 500);
+        }
+    }
+
     public function deleteAccount()
     {
         $this->checkAuth();

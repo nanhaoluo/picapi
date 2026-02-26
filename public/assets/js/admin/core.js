@@ -199,7 +199,7 @@ PicAPI.ViewManager = {
 			'dashboard': 'API 总览',
 			'users': '分类管理',
 			'images': '图片管理',
-			'access-control': '访问控制',
+			'access-control': '安全中心',
 			'stats': '访问统计',
 			'quota': '套餐卡密'
 		};
@@ -341,7 +341,6 @@ PicAPI.ViewManager = {
 				} else if (PicAPI.Stats) {
 					PicAPI.Stats.load();
 				}
-				if (PicAPI.MigrationManager) PicAPI.MigrationManager.loadStatus();
 				break;
 			case 'images':
 				if (PicAPI.Images) {
@@ -480,6 +479,13 @@ PicAPI.init = function(config = {}) {
 			v.style.display = 'none';
 		}
 	});
+
+	// 简洁模式：初始化时隐藏高级导航项
+	if (localStorage.getItem('security_simple_mode') === '1') {
+		document.querySelectorAll('.nav-item-advanced').forEach(function(n) {
+			n.style.display = 'none';
+		});
+	}
 
 	// 切换到保存的视图
 	if (['dashboard', 'users', 'images', 'access-control', 'stats', 'quota'].includes(savedView)) {

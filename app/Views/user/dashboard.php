@@ -113,6 +113,9 @@ $nonce = \App\Core\SecurityMiddleware::getCspNonce();
 			<div class="nav-item" data-view="categories">
 				<span class="nav-label">分类管理</span>
 			</div>
+			<div class="nav-item" data-view="settings">
+				<span class="nav-label">个人设置</span>
+			</div>
 		</nav>
 		<div class="sidebar-footer">
 			<div class="nav-item" id="btn-logout" style="color: #B3261E;">
@@ -201,6 +204,36 @@ $nonce = \App\Core\SecurityMiddleware::getCspNonce();
 				</div>
 			</div>
 		</div>
+
+		<div id="view-settings" class="view-section">
+			<div class="card">
+				<h3>修改密码</h3>
+				<div style="max-width:400px; margin-top:16px;">
+					<div style="margin-bottom:12px;">
+						<label style="display:block;font-size:13px;color:#666;margin-bottom:4px;">当前密码</label>
+						<input type="password" id="set-old-pass" style="width:100%;padding:10px;border:1px solid #ccc;border-radius:8px;" autocomplete="current-password">
+					</div>
+					<div style="margin-bottom:12px;">
+						<label style="display:block;font-size:13px;color:#666;margin-bottom:4px;">新密码</label>
+						<input type="password" id="set-new-pass" style="width:100%;padding:10px;border:1px solid #ccc;border-radius:8px;" autocomplete="new-password">
+						<div style="font-size:12px;color:#888;margin-top:4px;">至少8位，需包含数字和特殊字符</div>
+					</div>
+					<div style="margin-bottom:16px;">
+						<label style="display:block;font-size:13px;color:#666;margin-bottom:4px;">确认新密码</label>
+						<input type="password" id="set-confirm-pass" style="width:100%;padding:10px;border:1px solid #ccc;border-radius:8px;" autocomplete="new-password">
+					</div>
+					<div id="settings-msg" style="display:none;padding:10px;border-radius:8px;margin-bottom:12px;font-size:14px;"></div>
+					<button class="btn btn-primary" id="btn-change-pass">修改密码</button>
+				</div>
+			</div>
+			<?php if (empty($is_impersonating)): ?>
+			<div class="card" style="margin-top:24px;">
+				<h3 style="color:#B3261E;">危险操作</h3>
+				<p style="font-size:14px;color:#666;margin:12px 0;">注销账号后，所有数据将被永久删除且无法恢复。</p>
+				<button class="btn" id="btn-delete-account" style="background:#B3261E;color:#fff;">注销账号</button>
+			</div>
+			<?php endif; ?>
+		</div>
 	</div>
 
 	<script nonce="<?= $nonce ?>">
@@ -232,7 +265,7 @@ $nonce = \App\Core\SecurityMiddleware::getCspNonce();
 			document.querySelectorAll('.nav-rail .nav-item').forEach(function(el) {
 				el.classList.remove('active');
 			});
-			const views = ['dashboard', 'images', 'apikeys', 'categories'];
+			const views = ['dashboard', 'images', 'apikeys', 'categories', 'settings'];
 			const idx = views.indexOf(viewName);
 			const navItems = document.querySelectorAll('.nav-rail .nav-item');
 			if (idx >= 0 && idx < navItems.length) {
@@ -299,21 +332,21 @@ $nonce = \App\Core\SecurityMiddleware::getCspNonce();
 		}
 
 		// API key create
-		var btnCreateKey = document.getElementById('btn-create-key');
+		const btnCreateKey = document.getElementById('btn-create-key');
 		if (btnCreateKey) {
 			btnCreateKey.addEventListener('click', createApiKey);
 		}
 
 		// Category buttons
-		var btnShowCat = document.getElementById('btn-show-create-cat');
+		const btnShowCat = document.getElementById('btn-show-create-cat');
 		if (btnShowCat) {
 			btnShowCat.addEventListener('click', showCreateCategory);
 		}
-		var btnDoCat = document.getElementById('btn-do-create-cat');
+		const btnDoCat = document.getElementById('btn-do-create-cat');
 		if (btnDoCat) {
 			btnDoCat.addEventListener('click', doCreateCategory);
 		}
-		var btnCancelCat = document.getElementById('btn-cancel-create-cat');
+		const btnCancelCat = document.getElementById('btn-cancel-create-cat');
 		if (btnCancelCat) {
 			btnCancelCat.addEventListener('click', function() {
 				document.getElementById('cat-create-form').style.display = 'none';
@@ -358,7 +391,12 @@ $nonce = \App\Core\SecurityMiddleware::getCspNonce();
 			try {
 				const formData = new FormData();
 				formData.append('name', name);
-				const res = await fetch('/api/user/keys', { method: 'POST', body: formData });
+				formData.append('csrf_token', csrfToken);
+				const res = await fetch('/api/user/keys', {
+					method: 'POST',
+					headers: { 'X-CSRF-Token': csrfToken },
+					body: formData
+				});
 				if (!res.ok) { throw new Error('HTTP ' + res.status); }
 				const data = await res.json();
 				if (data.status === 'success') {
@@ -376,7 +414,10 @@ $nonce = \App\Core\SecurityMiddleware::getCspNonce();
 		async function revokeKey(id) {
 			if (!confirm('确定要撤销此密钥吗？此操作不可恢复。')) { return; }
 			try {
-				const res = await fetch('/api/user/keys/' + id, { method: 'DELETE' });
+				const res = await fetch('/api/user/keys/' + id, {
+					method: 'DELETE',
+					headers: { 'X-CSRF-Token': csrfToken }
+				});
 				if (!res.ok) { throw new Error('HTTP ' + res.status); }
 				const data = await res.json();
 				if (data.status === 'success') { loadApiKeys(); }
@@ -430,14 +471,16 @@ $nonce = \App\Core\SecurityMiddleware::getCspNonce();
 		async function deleteImage(hash) {
 			if (!hash || !confirm('确定要删除此图片吗？')) { return; }
 			try {
-				const res = await fetch('/api/user/images/' + hash, { method: 'DELETE' });
+				const res = await fetch('/api/user/images/' + hash, {
+					method: 'DELETE',
+					headers: { 'X-CSRF-Token': csrfToken }
+				});
 				if (!res.ok) { throw new Error('HTTP ' + res.status); }
 				const data = await res.json();
 				if (data.status === 'success') {
 					loadImages();
-					setTimeout(function() { location.reload(); }, 1000);
 				} else {
-					alert('删除失败');
+					alert('删除失败: ' + (data.message || '未知错误'));
 				}
 			} catch (e) {
 				console.error('deleteImage failed:', e);
@@ -526,7 +569,7 @@ $nonce = \App\Core\SecurityMiddleware::getCspNonce();
 			try {
 				const res = await fetch('/api/user/categories', {
 					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
+					headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
 					body: JSON.stringify({ name: name, slug: slug, description: desc, is_public: isPublic })
 				});
 				if (!res.ok) { throw new Error('HTTP ' + res.status); }
@@ -546,7 +589,10 @@ $nonce = \App\Core\SecurityMiddleware::getCspNonce();
 		async function toggleCat(id) {
 			if (!id) { return; }
 			try {
-				const res = await fetch('/api/user/categories/' + id + '/toggle', { method: 'POST' });
+				const res = await fetch('/api/user/categories/' + id + '/toggle', {
+					method: 'POST',
+					headers: { 'X-CSRF-Token': csrfToken }
+				});
 				if (!res.ok) { throw new Error('HTTP ' + res.status); }
 				const data = await res.json();
 				if (data.status === 'success') { loadCatList(); }
@@ -559,7 +605,10 @@ $nonce = \App\Core\SecurityMiddleware::getCspNonce();
 		async function deleteCat(id) {
 			if (!id || !confirm('删除分类后，其中的图片将变为未分类。确定？')) { return; }
 			try {
-				const res = await fetch('/api/user/categories/' + id, { method: 'DELETE' });
+				const res = await fetch('/api/user/categories/' + id, {
+					method: 'DELETE',
+					headers: { 'X-CSRF-Token': csrfToken }
+				});
 				if (!res.ok) { throw new Error('HTTP ' + res.status); }
 				const data = await res.json();
 				if (data.status === 'success') { loadCatList(); }
@@ -586,12 +635,15 @@ $nonce = \App\Core\SecurityMiddleware::getCspNonce();
 				btn.disabled = true;
 			}
 			try {
-				const res = await fetch('/api/user/images', { method: 'POST', body: formData });
+				const res = await fetch('/api/user/images', {
+					method: 'POST',
+					headers: { 'X-CSRF-Token': csrfToken },
+					body: formData
+				});
 				if (!res.ok) { throw new Error('HTTP ' + res.status); }
 				const data = await res.json();
 				if (data.status === 'success') {
 					loadImages();
-					setTimeout(function() { location.reload(); }, 1000);
 				} else {
 					alert('上传失败: ' + (data.message || '未知错误'));
 				}
@@ -604,6 +656,106 @@ $nonce = \App\Core\SecurityMiddleware::getCspNonce();
 					btn.disabled = false;
 				}
 				input.value = '';
+			}
+		}
+
+		// Settings: Change Password
+		const btnChangePass = document.getElementById('btn-change-pass');
+		if (btnChangePass) {
+			btnChangePass.addEventListener('click', changePassword);
+		}
+
+		function showSettingsMsg(text, isError) {
+			const el = document.getElementById('settings-msg');
+			if (!el) { return; }
+			el.style.display = 'block';
+			el.style.background = isError ? '#F9DEDC' : '#D7F5E3';
+			el.style.color = isError ? '#B3261E' : '#1B5E20';
+			el.textContent = text;
+		}
+
+		async function changePassword() {
+			const oldPass = document.getElementById('set-old-pass');
+			const newPass = document.getElementById('set-new-pass');
+			const confirmPass = document.getElementById('set-confirm-pass');
+			if (!oldPass || !newPass || !confirmPass) { return; }
+
+			const oldVal = oldPass.value;
+			const newVal = newPass.value;
+			const confirmVal = confirmPass.value;
+
+			if (!oldVal || !newVal || !confirmVal) {
+				showSettingsMsg('请填写所有密码字段', true);
+				return;
+			}
+			if (newVal.length < 8) {
+				showSettingsMsg('新密码至少8位', true);
+				return;
+			}
+			if (newVal !== confirmVal) {
+				showSettingsMsg('两次新密码不一致', true);
+				return;
+			}
+
+			try {
+				const res = await fetch('/api/user/password', {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						'X-CSRF-Token': csrfToken
+					},
+					body: JSON.stringify({
+						old_password: oldVal,
+						new_password: newVal
+					})
+				});
+				if (!res.ok) { throw new Error('HTTP ' + res.status); }
+				const data = await res.json();
+				if (data.status === 'success') {
+					showSettingsMsg('密码修改成功', false);
+					oldPass.value = '';
+					newPass.value = '';
+					confirmPass.value = '';
+				} else {
+					showSettingsMsg(data.message || '修改失败', true);
+				}
+			} catch (e) {
+				console.error('changePassword failed:', e);
+				showSettingsMsg('网络错误', true);
+			}
+		}
+
+		// Settings: Delete Account
+		const btnDeleteAccount = document.getElementById('btn-delete-account');
+		if (btnDeleteAccount) {
+			btnDeleteAccount.addEventListener('click', deleteAccount);
+		}
+
+		async function deleteAccount() {
+			const password = prompt('请输入密码确认注销账号（此操作不可恢复）：');
+			if (!password) { return; }
+			if (!confirm('最后确认：注销后所有数据将永久删除，确定继续？')) { return; }
+
+			try {
+				const res = await fetch('/api/user/account/delete', {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						'X-CSRF-Token': csrfToken
+					},
+					body: JSON.stringify({ password: password })
+				});
+				if (!res.ok) { throw new Error('HTTP ' + res.status); }
+				const data = await res.json();
+				if (data.status === 'success') {
+					alert('账号已注销');
+					window.location.href = '/login';
+				} else {
+					alert(data.message || '注销失败');
+				}
+			} catch (e) {
+				console.error('deleteAccount failed:', e);
+				alert('网络错误');
 			}
 		}
 	})();

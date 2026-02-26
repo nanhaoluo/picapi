@@ -15,6 +15,40 @@ class UserCleanupService
     /**
      * 清理已注销超过30天的用户及其所有数据
      */
+    /**
+     * 预览待清理的用户（不执行删除）
+     */
+    public function preview(): array
+    {
+        $userModel = new User();
+        $imageModel = new Image();
+        $expiredUsers = $userModel->getExpiredDeletedUsers(self::RETENTION_DAYS);
+
+        $users = [];
+        $totalImages = 0;
+
+        foreach ($expiredUsers as $user) {
+            $images = $imageModel->getAllByUserId($user['id']);
+            $imageCount = count($images);
+            $totalImages += $imageCount;
+            $users[] = [
+                'id' => $user['id'],
+                'username' => $user['username'],
+                'deleted_at' => $user['deleted_at'] ?? null,
+                'image_count' => $imageCount,
+            ];
+        }
+
+        return [
+            'pending_count' => count($expiredUsers),
+            'total_images' => $totalImages,
+            'users' => $users,
+        ];
+    }
+
+    /**
+     * 清理已注销超过30天的用户及其所有数据
+     */
     public function cleanup(): array
     {
         $userModel = new User();

@@ -111,4 +111,17 @@ class Subscription extends Model
         $stmt->execute();
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
+
+    /**
+     * 统计每个套餐的活跃订阅数
+     */
+    public function countActiveByPlan(): array
+    {
+        $stmt = $this->db->query("SELECT plan_id, COUNT(*) as cnt FROM subscriptions WHERE status = 'active' AND (expires_at IS NULL OR expires_at > NOW()) GROUP BY plan_id");
+        $result = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $result[(int)$row['plan_id']] = (int)$row['cnt'];
+        }
+        return $result;
+    }
 }

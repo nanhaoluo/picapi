@@ -153,6 +153,7 @@ class Migration
 
 	/**
 	 * Repair a single table: create if missing, add missing columns and indexes.
+	 * Seeds are only run for newly created tables to avoid injecting garbage data during upgrades.
 	 */
 	private function repairTable(string $table, array $def, array &$result): void
 	{
@@ -172,7 +173,7 @@ class Migration
 				return;
 			}
 
-			// Run seeds for newly created table
+			// Run seeds only for newly created tables
 			$this->runTableSeeds($table, $def, $result);
 			return;
 		}
@@ -183,8 +184,7 @@ class Migration
 		// 3. Add missing indexes
 		$this->repairIndexes($table, $def, $result);
 
-		// 4. Run seeds (idempotent INSERT IGNORE)
-		$this->runTableSeeds($table, $def, $result);
+		// Existing tables: skip seeds to avoid injecting unwanted data during upgrades
 	}
 
 	/**
@@ -398,6 +398,7 @@ class Migration
 					'temp_password' => "VARCHAR(255) DEFAULT NULL COMMENT '临时密码显示'",
 					'adaptive_enabled' => "TINYINT(1) DEFAULT 1 COMMENT '是否启用自适应(1=区分横竖屏,0=不区分)'",
 					'secure_mode' => "TINYINT(1) DEFAULT 1 COMMENT '安全模式(1=开启一次性链接,0=直接跳转)'",
+					'show_in_home' => "TINYINT(1) DEFAULT 1 COMMENT '是否在主页展示(1=展示,0=隐藏)'",
 					'storage_quota' => "BIGINT UNSIGNED DEFAULT 1073741824 COMMENT '存储配额(字节)，默认1GB'",
 					'storage_used' => "BIGINT UNSIGNED DEFAULT 0 COMMENT '已用存储(字节)'",
 					'keep_original' => "TINYINT(1) DEFAULT 0 COMMENT '是否保留原图(1=是,0=否)'",

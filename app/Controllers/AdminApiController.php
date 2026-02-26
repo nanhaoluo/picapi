@@ -73,15 +73,20 @@ class AdminApiController extends Controller
                 $this->json(['error' => '未授权访问'], 401);
                 exit;
             }
-            // 模拟状态下仅允许 stop-impersonate 端点
+            // 模拟状态下访问管理接口：自动恢复管理员身份
             if (!empty($_SESSION['impersonating']) && !empty($_SESSION['admin_id'])) {
                 $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: '';
                 if ($requestPath === '/api/admin/users/stop-impersonate') {
                     return;
                 }
-                \App\Core\Logger::warning('模拟状态下越权访问管理接口: user_id=' . $_SESSION['user_id'] . ' admin_id=' . $_SESSION['admin_id'] . ' uri=' . ($requestPath));
-                $this->json(['error' => '模拟状态下无权访问管理接口'], 403);
-                exit;
+                // 自动恢复管理员身份，而非阻止访问
+                Logger::info('管理接口自动恢复管理员身份: admin_id=' . $_SESSION['admin_id'] . ' from user_id=' . $_SESSION['user_id']);
+                $_SESSION['user_id'] = $_SESSION['admin_id'];
+                $_SESSION['username'] = $_SESSION['admin_username'];
+                $_SESSION['role'] = $_SESSION['admin_role'];
+                unset($_SESSION['admin_id'], $_SESSION['admin_username'], $_SESSION['admin_role'], $_SESSION['impersonating']);
+                $_SESSION['csrf_token'] = \App\Config\Security::generateToken();
+                $_SESSION['csrf_token_time'] = time();
             }
             if (!User::isSessionAdmin()) {
                 \App\Core\Logger::error('非管理员访问管理接口: user_id=' . $_SESSION['user_id'] . ' uri=' . ($_SERVER['REQUEST_URI'] ?? ''));
@@ -136,6 +141,23 @@ class AdminApiController extends Controller
         } else {
             $users = $userModel->getAll($limit, $offset, $role);
             $total = $userModel->countAll($role);
+        }
+
+        // 为每个用户附加订阅信息（表可能尚未迁移，容错处理）
+        try {
+            $subModel = new \App\Models\Subscription();
+            foreach ($users as &$u) {
+                if (!User::isAdmin($u)) {
+                    $sub = $subModel->getActive((int)$u['id']);
+                    $u['plan_name'] = $sub ? $sub['plan_name'] : null;
+                    $u['plan_slug'] = $sub ? $sub['plan_slug'] : null;
+                    $u['plan_expires'] = $sub ? $sub['expires_at'] : null;
+                }
+            }
+            unset($u);
+        } catch (\Throwable $e) {
+            // subscriptions 表不存在时静默跳过，不影响用户列表加载
+            Logger::info('订阅信息查询跳过: ' . $e->getMessage());
         }
 
         $this->json([
@@ -2083,6 +2105,20 @@ class AdminApiController extends Controller
         // 同时清理已注销超过30天的用户
         $cleanupService = new \App\Services\UserCleanupService();
         $cleanupService->cleanup();
+    }
+
+    /**
+     * 预览待清理的已注销用户
+     */
+    public function previewCleanupDeletedUsers()
+    {
+        if (!User::isSessionAdmin()) {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+        $service = new \App\Services\UserCleanupService();
+        $result = $service->preview();
+        $this->json(['success' => true] + $result);
     }
 
     /**
@@ -4102,6 +4138,95 @@ class AdminApiController extends Controller
         }
     }
 
+    /**
+     * 切换账号/分类模式
+     * 切换为分类模式时清除密码，切换为账号模式时生成随机密码
+     */
+    public function toggleAccountMode(): void
+    {
+        if (!User::isSessionAdmin()) {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+
+        $data = json_decode(file_get_contents('php://input'), true);
+        if (!$data || !isset($data['id'])) {
+            $this->json(['error' => '无效的数据'], 400);
+            return;
+        }
+
+        $id = (int)$data['id'];
+        $setAsAccount = !empty($data['is_account']);
+
+        $userModel = new User();
+        $user = $userModel->findById($id);
+        if (!$user) {
+            $this->json(['error' => '用户不存在'], 404);
+            return;
+        }
+
+        if (User::isAdmin($user)) {
+            $this->json(['error' => '不能修改管理员账号模式'], 400);
+            return;
+        }
+
+        $response = ['success' => true];
+
+        if ($setAsAccount) {
+            // 切换为账号模式：生成随机密码
+            $password = bin2hex(random_bytes(4)); // 8位随机密码
+            $userModel->updateIsAccount($id, true);
+            $userModel->updatePassword($id, $password);
+            $userModel->setResetRequired($id, true);
+            $response['message'] = '已切换为账号模式';
+            $response['generated_password'] = $password;
+            Logger::info("切换为账号模式: user_id=$id, by=" . $_SESSION['user_id']);
+        } else {
+            // 切换为分类模式：清除密码
+            $userModel->updateIsAccount($id, false);
+            $userModel->clearPassword($id);
+            $userModel->setResetRequired($id, false);
+            $response['message'] = '已切换为分类模式，密码已清除';
+            Logger::info("切换为分类模式: user_id=$id, by=" . $_SESSION['user_id']);
+        }
+
+        $this->json($response);
+    }
+
+    /**
+     * 更新主页展示开关
+     */
+    public function updateShowInHome(): void
+    {
+        if (!User::isSessionAdmin()) {
+            $this->json(['error' => '无权操作'], 403);
+            return;
+        }
+
+        $data = json_decode(file_get_contents('php://input'), true);
+        if (!$data || !isset($data['id'])) {
+            $this->json(['error' => '无效的数据'], 400);
+            return;
+        }
+
+        $id = (int)$data['id'];
+        $enabled = isset($data['show_in_home']) ? (bool)$data['show_in_home'] : true;
+
+        $userModel = new User();
+        $user = $userModel->findById($id);
+        if (!$user) {
+            $this->json(['error' => '用户不存在'], 404);
+            return;
+        }
+
+        if ($userModel->updateShowInHome($id, $enabled)) {
+            Logger::info('更新主页展示: user_id=' . $id . ' enabled=' . ($enabled ? '1' : '0'));
+            $this->json(['success' => true, 'message' => '主页展示设置已更新']);
+        } else {
+            $this->json(['error' => '更新失败'], 500);
+        }
+    }
+
     // ==================== 操作令牌 API ====================
 
     /**
@@ -4649,6 +4774,13 @@ class AdminApiController extends Controller
         try {
             $planModel = new \App\Models\Plan();
             $plans = $planModel->getAll();
+            // 附加每个套餐的活跃订阅数
+            $subModel = new \App\Models\Subscription();
+            $counts = $subModel->countActiveByPlan();
+            foreach ($plans as &$p) {
+                $p['subscriber_count'] = $counts[(int)$p['id']] ?? 0;
+            }
+            unset($p);
             $this->json(['success' => true, 'plans' => $plans]);
         } catch (\Throwable $e) {
             $result = DatabaseErrorHandler::handleException($e, '获取套餐', true);
@@ -4716,6 +4848,44 @@ class AdminApiController extends Controller
             $this->json(['success' => true]);
         } catch (\Throwable $e) {
             $result = DatabaseErrorHandler::handleException($e, '删除套餐', true);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
+        }
+    }
+
+    /**
+     * 管理员手动为用户分配套餐
+     */
+    public function assignPlan()
+    {
+        $data = json_decode(file_get_contents('php://input'), true);
+        $userId = (int)($data['user_id'] ?? 0);
+        $planId = (int)($data['plan_id'] ?? 0);
+        $durationDays = (int)($data['duration_days'] ?? 0);
+
+        if ($userId <= 0 || $planId <= 0) {
+            $this->json(['error' => '参数无效'], 400);
+            return;
+        }
+        try {
+            $planModel = new \App\Models\Plan();
+            $plan = $planModel->findById($planId);
+            if (!$plan) {
+                $this->json(['error' => '套餐不存在'], 404);
+                return;
+            }
+            $userModel = new User();
+            if (!$userModel->findById($userId)) {
+                $this->json(['error' => '用户不存在'], 404);
+                return;
+            }
+            $days = $durationDays > 0 ? $durationDays : (int)$plan['duration_days'];
+            $expiresAt = $days > 0 ? date('Y-m-d H:i:s', strtotime("+{$days} days")) : null;
+            $subModel = new \App\Models\Subscription();
+            $subModel->upsert($userId, $planId, $expiresAt);
+            Logger::info("管理员分配套餐: user=$userId, plan={$plan['name']}, days=$days, by=" . $_SESSION['user_id']);
+            $this->json(['success' => true, 'message' => '套餐已分配']);
+        } catch (\Throwable $e) {
+            $result = DatabaseErrorHandler::handleException($e, '分配套餐', true);
             return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }
@@ -4791,6 +4961,40 @@ class AdminApiController extends Controller
             }
         } catch (\Throwable $e) {
             $result = DatabaseErrorHandler::handleException($e, '禁用卡密', true);
+            return $this->json(['error' => $result['message']], $result['statusCode']);
+        }
+    }
+
+    public function batchRedeemCodes()
+    {
+        $data = json_decode(file_get_contents('php://input'), true);
+        $ids = $data['ids'] ?? [];
+        $action = $data['action'] ?? '';
+
+        if (empty($ids) || !is_array($ids)) {
+            $this->json(['error' => '请选择卡密'], 400);
+            return;
+        }
+        if (!in_array($action, ['disable', 'delete'])) {
+            $this->json(['error' => '无效操作'], 400);
+            return;
+        }
+
+        try {
+            $codeModel = new \App\Models\RedeemCode();
+            $affected = 0;
+            switch ($action) {
+                case 'disable':
+                    $affected = $codeModel->batchDisable($ids);
+                    break;
+                case 'delete':
+                    $affected = $codeModel->batchDelete($ids);
+                    break;
+            }
+            Logger::info("批量卡密操作: action=$action, selected=" . count($ids) . ", affected=$affected, by=" . $_SESSION['user_id']);
+            $this->json(['success' => true, 'affected' => $affected]);
+        } catch (\Throwable $e) {
+            $result = DatabaseErrorHandler::handleException($e, '批量卡密操作', true);
             return $this->json(['error' => $result['message']], $result['statusCode']);
         }
     }

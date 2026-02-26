@@ -565,9 +565,26 @@ PicAPI.Security = {
 
 		const lb = data?.lb || { enabled: false, strategy: 'weighted-round-robin', nodes: [] };
 		const forceSecure = data?.forceSecure || false;
+		const simpleMode = localStorage.getItem('security_simple_mode') === '1';
 
 		container.innerHTML = `
-			${this._renderLoadBalancerPanel(lb, forceSecure)}
+			<div class="glass-card section-card" style="margin-bottom:16px;">
+				<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 0;">
+					<div style="display:flex;align-items:center;gap:8px;">
+						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707"/></svg>
+						<span style="font-weight:500;">简洁模式</span>
+						<span style="font-size:12px;color:var(--on-surface-variant);">隐藏负载均衡、防火墙高级配置等扩展功能</span>
+					</div>
+					<label class="toggle-switch">
+						<input type="checkbox" id="security-simple-mode-toggle"${simpleMode ? ' checked' : ''}>
+						<span class="toggle-slider"></span>
+					</label>
+				</div>
+			</div>
+
+			<div class="security-advanced-section" ${simpleMode ? 'style="display:none;"' : ''}>
+				${this._renderLoadBalancerPanel(lb, forceSecure)}
+			</div>
 
 			<div class="glass-card section-card">
 				<div class="section-card-header">
@@ -624,6 +641,7 @@ PicAPI.Security = {
 				</div>
 			</div>
 
+			<div class="security-advanced-section" ${simpleMode ? 'style="display:none;"' : ''}>
 			<div class="glass-card section-card">
 				<div class="section-card-header">
 					<div class="section-card-title">
@@ -634,6 +652,7 @@ PicAPI.Security = {
 				<div id="fw-config-panel">
 					${this._renderConfigPanel(config)}
 				</div>
+			</div>
 			</div>
 
 			<div class="glass-card section-card">
@@ -692,6 +711,27 @@ PicAPI.Security = {
 		this._bindLoadBalancerEvents();
 		this._startLbStatusPolling();
 		this._setLbUpdatedText();
+
+		// Bind simple mode toggle
+		const simpleModeToggle = document.getElementById('security-simple-mode-toggle');
+		if (simpleModeToggle) {
+			simpleModeToggle.addEventListener('change', () => {
+				const on = simpleModeToggle.checked;
+				localStorage.setItem('security_simple_mode', on ? '1' : '0');
+				const sections = container.querySelectorAll('.security-advanced-section');
+				sections.forEach(s => { s.style.display = on ? 'none' : ''; });
+				// 同步隐藏/显示侧边栏的高级导航项（如套餐卡密）
+				document.querySelectorAll('.nav-item-advanced').forEach(n => {
+					n.style.display = on ? 'none' : '';
+				});
+			});
+		}
+		// 初始化时同步侧边栏高级导航项的显示状态
+		if (simpleMode) {
+			document.querySelectorAll('.nav-item-advanced').forEach(n => {
+				n.style.display = 'none';
+			});
+		}
 	},
 
 	/**

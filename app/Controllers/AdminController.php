@@ -30,12 +30,23 @@ class AdminController extends Controller
     }
 
     /**
-     * 检查是否已登录
+     * 检查是否已登录（访问管理后台时自动恢复管理员身份）
      */
     private function checkAuth()
     {
         if (!isset($_SESSION['user_id'])) {
             $this->redirect('/imgadmin/login');
+            return;
+        }
+        // 模拟状态下访问管理后台页面：自动恢复管理员身份
+        if (!empty($_SESSION['impersonating']) && !empty($_SESSION['admin_id'])) {
+            Logger::info('管理后台自动恢复管理员身份: admin_id=' . $_SESSION['admin_id']);
+            $_SESSION['user_id'] = $_SESSION['admin_id'];
+            $_SESSION['username'] = $_SESSION['admin_username'];
+            $_SESSION['role'] = $_SESSION['admin_role'];
+            unset($_SESSION['admin_id'], $_SESSION['admin_username'], $_SESSION['admin_role'], $_SESSION['impersonating']);
+            $_SESSION['csrf_token'] = \App\Config\Security::generateToken();
+            $_SESSION['csrf_token_time'] = time();
         }
     }
 

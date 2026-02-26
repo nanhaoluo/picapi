@@ -62,10 +62,23 @@ class Plan extends Model
         $fields = [];
         $values = [];
         $allowed = ['name', 'slug', 'storage_limit', 'bandwidth_limit', 'upload_limit', 'api_limit', 'duration_days', 'is_active', 'sort_order'];
+        // INT NOT NULL columns: convert null to sensible defaults
+        $intDefaults = [
+            'storage_limit' => 1073741824,
+            'bandwidth_limit' => 10737418240,
+            'upload_limit' => 100,
+            'api_limit' => 1000,
+            'duration_days' => 0,
+            'sort_order' => 0,
+        ];
         foreach ($allowed as $key) {
             if (array_key_exists($key, $data)) {
+                $val = $data[$key];
+                if ($val === null && isset($intDefaults[$key])) {
+                    $val = $intDefaults[$key];
+                }
                 $fields[] = "`$key` = ?";
-                $values[] = $data[$key];
+                $values[] = $val;
             }
         }
         if (empty($fields)) return false;

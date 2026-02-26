@@ -14,7 +14,9 @@ class HomeController extends Controller
     public function index()
     {
         $userModel = new User();
-        $users = array_values(array_filter($userModel->getAll(1000, 0), function($u){ return !User::isAdmin($u); }));
+        $users = array_values(array_filter($userModel->getAll(1000, 0), function($u){
+            return !User::isAdmin($u) && ($u['show_in_home'] ?? 1);
+        }));
         if (isset($_GET['api']) && $_GET['api'] === 'true') {
             $list = array_map(function ($u) {
                 return [

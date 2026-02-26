@@ -112,10 +112,10 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 						<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
 					</svg>
 				</div>
-				<span class="nav-label">访问控制</span>
+				<span class="nav-label">安全中心</span>
 			</div>
 	
-			<div class="nav-item" data-view="quota">
+			<div class="nav-item nav-item-advanced" data-view="quota">
 				<div class="nav-icon">
 					<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 						<rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect>
@@ -333,31 +333,6 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 				</div>
 			</div>
 
-			<!-- Migration Management -->
-			<div class="glass-card section-card" id="migration-card">
-				<div class="section-card-header">
-					<div class="section-card-title">
-						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/></svg>
-						<h3>数据库迁移</h3>
-					</div>
-					<div style="display:flex;gap:8px;">
-						<button class="btn btn-sm" id="migration-refresh-btn">刷新</button>
-						<button class="btn btn-sm btn-primary" id="migration-run-btn">执行迁移</button>
-						<button class="btn btn-sm btn-danger" id="migration-rollback-btn">回滚上批</button>
-					</div>
-				</div>
-				<div class="table-container">
-					<table>
-						<thead>
-							<tr><th>迁移名称</th><th>状态</th><th>批次</th><th>执行时间</th><th>操作</th></tr>
-						</thead>
-						<tbody id="migration-tbody">
-							<tr><td colspan="5" style="text-align:center;padding:20px;color:var(--on-surface-variant);">加载中...</td></tr>
-						</tbody>
-					</table>
-				</div>
-			</div>
-
 			<!-- API Preview Cards -->
 			<div class="section-card-header" style="margin-bottom:16px;">
 				<div class="section-card-title">
@@ -389,7 +364,7 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 						<svg class="search-box-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
 						<input type="text" id="user-search" class="md-input search-box-input" placeholder="搜索分类...">
 					</div>
-					<button class="md-btn md-btn-outline" id="cleanup-deleted-users-btn" style="font-size:12px;padding:6px 12px;white-space:nowrap;">🗑️ 清理已注销用户</button>
+					<button class="md-btn md-btn-outline" id="cleanup-deleted-users-btn" style="font-size:12px;padding:6px 12px;white-space:nowrap;">清理过期数据</button>
 					</div>
 					<div id="batch-toolbar" style="display:none;padding:8px 12px;background:var(--md-primary-container,#e8def8);border-radius:8px;margin:8px 0;align-items:center;gap:8px;flex-wrap:wrap;">
 						<span id="batch-count" style="font-size:13px;font-weight:600;">已选 0 项</span>
@@ -399,10 +374,10 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 					<div class="table-container">
 						<table id="users-table">
 							<thead>
-								<tr><th style="width:32px;"><input type="checkbox" id="batch-select-all"></th><th>ID</th><th>分类名称</th><th>账号状态</th><th>自适应</th><th>安全模式</th><th class="mobile-hide">创建时间</th><th>操作</th></tr>
+								<tr><th style="width:32px;"><input type="checkbox" id="batch-select-all"></th><th>ID</th><th>分类名称</th><th>账号状态</th><th>套餐</th><th>自适应</th><th>安全模式</th><th>主页展示</th><th class="mobile-hide">创建时间</th><th>操作</th></tr>
 							</thead>
 						<tbody>
-							<tr><td colspan="8" style="text-align:center;padding:40px;">
+							<tr><td colspan="10" style="text-align:center;padding:40px;">
 								<div class="skeleton" style="width:120px;height:16px;margin:0 auto;border-radius:var(--radius-sm);"></div>
 							</td></tr>
 						</tbody>
@@ -474,10 +449,10 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 					<div class="table-container">
 						<table>
 							<thead>
-								<tr><th>名称</th><th>标识</th><th>存储</th><th>带宽/月</th><th>上传/日</th><th>API/日</th><th>天数</th><th>默认</th><th>操作</th></tr>
+								<tr><th>名称</th><th>标识</th><th>存储</th><th>带宽/月</th><th>上传/日</th><th>API/日</th><th>天数</th><th>订阅数</th><th>默认</th><th>操作</th></tr>
 							</thead>
 							<tbody id="plans-tbody">
-								<tr><td colspan="9" style="text-align:center;padding:20px;">加载中...</td></tr>
+								<tr><td colspan="10" style="text-align:center;padding:20px;">加载中...</td></tr>
 							</tbody>
 						</table>
 					</div>
@@ -533,13 +508,22 @@ $force_reset = $_SESSION['force_reset'] ?? false;
 							<input type="text" id="redeem-search" class="md-input" placeholder="搜索卡密..." style="width:160px;font-size:12px;">
 						</div>
 					</div>
+					<!-- 批量操作栏 -->
+					<div id="redeem-batch-bar" style="display:none;padding:8px 0;border-bottom:1px solid var(--outline-variant,#e0e0e0);margin-bottom:8px;">
+						<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+							<span style="font-size:13px;color:var(--on-surface-variant,#666);">已选 <strong id="redeem-selected-count">0</strong> 项</span>
+							<button class="btn btn-sm" id="redeem-batch-disable-btn" style="color:#f44336;border-color:#f44336;">批量禁用</button>
+							<button class="btn btn-sm btn-danger" id="redeem-batch-delete-btn">批量删除</button>
+							<button class="btn btn-sm" id="redeem-batch-cancel-btn" style="margin-left:auto;">取消选择</button>
+						</div>
+					</div>
 					<div class="table-container">
 						<table>
 							<thead>
-								<tr><th>卡密</th><th>套餐</th><th>状态</th><th>使用者</th><th>创建时间</th><th>操作</th></tr>
+								<tr><th style="width:36px;"><input type="checkbox" id="redeem-select-all" title="全选"></th><th>卡密</th><th>套餐</th><th>状态</th><th>使用者</th><th>创建时间</th><th>操作</th></tr>
 							</thead>
 							<tbody id="redeem-codes-tbody">
-								<tr><td colspan="6" style="text-align:center;padding:20px;">加载中...</td></tr>
+								<tr><td colspan="7" style="text-align:center;padding:20px;">加载中...</td></tr>
 							</tbody>
 						</table>
 					</div>
