@@ -172,7 +172,14 @@
             track.style.justifyContent = overflow ? 'flex-start' : 'center';
         }
         updateCarousel();
-        window.addEventListener('resize', updateCarousel);
+        let resizeFrame = 0;
+        window.addEventListener('resize', function() {
+            if (resizeFrame) return;
+            resizeFrame = requestAnimationFrame(function() {
+                resizeFrame = 0;
+                updateCarousel();
+            });
+        });
         prevBtn?.addEventListener('click', () => {
             const w = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--card-width')) || 380;
             track.scrollBy({ left: -(w + 16), behavior: 'smooth' });
@@ -218,11 +225,27 @@
         /**
          * 将 blob 设置到 img 元素，处理加载/错误
          */
+        function clearObjectUrl(container) {
+            const oldUrl = container.dataset.objectUrl;
+            if (oldUrl) {
+                URL.revokeObjectURL(oldUrl);
+                delete container.dataset.objectUrl;
+            }
+        }
+
+        function showEmpty(container, overlay) {
+            clearObjectUrl(container);
+            if (overlay) overlay.style.display = 'none';
+            container.innerHTML = emptyPlaceholder;
+        }
+
         function applyBlob(img, container, blob, overlay) {
             if (!img || !blob) return;
             const objUrl = URL.createObjectURL(blob);
             const probe = new Image();
             probe.onload = function() {
+                clearObjectUrl(container);
+                container.dataset.objectUrl = objUrl;
                 img.src = objUrl;
                 // 设置模糊背景
                 const bg = container.querySelector('.img-bg');
@@ -266,25 +289,75 @@
             });
         }
 
-        // 初始加载：所有卡片并发请求内部预览通道
-        document.querySelectorAll('.card-image-container').forEach(function(container) {
+        const previewQueue = [];
+        let activePreviewLoads = 0;
+        const MAX_PREVIEW_CONCURRENCY = 4;
+
+        function finishPreviewLoad(container) {
+            delete container.dataset.loading;
+            activePreviewLoads--;
+            drainPreviewQueue();
+        }
+
+        function loadPreview(container) {
+            if (container.dataset.loaded === '1' || container.dataset.loading === '1') {
+                finishPreviewLoad(container);
+                return;
+            }
+            container.dataset.loading = '1';
             const img = container.querySelector('img');
             const overlay = container.querySelector('.loading');
-            if (!img) return;
+            if (!img) {
+                finishPreviewLoad(container);
+                return;
+            }
             const baseUrl = container.dataset.preview || '';
             if (!baseUrl) {
-                container.innerHTML = emptyPlaceholder;
+                showEmpty(container, overlay);
+                finishPreviewLoad(container);
                 return;
             }
             fetchImage(baseUrl, 0).then(function(result) {
                 if (!result.ok || !result.blob) {
-                    if (overlay) overlay.style.display = 'none';
-                    container.innerHTML = emptyPlaceholder;
+                    showEmpty(container, overlay);
                     return;
                 }
                 applyBlob(img, container, result.blob, overlay);
+            }).finally(function() {
+                finishPreviewLoad(container);
             });
-        });
+        }
+
+        function drainPreviewQueue() {
+            while (activePreviewLoads < MAX_PREVIEW_CONCURRENCY && previewQueue.length > 0) {
+                activePreviewLoads++;
+                loadPreview(previewQueue.shift());
+            }
+        }
+
+        function enqueuePreview(container) {
+            if (container.dataset.queued === '1' || container.dataset.loaded === '1') return;
+            container.dataset.queued = '1';
+            previewQueue.push(container);
+            drainPreviewQueue();
+        }
+
+        const previewContainers = document.querySelectorAll('.card-image-container');
+        if ('IntersectionObserver' in window) {
+            const observer = new IntersectionObserver(function(entries) {
+                entries.forEach(function(entry) {
+                    if (!entry.isIntersecting) return;
+                    observer.unobserve(entry.target);
+                    enqueuePreview(entry.target);
+                });
+            }, { rootMargin: '160px' });
+
+            previewContainers.forEach(function(container) {
+                observer.observe(container);
+            });
+        } else {
+            previewContainers.forEach(enqueuePreview);
+        }
 
         // 点击刷新预览（事件委托，替代 inline onclick）
         document.addEventListener('click', function(e) {

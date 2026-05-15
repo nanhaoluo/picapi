@@ -144,14 +144,17 @@
 				this.ctx.fill();
 
 				// Draw connections
+				const linkDistance = this.config.linkDistance;
+				const linkDistanceSq = linkDistance * linkDistance;
 				for (let j = i + 1; j < this.particles.length; j++) {
 					const p2 = this.particles[j];
 					const dx = p.x - p2.x;
 					const dy = p.y - p2.y;
-					const dist = Math.sqrt(dx * dx + dy * dy);
+					const distSq = dx * dx + dy * dy;
 
-					if (dist < this.config.linkDistance) {
-						const opacity = (1 - dist / this.config.linkDistance) * Math.min(p.alpha, p2.alpha);
+					if (distSq < linkDistanceSq) {
+						const dist = Math.sqrt(distSq);
+						const opacity = (1 - dist / linkDistance) * Math.min(p.alpha, p2.alpha);
 						this.ctx.strokeStyle = this.config.linkColor;
 						this.ctx.globalAlpha = opacity;
 						this.ctx.lineWidth = 1;

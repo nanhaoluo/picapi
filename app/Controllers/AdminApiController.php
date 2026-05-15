@@ -1334,43 +1334,51 @@ class AdminApiController extends Controller
     public function getQueueTasks()
     {
         $dir = __DIR__ . '/../../storage/queue/tasks';
-        $items = [];
-        if (is_dir($dir)) {
-            $files = glob($dir . '/*.json') ?: [];
-            foreach ($files as $file) {
-                $raw = @file_get_contents($file);
-                $data = @json_decode($raw, true);
-                if (!is_array($data)) continue;
-                $payload = $data['payload'] ?? [];
-                $items[] = [
-                    'id' => $data['id'] ?? basename($file, '.json'),
-                    'status' => $data['status'] ?? 'unknown',
-                    'type' => $payload['type'] ?? ($data['type'] ?? null),
-                    'payload' => $payload,
-                    'attempts' => (int)($data['attempts'] ?? 0),
-                    'created_at' => (int)($data['created_at'] ?? filemtime($file)),
-                    'updated_at' => (int)($data['updated_at'] ?? filemtime($file)),
-                    'error' => $data['error'] ?? null,
-                    'result' => $data['result'] ?? null
-                ];
-            }
-        }
-        
         $status = isset($_GET['status']) ? trim((string)$_GET['status']) : '';
-        if ($status !== '') {
-            $items = array_values(array_filter($items, function($item) use ($status) {
-                return ($item['status'] ?? '') === $status;
-            }));
-        }
-        
-        usort($items, function($a, $b) {
-            return ($b['created_at'] ?? 0) <=> ($a['created_at'] ?? 0);
-        });
-        
         $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 50;
         if ($limit <= 0) $limit = 50;
         if ($limit > 200) $limit = 200;
-        
+
+        $items = [];
+        if (is_dir($dir)) {
+            foreach (new \DirectoryIterator($dir) as $fileInfo) {
+                if (!$fileInfo->isFile() || strtolower($fileInfo->getExtension()) !== 'json') continue;
+
+                $file = $fileInfo->getPathname();
+                $raw = @file_get_contents($file);
+                $data = @json_decode($raw, true);
+                if (!is_array($data)) continue;
+
+                $itemStatus = $data['status'] ?? 'unknown';
+                if ($status !== '' && $itemStatus !== $status) continue;
+
+                $payload = $data['payload'] ?? [];
+                $mtime = $fileInfo->getMTime();
+                $items[] = [
+                    'id' => $data['id'] ?? $fileInfo->getBasename('.json'),
+                    'status' => $itemStatus,
+                    'type' => $payload['type'] ?? ($data['type'] ?? null),
+                    'payload' => $payload,
+                    'attempts' => (int)($data['attempts'] ?? 0),
+                    'created_at' => (int)($data['created_at'] ?? $mtime),
+                    'updated_at' => (int)($data['updated_at'] ?? $mtime),
+                    'error' => $data['error'] ?? null,
+                    'result' => $data['result'] ?? null
+                ];
+
+                if (count($items) > $limit * 2) {
+                    usort($items, function($a, $b) {
+                        return ($b['created_at'] ?? 0) <=> ($a['created_at'] ?? 0);
+                    });
+                    $items = array_slice($items, 0, $limit);
+                }
+            }
+        }
+
+        usort($items, function($a, $b) {
+            return ($b['created_at'] ?? 0) <=> ($a['created_at'] ?? 0);
+        });
+
         $this->json(['items' => array_slice($items, 0, $limit)]);
     }
 
@@ -1460,20 +1468,16 @@ class AdminApiController extends Controller
             $created = [];
             $errors = [];
             $invalids = [];
-            $walk = function($d) use (&$walk) {
-                $res = [];
-                $items = @scandir($d) ?: [];
-                foreach ($items as $it) {
-                    if ($it === '.' || $it === '..') continue;
-                    $p = $d . DIRECTORY_SEPARATOR . $it;
-                    if (is_dir($p)) { $res = array_merge($res, $walk($p)); }
-                    else { $res[] = $p; }
-                }
-                return $res;
-            };
-            $filesAll = $walk($base);
+            $userModel = new User();
+            $imgModel = new Image();
+            $userIdCache = [];
+            $defaultUsername = $this->defaultUsername();
+            $defaultUserId = $this->defaultUserId();
+            $filesTotal = 0;
+            $filesAll = $this->iterateFiles($base);
             $stat = ['jpg'=>0,'jpeg'=>0,'png'=>0,'gif'=>0,'webp'=>0,'other'=>0];
             foreach ($filesAll as $fp) {
+                $filesTotal++;
                 $f = basename($fp);
                 $ext = strtolower(pathinfo($fp, PATHINFO_EXTENSION));
                 if (isset($stat[$ext])) { $stat[$ext]++; } else { $stat['other']++; }
@@ -1484,23 +1488,26 @@ class AdminApiController extends Controller
                 if ($username) { $u = $username; }
                 else {
                     if (count($parts) >= 2 && in_array(strtolower($parts[1]), ['pc','mobile'])) { $u = $parts[0]; $t = strtolower($parts[1]); }
-                    else if (count($parts) >= 1 && in_array(strtolower($parts[0]), ['pc','mobile'])) { $u = $this->defaultUsername(); $t = strtolower($parts[0]); }
+                    else if (count($parts) >= 1 && in_array(strtolower($parts[0]), ['pc','mobile'])) { $u = $defaultUsername; $t = strtolower($parts[0]); }
                     else if (count($parts) >= 1) { $u = $parts[0]; }
                 }
                 $info = @getimagesize($fp);
                 $w = $info[0] ?? 0;
                 $h = $info[1] ?? 0;
                 $t = $forceType ?: ($t ?: (($w > $h) ? 'pc' : 'mobile'));
-                $userModel = new User();
-                $userRow = $u ? $userModel->findByUsername($u) : null;
-                $userId = $userRow['id'] ?? $this->defaultUserId();
+                $finalUsername = $u ?: $defaultUsername;
+                if ($u && !array_key_exists($u, $userIdCache)) {
+                    $userRow = $userModel->findByUsername($u);
+                    $userIdCache[$u] = $userRow['id'] ?? $defaultUserId;
+                }
+                $userId = $u ? $userIdCache[$u] : $defaultUserId;
                 if ($ext === 'webp') {
                     $name = pathinfo($f, PATHINFO_FILENAME);
                     $hash = preg_match('/^[a-f0-9]{64}$/i', $name) ? strtolower($name) : (@hash_file('sha256', $fp) ?: (is_readable($fp) ? hash('sha256', @file_get_contents($fp)) : $genHash()));
                     $hash = strtolower($hash);
-                    $outDir = $base . DIRECTORY_SEPARATOR . ($u ?: $this->defaultUsername()) . DIRECTORY_SEPARATOR . $t;
+                    $outDir = $base . DIRECTORY_SEPARATOR . $finalUsername . DIRECTORY_SEPARATOR . $t;
                     [$okOut, $errOut] = $this->ensureUploadDirWritable($outDir);
-                    if (!$okOut) { \App\Core\Logger::error('目录不可写: ' . json_encode($errOut)); $errors[] = ['username' => ($u ?: $this->defaultUsername()), 'type' => $t, 'file' => $f, 'reason' => '目录不可写']; continue; }
+                    if (!$okOut) { \App\Core\Logger::error('目录不可写: ' . json_encode($errOut)); $errors[] = ['username' => $finalUsername, 'type' => $t, 'file' => $f, 'reason' => '目录不可写']; continue; }
                     $targetWebp = $outDir . DIRECTORY_SEPARATOR . $hash . '.webp';
                     if (strtolower($name) !== $hash || dirname($fp) !== $outDir) {
                         if (!@rename($fp, $targetWebp)) { @copy($fp, $targetWebp); if (file_exists($targetWebp)) { @unlink($fp); } }
@@ -1514,7 +1521,7 @@ class AdminApiController extends Controller
                     if ($userId) {
                         $imgModel = new Image();
                         $exists = $imgModel->findByHash($hash);
-                        if (!$exists) { $imgModel->create($userId, $t, $hash, $hash . '.webp', 'image/webp', $size); $created[] = ['username' => ($u ?: $this->defaultUsername()), 'type' => $t, 'hash' => $hash]; }
+                        if (!$exists) { $imgModel->create($userId, $t, $hash, $hash . '.webp', 'image/webp', $size); $created[] = ['username' => $finalUsername, 'type' => $t, 'hash' => $hash]; }
                     }
                     continue;
                 }
@@ -1523,9 +1530,9 @@ class AdminApiController extends Controller
                     $origSize = @filesize($fp) ?: 0;
                     $hash = @hash_file('sha256', $fp) ?: (is_readable($fp) ? hash('sha256', @file_get_contents($fp)) : $genHash());
                     $hash = strtolower($hash);
-                    $outDir = $base . DIRECTORY_SEPARATOR . ($u ?: $this->defaultUsername()) . DIRECTORY_SEPARATOR . $t;
+                    $outDir = $base . DIRECTORY_SEPARATOR . $finalUsername . DIRECTORY_SEPARATOR . $t;
                     [$okOut2, $errOut2] = $this->ensureUploadDirWritable($outDir);
-                    if (!$okOut2) { \App\Core\Logger::error('目录不可写: ' . json_encode($errOut2)); $errors[] = ['username' => ($u ?: $this->defaultUsername()), 'type' => $t, 'file' => $f, 'reason' => '目录不可写']; continue; }
+                    if (!$okOut2) { \App\Core\Logger::error('目录不可写: ' . json_encode($errOut2)); $errors[] = ['username' => $finalUsername, 'type' => $t, 'file' => $f, 'reason' => '目录不可写']; continue; }
                     $targetWebp = $outDir . DIRECTORY_SEPARATOR . $hash . '.webp';
                     $ok = $this->convertToWebP($fp, $targetWebp, $mime);
                     if ($ok && file_exists($targetWebp)) {
@@ -1535,23 +1542,23 @@ class AdminApiController extends Controller
                         $this->ensureUploadDirWritable($thumbDir);
                         $thumbPath = $thumbDir . '/' . $hash . '.webp';
                         if (!file_exists($thumbPath) && file_exists($targetWebp)) { $this->generateThumbWebP($targetWebp, $thumbPath, 320); }
-                        $compressed[] = ['username' => ($u ?: $this->defaultUsername()), 'type' => $t, 'file' => $f, 'hash' => $hash, 'webp' => basename($targetWebp), 'orig_bytes' => $origSize, 'webp_bytes' => $newSize];
+                        $compressed[] = ['username' => $finalUsername, 'type' => $t, 'file' => $f, 'hash' => $hash, 'webp' => basename($targetWebp), 'orig_bytes' => $origSize, 'webp_bytes' => $newSize];
                         if ($userId) {
                             $imgModel = new Image();
                             $exists = $imgModel->findByHash($hash);
-                            if (!$exists) { $imgModel->create($userId, $t, $hash, $hash . '.webp', $mime, $newSize); $created[] = ['username' => ($u ?: $this->defaultUsername()), 'type' => $t, 'hash' => $hash]; }
+                            if (!$exists) { $imgModel->create($userId, $t, $hash, $hash . '.webp', $mime, $newSize); $created[] = ['username' => $finalUsername, 'type' => $t, 'hash' => $hash]; }
                         }
                     } else {
-                        $errors[] = ['username' => ($u ?: $this->defaultUsername()), 'type' => $t, 'file' => $f, 'reason' => '转换失败'];
+                        $errors[] = ['username' => $finalUsername, 'type' => $t, 'file' => $f, 'reason' => '转换失败'];
                         \App\Core\Logger::error('转换失败: ' . $fp . ' -> ' . $targetWebp);
                     }
                 } else {
                     if ($ext !== 'webp' && $ext !== 'url') {
-                        $invalids[] = ['username' => ($u ?: $this->defaultUsername()), 'relpath' => $rel, 'bytes' => (int) @filesize($fp)];
+                        $invalids[] = ['username' => $finalUsername, 'relpath' => $rel, 'bytes' => (int) @filesize($fp)];
                     }
                 }
             }
-            \App\Core\Logger::info('扫描完成: total=' . count($filesAll) . ' jpg=' . $stat['jpg'] . ' jpeg=' . $stat['jpeg'] . ' png=' . $stat['png'] . ' gif=' . $stat['gif'] . ' webp=' . $stat['webp'] . ' other=' . $stat['other'] . ' compressed=' . count($compressed) . ' created=' . count($created) . ' errors=' . count($errors) . ' invalids=' . count($invalids));
+            \App\Core\Logger::info('扫描完成: total=' . $filesTotal . ' jpg=' . $stat['jpg'] . ' jpeg=' . $stat['jpeg'] . ' png=' . $stat['png'] . ' gif=' . $stat['gif'] . ' webp=' . $stat['webp'] . ' other=' . $stat['other'] . ' compressed=' . count($compressed) . ' created=' . count($created) . ' errors=' . count($errors) . ' invalids=' . count($invalids));
             $resp = ['compressed_count' => count($compressed), 'created_count' => count($created), 'errors_count' => count($errors), 'invalids_count' => count($invalids), 'compressed' => $compressed, 'created' => $created, 'errors' => $errors, 'invalids' => $invalids];
             if (count($errors) > 0) { $this->json($resp, 400); } else { $this->json($resp); }
         } catch (\Throwable $e) {
@@ -1838,19 +1845,12 @@ class AdminApiController extends Controller
 
             // Phase 2: Filesystem Scan - Conversion & Renaming & Registration
             // 扫描文件系统：转换非WebP，哈希重命名，补全数据库记录
-            $walk = function($d) use (&$walk) { 
-                $res = []; 
-                foreach (@scandir($d) ?: [] as $it) { 
-                    if ($it === '.' || $it === '..') continue; 
-                    $p = $d . DIRECTORY_SEPARATOR . $it; 
-                    if (is_dir($p)) { $res = array_merge($res, $walk($p)); } 
-                    else { $res[] = $p; } 
-                } 
-                return $res; 
-            };
-            
-            $filesAll = $walk($base);
+            $filesAll = $this->iterateFiles($base);
             $genHash = function() { return bin2hex(random_bytes(32)); };
+            $userModel = new User();
+            $userIdCache = [];
+            $defaultUsername = $this->defaultUsername();
+            $defaultUserId = $this->defaultUserId();
 
             foreach ($filesAll as $fp) {
                 $fp = realpath($fp) ?: $fp; // 规范化文件路径
@@ -1875,9 +1875,9 @@ class AdminApiController extends Controller
                     $u = $parts[0]; 
                     $t = strtolower($parts[1]); 
                 }
-                else if (count($parts) >= 1 && in_array(strtolower($parts[0]), ['pc','mobile'])) { 
-                    $u = $this->defaultUsername(); 
-                    $t = strtolower($parts[0]); 
+                else if (count($parts) >= 1 && in_array(strtolower($parts[0]), ['pc','mobile'])) {
+                    $u = $defaultUsername;
+                    $t = strtolower($parts[0]);
                 }
                 else if (count($parts) >= 1) { 
                     $u = $parts[0]; 
@@ -1888,15 +1888,16 @@ class AdminApiController extends Controller
                 $t = $t ?: (($w > $h) ? 'pc' : 'mobile');
                 $currentSize = filesize($fp) ?: 0;
                 
-                $userModel = new User();
-                $userRow = $u ? $userModel->findByUsername($u) : null;
-                $userId = $userRow['id'] ?? $this->defaultUserId();
-                $finalUsername = $u ?: $this->defaultUsername();
+                $finalUsername = $u ?: $defaultUsername;
+                if ($u && !array_key_exists($u, $userIdCache)) {
+                    $userRow = $userModel->findByUsername($u);
+                    $userIdCache[$u] = $userRow['id'] ?? $defaultUserId;
+                }
+                $userId = $u ? $userIdCache[$u] : $defaultUserId;
 
                 // 1. Calculate Hash & Process
-                $fileContent = @file_get_contents($fp);
-                if ($fileContent === false) continue;
-                
+                if (!is_readable($fp)) continue;
+
                 // Determine processing strategy based on extension
                 $isWebP = ($ext === 'webp');
                 $isImage = in_array($ext, ['jpg','jpeg','png','gif']);
@@ -1915,8 +1916,8 @@ class AdminApiController extends Controller
                         Logger::info("使用文件名中的哈希: $hash");
                     } else {
                         // 否则重新计算哈希
-                        $hash = hash('sha256', $fileContent);
-                        $hash = strtolower($hash);
+                        $hash = strtolower((string) @hash_file('sha256', $fp));
+                        if ($hash === '') continue;
                         Logger::info("文件名非哈希格式，重新计算: $hash");
                     }
                     
@@ -2065,6 +2066,20 @@ class AdminApiController extends Controller
         } catch (\Throwable $e) {
             \App\Core\Logger::error('刷新失败: ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
             $this->json(['error' => '刷新失败', 'details' => $e->getMessage()], 500);
+        }
+    }
+
+    private function iterateFiles(string $dir): \Generator
+    {
+        if (!is_dir($dir)) return;
+        foreach (@scandir($dir) ?: [] as $item) {
+            if ($item === '.' || $item === '..') continue;
+            $path = $dir . DIRECTORY_SEPARATOR . $item;
+            if (is_dir($path)) {
+                yield from $this->iterateFiles($path);
+            } elseif (is_file($path)) {
+                yield $path;
+            }
         }
     }
 
@@ -2374,7 +2389,10 @@ class AdminApiController extends Controller
         }
 
         // 3. 尝试 CLI (cwebp/dwebp) - 适用于大图或 GD 内存不足的情况
-        $execAvailable = function_exists('exec') && !in_array('exec', array_map('trim', explode(',', ini_get('disable_functions'))));
+        static $execAvailable = null;
+        if ($execAvailable === null) {
+            $execAvailable = function_exists('exec') && !in_array('exec', array_map('trim', explode(',', ini_get('disable_functions'))));
+        }
         if ($execAvailable) {
             if ($this->generateThumbCLI($sourceWebp, $thumbWebp, $maxW, $srcMime)) {
                 return true;
@@ -2905,8 +2923,9 @@ class AdminApiController extends Controller
             
             $oversizedFiles = [];
             $enqueuedCount = 0;
-            
-            $this->scanDirectoryForOversized($uploadsDir, $maxSize, $oversizedFiles, $enqueuedCount, $queue);
+            $queuedHashes = $this->getQueuedCompressionHashes();
+
+            $this->scanDirectoryForOversized($uploadsDir, $maxSize, $oversizedFiles, $enqueuedCount, $queue, $queuedHashes);
             
             Logger::info("扫描完成: 发现 " . count($oversizedFiles) . " 个超大文件，已加入队列 $enqueuedCount 个");
             
@@ -2922,80 +2941,71 @@ class AdminApiController extends Controller
         }
     }
 
-    private function scanDirectoryForOversized($dir, $maxSize, &$oversizedFiles, &$enqueuedCount, $queue)
+    private function scanDirectoryForOversized($dir, $maxSize, &$oversizedFiles, &$enqueuedCount, $queue, array &$queuedHashes)
     {
         if (!is_dir($dir)) {
             return;
         }
-        
-        $items = @scandir($dir);
-        if (!$items) return;
-        
-        foreach ($items as $item) {
-            if ($item === '.' || $item === '..' || $item === 'temp') {
+
+        foreach ($this->iterateFiles($dir) as $path) {
+            if (strtolower(pathinfo($path, PATHINFO_EXTENSION)) !== 'webp') {
                 continue;
             }
-            
-            $path = $dir . DIRECTORY_SEPARATOR . $item;
-            
-            if (is_dir($path)) {
-                $this->scanDirectoryForOversized($path, $maxSize, $oversizedFiles, $enqueuedCount, $queue);
-            } elseif (is_file($path) && strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'webp') {
-                $size = filesize($path);
-                
-                if ($size > $maxSize) {
-                    $pathParts = explode(DIRECTORY_SEPARATOR, $path);
-                    $filename = array_pop($pathParts);
-                    $type = array_pop($pathParts);
-                    $username = array_pop($pathParts);
-                    
-                    $hash = pathinfo($filename, PATHINFO_FILENAME);
-                    
-                    $oversizedFiles[] = [
-                        'path' => str_replace(__DIR__ . '/../../public', '', $path),
-                        'size' => $size,
-                        'size_kb' => round($size / 1024, 2),
-                        'hash' => $hash
-                    ];
-                    
-                    // 检查是否已在队列中
-                    $alreadyQueued = $this->isInQueue($queue, $hash);
-                    
-                    if (!$alreadyQueued) {
-                        $queue->push([
-                            'action' => 'compress',
-                            'file' => $path,
-                            'hash' => $hash,
-                            'username' => $username,
-                            'type' => $type,
-                            'target_size' => $maxSize
-                        ]);
-                        
-                        $enqueuedCount++;
-                    }
-                }
+
+            $size = filesize($path);
+            if ($size <= $maxSize) {
+                continue;
+            }
+
+            $pathParts = explode(DIRECTORY_SEPARATOR, $path);
+            $filename = array_pop($pathParts);
+            $type = array_pop($pathParts);
+            $username = array_pop($pathParts);
+            $hash = pathinfo($filename, PATHINFO_FILENAME);
+
+            $oversizedFiles[] = [
+                'path' => str_replace(__DIR__ . '/../../public', '', $path),
+                'size' => $size,
+                'size_kb' => round($size / 1024, 2),
+                'hash' => $hash
+            ];
+
+            if (!isset($queuedHashes[$hash])) {
+                $queue->push([
+                    'action' => 'compress',
+                    'file' => $path,
+                    'hash' => $hash,
+                    'username' => $username,
+                    'type' => $type,
+                    'target_size' => $maxSize
+                ]);
+
+                $queuedHashes[$hash] = true;
+                $enqueuedCount++;
             }
         }
     }
 
-    private function isInQueue($queue, $hash)
+    private function getQueuedCompressionHashes(): array
     {
         $queueDir = __DIR__ . '/../../storage/queue/compression';
         if (!is_dir($queueDir)) {
             return false;
         }
-        
-        $queueFiles = glob($queueDir . '/*.json');
-        foreach ($queueFiles as $qf) {
-            $jobData = @json_decode(file_get_contents($qf), true);
-            if (isset($jobData['payload']['hash']) && $jobData['payload']['hash'] === $hash) {
-                if ($jobData['status'] === 'queued' || $jobData['status'] === 'processing') {
-                    return true;
-                }
+
+        $hashes = [];
+        foreach (new \DirectoryIterator($queueDir) as $fileInfo) {
+            if (!$fileInfo->isFile() || strtolower($fileInfo->getExtension()) !== 'json') continue;
+            $jobData = @json_decode((string) @file_get_contents($fileInfo->getPathname()), true);
+            if (!is_array($jobData)) continue;
+            $status = $jobData['status'] ?? '';
+            $hash = $jobData['payload']['hash'] ?? null;
+            if ($hash && ($status === 'queued' || $status === 'processing')) {
+                $hashes[$hash] = true;
             }
         }
-        
-        return false;
+
+        return $hashes;
     }
 
     /**

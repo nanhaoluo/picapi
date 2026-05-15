@@ -20,6 +20,7 @@
 		serverPublicKey: null,
 		hmacKey: null,
 		_initialized: false,
+		_fingerprintPromise: null,
 
 		/**
 		 * Initialize crypto module - perform key exchange
@@ -243,42 +244,70 @@
 		 * @returns {Promise<string>} SHA-256 hex hash
 		 */
 		async getFingerprint() {
+			if (this._fingerprintPromise) {
+				return this._fingerprintPromise;
+			}
+
+			this._fingerprintPromise = (async () => {
+				try {
+					const cached = this._getCachedFingerprint();
+					if (cached) return cached;
+
+					const components = [
+						screen.width + 'x' + screen.height,
+						screen.availWidth + 'x' + screen.availHeight,
+						screen.colorDepth || 0,
+						window.devicePixelRatio || 1,
+						Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+						navigator.language || '',
+						navigator.languages ? navigator.languages.join(',') : '',
+						navigator.platform || '',
+						navigator.hardwareConcurrency || 'unknown',
+						navigator.deviceMemory || 'unknown',
+						navigator.maxTouchPoints || 0,
+						navigator.vendor || '',
+					];
+
+					components.push(this._canvasFingerprint());
+					components.push(this._webglFingerprint());
+					components.push(this._audioFingerprint());
+					components.push(this._fontFingerprint());
+
+					const raw = components.join('|');
+					const encoded = new TextEncoder().encode(raw);
+					const hash = await crypto.subtle.digest('SHA-256', encoded);
+					const fingerprint = this._toHex(new Uint8Array(hash));
+					this._setCachedFingerprint(fingerprint);
+					return fingerprint;
+				} catch (err) {
+					console.error('Crypto.getFingerprint failed:', err);
+					this._fingerprintPromise = null;
+					return '';
+				}
+			})();
+
+			return this._fingerprintPromise;
+		},
+
+		_getCachedFingerprint() {
 			try {
-				const components = [
-					screen.width + 'x' + screen.height,
-					screen.availWidth + 'x' + screen.availHeight,
-					screen.colorDepth || 0,
-					window.devicePixelRatio || 1,
-					Intl.DateTimeFormat().resolvedOptions().timeZone || '',
-					navigator.language || '',
-					navigator.languages ? navigator.languages.join(',') : '',
-					navigator.platform || '',
-					navigator.hardwareConcurrency || 'unknown',
-					navigator.deviceMemory || 'unknown',
-					navigator.maxTouchPoints || 0,
-					navigator.vendor || '',
-				];
-
-				// Canvas fingerprint
-				components.push(this._canvasFingerprint());
-
-				// WebGL fingerprint
-				components.push(this._webglFingerprint());
-
-				// Audio fingerprint
-				components.push(this._audioFingerprint());
-
-				// Font detection
-				components.push(this._fontFingerprint());
-
-				const raw = components.join('|');
-				const encoded = new TextEncoder().encode(raw);
-				const hash = await crypto.subtle.digest('SHA-256', encoded);
-				return this._toHex(new Uint8Array(hash));
-			} catch (err) {
-				console.error('Crypto.getFingerprint failed:', err);
+				const raw = sessionStorage.getItem('picapi_fp_cache');
+				if (!raw) return '';
+				const cached = JSON.parse(raw);
+				if (!cached || cached.expires < Date.now()) return '';
+				return cached.value || '';
+			} catch (e) {
 				return '';
 			}
+		},
+
+		_setCachedFingerprint(value) {
+			try {
+				sessionStorage.setItem('picapi_fp_cache', JSON.stringify({
+					value,
+					expires: Date.now() + 10 * 60 * 1000,
+				}));
+			} catch (e) {}
 		},
 
 		/**
