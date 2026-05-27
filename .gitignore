@@ -1,0 +1,60 @@
+# Local secrets and machine-specific configuration
+.env
+.env.*
+!.env.example
+.vscode/sftp.json
+.claude/settings.local.json
+.codex-runtime/
+
+# Dependencies and build output
+/vendor/
+/node_modules/
+/dist/
+/build/
+public/assets/dist/
+
+# Runtime logs and caches
+.phpunit.cache/
+vendor/bin/.phpunit.result.cache
+log/*.log
+storage/.secret_key
+storage/.installed
+storage/.last_*
+storage/config.php
+storage/cache/*
+storage/crypto/*
+storage/database/*
+storage/firewall/*
+storage/tokens/*
+
+# Keep runtime directory placeholders and rules
+!storage/cache/.gitignore
+!storage/cache/.gitkeep
+!storage/cache/.htaccess
+!storage/crypto/.gitignore
+!storage/crypto/.gitkeep
+!storage/crypto/.htaccess
+!storage/database/.gitignore
+!storage/database/.gitkeep
+!storage/database/.htaccess
+!storage/firewall/.gitignore
+!storage/firewall/.gitkeep
+!storage/firewall/.htaccess
+!storage/firewall/banned_ips.json
+!storage/tokens/.gitignore
+!storage/tokens/.gitkeep
+!storage/tokens/.htaccess
+
+# Generated images and uploads
+public/temp/*
+public/uploads/*
+!public/temp/.gitignore
+!public/temp/.gitkeep
+!public/temp/.htaccess
+!public/uploads/.gitignore
+!public/uploads/.gitkeep
+!public/uploads/.htaccess
+
+# Local learning logs
+.learnings/*
+!.learnings/.gitignore
