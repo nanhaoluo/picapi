@@ -1,5 +1,5 @@
 /**
- * PicAPI Admin V2 - Theme Engine
+ * PicAPI Admin - Theme Engine
  * Handles light/dark mode switching and persistence
  * Requirements: 2.1, 2.2, 2.3, 2.4
  */

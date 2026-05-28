@@ -135,6 +135,14 @@ class Logger
 
     public static function error($message, $context = []): void
     {
+        if (
+            PHP_SAPI === 'cli'
+            && isset($context['file'])
+            && preg_match('#[\\\\/]tests[\\\\/]#', (string)$context['file']) === 1
+        ) {
+            return;
+        }
+
         $contextStr = $context ? ' ' . json_encode($context, JSON_UNESCAPED_UNICODE) : '';
         self::log($message . $contextStr, 'ERROR');
     }

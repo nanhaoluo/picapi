@@ -1,5 +1,5 @@
 /**
- * PicAPI Admin V2 - Crypto Module
+ * PicAPI Admin - Crypto Module
  * AES-256-GCM encryption, RSA-OAEP key wrapping, HMAC signing, fingerprinting
  * Requirements: 11.1, 11.3, 11.4, 11.5, 11.6, 11.10
  */
@@ -19,14 +19,35 @@
 		sessionKey: null,
 		serverPublicKey: null,
 		hmacKey: null,
+		deviceKeyPair: null,
+		deviceId: '',
 		_initialized: false,
+		_initPromise: null,
 		_fingerprintPromise: null,
+		_fingerprintDetailsPromise: null,
 
 		/**
 		 * Initialize crypto module - perform key exchange
 		 * @returns {Promise<boolean>}
 		 */
 		async init() {
+			if (this._initialized) return true;
+			if (this._initPromise) return this._initPromise;
+
+			this._initPromise = this._init();
+			const ok = await this._initPromise;
+			if (!ok) {
+				this._initPromise = null;
+			}
+			return ok;
+		},
+
+		async ensureReady() {
+			if (this._initialized) return true;
+			return this.init();
+		},
+
+		async _init() {
 			let retries = 0;
 
 			while (retries < MAX_INIT_RETRIES) {
@@ -69,6 +90,7 @@
 					// Step 4: Wrap AES key with RSA and send to server
 					const wrappedKey = await this.wrapKey(this.sessionKey);
 					const wrappedHmac = await this._exportHmacKey();
+					await this.ensureDeviceCertificate();
 
 					const sessionResp = await fetch(SESSION_URL, {
 						method: 'POST',
@@ -87,7 +109,9 @@
 					}
 
 					this._initialized = true;
-					console.log('Crypto module initialized');
+					if (window.PicAPI?.State?.debug === true) {
+						console.debug('Crypto module initialized');
+					}
 					return true;
 
 				} catch (err) {
@@ -287,6 +311,194 @@
 			})();
 
 			return this._fingerprintPromise;
+		},
+
+		async getFingerprintDetails() {
+			if (this._fingerprintDetailsPromise) {
+				return this._fingerprintDetailsPromise;
+			}
+
+			this._fingerprintDetailsPromise = (async () => {
+				const browser = this._detectBrowser();
+				const components = this._collectFingerprintComponents();
+				const raw = Object.keys(components)
+					.sort()
+					.map((key) => key + '=' + components[key])
+					.join('|');
+				let hash = '';
+				try {
+					const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+					hash = this._toHex(new Uint8Array(digest));
+				} catch (e) {
+					hash = await this.getFingerprint();
+				}
+
+				return {
+					hash: hash,
+					browser: browser,
+					components: components,
+					raw: raw
+				};
+			})();
+
+			return this._fingerprintDetailsPromise;
+		},
+
+		_collectFingerprintComponents() {
+			return {
+				screen: screen.width + 'x' + screen.height,
+				availableScreen: screen.availWidth + 'x' + screen.availHeight,
+				colorDepth: String(screen.colorDepth || 0),
+				devicePixelRatio: String(window.devicePixelRatio || 1),
+				timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+				language: navigator.language || '',
+				languages: navigator.languages ? navigator.languages.join(',') : '',
+				platform: navigator.platform || '',
+				hardwareConcurrency: String(navigator.hardwareConcurrency || 'unknown'),
+				deviceMemory: String(navigator.deviceMemory || 'unknown'),
+				maxTouchPoints: String(navigator.maxTouchPoints || 0),
+				vendor: navigator.vendor || '',
+				userAgent: navigator.userAgent || '',
+				canvas: this._canvasFingerprint(),
+				webgl: this._webglFingerprint(),
+				audio: this._audioFingerprint(),
+				fonts: this._fontFingerprint()
+			};
+		},
+
+		_detectBrowser() {
+			const ua = navigator.userAgent || '';
+			const brands = navigator.userAgentData?.brands || [];
+			const brandText = brands.map((b) => b.brand + ' ' + b.version).join(', ');
+
+			let name = 'Unknown';
+			let version = '';
+			if (/Edg\/([\d.]+)/.test(ua)) {
+				name = 'Microsoft Edge';
+				version = RegExp.$1;
+			} else if (/OPR\/([\d.]+)/.test(ua)) {
+				name = 'Opera';
+				version = RegExp.$1;
+			} else if (/Firefox\/([\d.]+)/.test(ua)) {
+				name = 'Firefox';
+				version = RegExp.$1;
+			} else if (/Chrome\/([\d.]+)/.test(ua) && !/Chromium/.test(ua)) {
+				name = 'Chrome';
+				version = RegExp.$1;
+			} else if (/Version\/([\d.]+).*Safari/.test(ua)) {
+				name = 'Safari';
+				version = RegExp.$1;
+			} else if (/Chromium\/([\d.]+)/.test(ua)) {
+				name = 'Chromium';
+				version = RegExp.$1;
+			}
+
+			return {
+				name: name,
+				version: version,
+				engine: /AppleWebKit/.test(ua) ? 'Blink/WebKit' : (/Gecko\//.test(ua) ? 'Gecko' : 'Unknown'),
+				brands: brandText,
+				userAgent: ua
+			};
+		},
+
+		async ensureDeviceCertificate() {
+			const stored = await this._loadDeviceKeyPair();
+			if (stored) {
+				this.deviceKeyPair = stored.keyPair;
+				this.deviceId = stored.deviceId;
+				return stored;
+			}
+
+			const keyPair = await crypto.subtle.generateKey(
+				{ name: 'ECDSA', namedCurve: 'P-256' },
+				true,
+				['sign', 'verify']
+			);
+			const publicSpki = await crypto.subtle.exportKey('spki', keyPair.publicKey);
+			const privateJwk = await crypto.subtle.exportKey('jwk', keyPair.privateKey);
+			const publicPem = this._spkiToPem(new Uint8Array(publicSpki));
+			const digest = await crypto.subtle.digest('SHA-256', publicSpki);
+			const deviceId = this._toHex(new Uint8Array(digest));
+			try {
+				localStorage.setItem('picapi_device_cert_v1', JSON.stringify({
+					deviceId: deviceId,
+					privateJwk: privateJwk,
+					publicPem: publicPem
+				}));
+			} catch (e) {}
+			this.deviceKeyPair = keyPair;
+			this.deviceId = deviceId;
+			return { keyPair, deviceId, publicPem };
+		},
+
+		async getDeviceCertificatePayload() {
+			const cert = await this.ensureDeviceCertificate();
+			return {
+				device_id: cert.deviceId,
+				public_key: cert.publicPem,
+				algorithm: 'ECDSA-P256-SHA256'
+			};
+		},
+
+		async signDeviceRequest(method, url, timestamp, body) {
+			const cert = await this.ensureDeviceCertificate();
+			const bodyHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body || ''));
+			const message = [method || 'POST', url || '', timestamp || '', cert.deviceId, this._toHex(new Uint8Array(bodyHash))].join('\n');
+			const sig = await crypto.subtle.sign(
+				{ name: 'ECDSA', hash: 'SHA-256' },
+				cert.keyPair.privateKey,
+				new TextEncoder().encode(message)
+			);
+			return {
+				deviceId: cert.deviceId,
+				signature: this._toBase64(new Uint8Array(sig))
+			};
+		},
+
+		async _loadDeviceKeyPair() {
+			try {
+				const raw = localStorage.getItem('picapi_device_cert_v1');
+				if (!raw) return null;
+				const stored = JSON.parse(raw);
+				if (!stored?.deviceId || !stored?.privateJwk || !stored?.publicPem) return null;
+				const privateKey = await crypto.subtle.importKey(
+					'jwk',
+					stored.privateJwk,
+					{ name: 'ECDSA', namedCurve: 'P-256' },
+					true,
+					['sign']
+				);
+				const publicKey = await this._importEcdsaPublicKey(stored.publicPem);
+				return {
+					deviceId: stored.deviceId,
+					publicPem: stored.publicPem,
+					keyPair: { privateKey, publicKey }
+				};
+			} catch (e) {
+				return null;
+			}
+		},
+
+		async _importEcdsaPublicKey(pem) {
+			const body = pem.replace(/-----BEGIN PUBLIC KEY-----/, '').replace(/-----END PUBLIC KEY-----/, '').replace(/\s/g, '');
+			const binary = atob(body);
+			const bytes = new Uint8Array(binary.length);
+			for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+			return crypto.subtle.importKey(
+				'spki',
+				bytes.buffer,
+				{ name: 'ECDSA', namedCurve: 'P-256' },
+				true,
+				['verify']
+			);
+		},
+
+		_spkiToPem(bytes) {
+			let binary = '';
+			for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+			const b64 = btoa(binary).replace(/(.{64})/g, '$1\n');
+			return '-----BEGIN PUBLIC KEY-----\n' + b64 + '\n-----END PUBLIC KEY-----';
 		},
 
 		_getCachedFingerprint() {

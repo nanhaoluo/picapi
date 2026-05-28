@@ -111,7 +111,44 @@ PicAPI.UI = {
 	},
 
 	// ==================== Toast通知 ====================
+	formatToastText(value) {
+		if (value == null) return '';
+		if (value instanceof Error) return this.formatToastText(value.message);
+
+		if (typeof value === 'object') {
+			const picked = value.error || value.message || value.details || value.detail;
+			if (picked) return this.formatToastText(picked);
+			try {
+				return this.formatToastText(JSON.stringify(value));
+			} catch (e) {
+				return '';
+			}
+		}
+
+		let text = String(value).trim();
+		if (!text) return '';
+
+		try {
+			const parsed = JSON.parse(text);
+			if (parsed && typeof parsed === 'object') {
+				return this.formatToastText(parsed);
+			}
+		} catch (e) {
+			// Plain text, continue with escape cleanup.
+		}
+
+		if (text.indexOf('\\u') !== -1) {
+			text = text.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) =>
+				String.fromCharCode(parseInt(hex, 16))
+			);
+		}
+
+		return text;
+	},
+
 	showToast(msg, type = 'success', detail = null) {
+		msg = this.formatToastText(msg);
+		detail = this.formatToastText(detail);
 		if (!msg) return;
 
 		try {
@@ -127,7 +164,7 @@ PicAPI.UI = {
 			if (detail) {
 				const detailDiv = document.createElement('div');
 				detailDiv.className = 'detail';
-				detailDiv.textContent = typeof detail === 'string' ? detail : JSON.stringify(detail);
+				detailDiv.textContent = detail;
 				toast.appendChild(detailDiv);
 			}
 
@@ -284,16 +321,25 @@ PicAPI.UI = {
 	showError(containerId, message, retry = null) {
 		const container = document.getElementById(containerId);
 		if (container) {
-			const retryBtn = retry ? `<button class="btn btn-primary" onclick="${retry}">重试</button>` : '';
 			container.innerHTML = `
 				<div class="error-state">
 					<div class="error-icon">!</div>
 					<div class="error-message">${PicAPI.Utils?.escapeHtml(message) ?? message}</div>
-					${retryBtn}
 				</div>
 			`;
+			if (retry) {
+				const button = document.createElement('button');
+				button.type = 'button';
+				button.className = 'btn btn-primary';
+				button.textContent = '重试';
+				button.addEventListener('click', () => {
+					if (typeof retry === 'function') retry();
+				});
+				container.querySelector('.error-state')?.appendChild(button);
+			}
 		}
 	},
+
 
 	/**
 	 * Initialize ink ripple effect on all buttons

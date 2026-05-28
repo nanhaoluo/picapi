@@ -10,6 +10,17 @@ PicAPI.UserManager = {
     apiItems: [],
     apiPreviewObserver: null,
 
+    generateClientPassword() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*_-+=';
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        let password = '';
+        for (let i = 0; i < bytes.length; i++) password += chars[bytes[i] % chars.length];
+        if (!/[0-9]/.test(password)) password = password.slice(0, -1) + '7';
+        if (!/[!@#$%^&*_\-+=]/.test(password)) password = password.slice(0, -1) + '!';
+        return password;
+    },
+
     /**
      * 加载用户列表
      */
@@ -55,21 +66,11 @@ PicAPI.UserManager = {
             const uid = parseInt(u.id, 10);
             const username = this.escapeHtml(u.username);
 
-            // Password display for first-login accounts
             let passwordDisplay = '';
-            if (u.first_login_reset_required === 1 && u.temp_password) {
-                passwordDisplay = ' <span style="color:#d32f2f;font-weight:bold;font-size:12px;margin-left:8px;background:#ffebee;padding:2px 6px;border-radius:4px;">密码：' + this.escapeHtml(u.temp_password) + '</span>';
-            }
-
             // Account status badge (clickable to toggle)
             const accountBadge = u.is_account
                 ? '<span class="badge-account badge-toggle" data-id="' + uid + '" data-current="account" title="点击切换为分类" style="cursor:pointer;">账号</span>'
                 : '<span class="badge-category-only badge-toggle" data-id="' + uid + '" data-current="category" title="点击切换为账号" style="cursor:pointer;">分类</span>';
-
-            // Plan badge
-            const planBadge = u.plan_name
-                ? '<span style="font-size:11px;background:#E8F5E9;color:#2E7D32;padding:1px 6px;border-radius:4px;" title="' + (u.plan_expires ? '到期: ' + u.plan_expires : '永久') + '">' + this.escapeHtml(u.plan_name) + '</span>'
-                : (u.role !== 'admin' && u.is_account ? '<span style="font-size:11px;color:#999;">无套餐</span>' : '');
 
             // User status badge
             const status = u.status || 'active';
@@ -101,9 +102,6 @@ PicAPI.UserManager = {
                 actions += '<button class="btn btn-sm btn-reset" data-id="' + uid + '">重置密码</button>';
             }
             if (canDelete) {
-                if (u.is_account) {
-                    actions += '<button class="btn btn-sm btn-secondary" data-id="' + uid + '" data-action="assign-plan">套餐</button>';
-                }
                 if (status === 'suspended') {
                     actions += '<button class="btn btn-sm btn-secondary" data-id="' + uid + '" data-action="activate">启用</button>';
                 } else {
@@ -124,9 +122,8 @@ PicAPI.UserManager = {
             return '<tr>' +
                 checkboxCell +
                 '<td>' + uid + '</td>' +
-                '<td><a href="javascript:void(0)" class="category-link" data-id="' + uid + '" data-username="' + username + '" style="color:var(--md-primary);text-decoration:none;cursor:pointer;">' + username + '</a>' + statusBadge + passwordDisplay + '</td>' +
+                '<td><a href="#" class="category-link" data-id="' + uid + '" data-username="' + username + '" style="color:var(--md-primary);text-decoration:none;cursor:pointer;">' + username + '</a>' + statusBadge + passwordDisplay + '</td>' +
                 '<td>' + accountBadge + '</td>' +
-                '<td>' + planBadge + '</td>' +
                 '<td>' + adaptiveToggle + '</td>' +
                 '<td>' + secureToggle + '</td>' +
                 '<td>' + showHomeToggle + '</td>' +
@@ -202,8 +199,6 @@ PicAPI.UserManager = {
                     this.resetUserPassword(uid);
                 } else if (btn.classList.contains('btn-delete')) {
                     this.deleteUser(uid);
-                } else if (btn.dataset.action === 'assign-plan') {
-                    this.showAssignPlanModal(uid);
                 } else if (btn.dataset.action === 'impersonate') {
                     this.impersonateUser(uid);
                 } else if (btn.dataset.action === 'suspend') {
@@ -212,6 +207,7 @@ PicAPI.UserManager = {
                     this.toggleUserStatus(uid, 'active');
                 }
             } else if (link) {
+                e.preventDefault();
                 const uid = parseInt(link.dataset.id, 10);
                 if (!isNaN(uid) && PicAPI.CategoryManager) {
                     PicAPI.CategoryManager.load(uid, link.dataset.username);
@@ -336,30 +332,33 @@ PicAPI.UserManager = {
     /**
      * 切换分类的账号/分类模式
      * 切换为分类模式时后端会删除密码
-     * 切换为账号模式时后端会生成随机密码
+     * 切换为账号模式时前端生成随机密码并提交给后端
      */
     async toggleIsAccount(userId, setAsAccount) {
         const label = setAsAccount ? '账号模式' : '分类模式';
-        const hint = setAsAccount ? '将生成随机密码' : '将清除登录密码';
+        const hint = setAsAccount ? '将生成本地随机密码' : '将清除登录密码';
         if (!confirm('确定切换为「' + label + '」？\n' + hint)) return;
 
         try {
+            let generatedPassword = '';
+            if (setAsAccount) generatedPassword = this.generateClientPassword();
             const res = await fetch('/api/admin/users/toggle-account', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'X-CSRF-Token': PicAPI.State?.csrfToken || ''
                 },
-                body: JSON.stringify({ id: userId, is_account: setAsAccount })
+                body: JSON.stringify({ id: userId, is_account: setAsAccount, password: generatedPassword })
             });
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const data = await res.json();
             if (data.success) {
                 let msg = '已切换为' + label;
-                if (data.generated_password) {
-                    msg += '，新密码：' + data.generated_password;
-                }
+                if (generatedPassword) msg += '，新密码：' + generatedPassword;
                 PicAPI.UI.showToast(msg, 'success');
+                if (generatedPassword) {
+                    alert('账号模式已启用！\n新密码：' + generatedPassword + '\n请立即记录并交给用户，服务器不会再次返回。');
+                }
                 this.loadUsers(this.currentPage);
             } else {
                 PicAPI.UI.showToast(data.error || '切换失败', 'error');
@@ -369,7 +368,6 @@ PicAPI.UserManager = {
             PicAPI.UI.showToast('网络错误', 'error');
         }
     },
-
     /**
      * 切换是否在主页展示
      */
@@ -405,71 +403,7 @@ PicAPI.UserManager = {
         }
     },
 
-    /**
-     * 显示分配套餐模态框
-     */
-    async showAssignPlanModal(userId) {
-        try {
-            const data = await PicAPI.API.get('/api/admin/plans');
-            const plans = (data.plans || []).filter(p => p.is_active);
-            if (!plans.length) {
-                PicAPI.UI.showToast('暂无可用套餐，请先在配额管理中创建', 'error');
-                return;
-            }
-            const old = document.getElementById('assignPlanModal');
-            if (old) old.remove();
 
-            const options = plans.map(p =>
-                '<option value="' + p.id + '" data-days="' + (p.duration_days || 0) + '">' +
-                this.escapeHtml(p.name) + ' (' + (p.duration_days ? p.duration_days + '天' : '永久') + ')' +
-                '</option>'
-            ).join('');
-
-            const modal = document.createElement('div');
-            modal.className = 'modal active';
-            modal.id = 'assignPlanModal';
-            modal.style.cssText = 'display:flex;z-index:9999;';
-            modal.innerHTML = '<div class="modal-content" style="max-width:380px;">' +
-                '<h3>分配套餐</h3>' +
-                '<div style="margin-top:16px;display:grid;gap:12px;">' +
-                '<div><label style="font-size:12px;">选择套餐</label>' +
-                '<select id="assign-plan-select" class="md-input">' + options + '</select></div>' +
-                '<div><label style="font-size:12px;">有效天数（0=使用套餐默认，留空=永久）</label>' +
-                '<input type="number" id="assign-plan-days" class="md-input" placeholder="使用套餐默认" min="0"></div>' +
-                '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
-                '<button class="btn" id="assign-plan-cancel">取消</button>' +
-                '<button class="btn btn-primary" id="assign-plan-confirm">确认分配</button>' +
-                '</div></div></div>';
-            document.body.appendChild(modal);
-
-            modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
-            modal.querySelector('#assign-plan-cancel').addEventListener('click', () => modal.remove());
-            modal.querySelector('#assign-plan-confirm').addEventListener('click', () => this.assignPlan(userId, modal));
-        } catch (e) {
-            PicAPI.UI.showToast('加载套餐列表失败', 'error');
-        }
-    },
-
-    /**
-     * 提交分配套餐
-     */
-    async assignPlan(userId, modal) {
-        const planId = parseInt(document.getElementById('assign-plan-select')?.value);
-        const daysInput = document.getElementById('assign-plan-days')?.value;
-        const days = daysInput !== '' ? parseInt(daysInput) : 0;
-        if (!planId) { PicAPI.UI.showToast('请选择套餐', 'error'); return; }
-        try {
-            const data = await PicAPI.API.post('/api/admin/plans/assign', {
-                user_id: userId, plan_id: planId, duration_days: days
-            });
-            if (!data.success) throw new Error(data.error || '分配失败');
-            if (modal) modal.remove();
-            PicAPI.UI.showToast('套餐已分配', 'success');
-            this.loadUsers(this.currentPage);
-        } catch (e) {
-            PicAPI.UI.showToast('分配失败: ' + e.message, 'error');
-        }
-    },
 
     /**
      * Reset user password
@@ -498,10 +432,11 @@ PicAPI.UserManager = {
 
             const data = await res.json();
             if (data.success) {
-                const msg = data.new_password
-                    ? '密码已重置，新密码：' + data.new_password
-                    : '密码重置成功';
-                PicAPI.UI.showToast(msg, 'success');
+                const msg = '密码重置成功';
+                PicAPI.UI.showToast(data.password ? msg + '，新密码：' + data.password : msg, 'success');
+                if (data.password) {
+                    alert('密码重置成功！\n新密码：' + data.password + '\n请立即记录并交给用户，用户首次登录后需要修改密码。');
+                }
                 this.loadUsers(this.currentPage);
             } else {
                 PicAPI.UI.showToast(data.error || '重置失败', 'error');
@@ -775,7 +710,7 @@ PicAPI.UserManager = {
     async createUser() {
         const username = document.getElementById('new-username')?.value.trim();
         const isAccount = document.getElementById('new-is-account')?.checked;
-        const password = document.getElementById('new-password')?.value;
+        let password = document.getElementById('new-password')?.value || '';
 
         if (!username) {
             PicAPI.UI.showToast('请输入分类名称', 'error');
@@ -783,6 +718,11 @@ PicAPI.UserManager = {
         }
 
         try {
+            let generatedPassword = '';
+            if (isAccount && !password) {
+                generatedPassword = this.generateClientPassword();
+                password = generatedPassword;
+            }
             const res = await fetch('/api/admin/users/create', {
                 method: 'POST',
                 headers: {
@@ -801,8 +741,8 @@ PicAPI.UserManager = {
             const data = await res.json();
 
             if (data.success) {
-                if (data.generated_password) {
-                    alert('用户创建成功！\n随机生成的密码：' + data.generated_password + '\n请务必记录，因为首次登录需要使用它。');
+                if (generatedPassword) {
+                    alert('用户创建成功！\n随机生成的密码：' + generatedPassword + '\n请务必记录，因为服务器不会再次返回。');
                 } else {
                     PicAPI.UI.showToast('分类创建成功', 'success');
                 }

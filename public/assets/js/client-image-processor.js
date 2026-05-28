@@ -12,19 +12,42 @@ class ClientImageProcessor {
 		this.optimalSize = 100 * 1024; // 最优 100KB
 		this.maxDimension = 4096; // 最大尺寸
 		this.chunkSize = 1024 * 1024; // 分片大小 1MB
+		this.qualitySearchRounds = 4;
+		this.scaleSteps = [1, 0.75, 0.55, 0.4];
+		this.largeFileSize = 6 * 1024 * 1024;
+		this.batchConcurrency = 2;
+		this.largeFileBatchConcurrency = 1;
+		this._capabilities = null;
+	}
+
+	debugLog(...args) {
+		try {
+			if (window.PicAPI?.debug === true || localStorage.getItem('picapi_debug') === '1') {
+				console.debug(...args);
+			}
+		} catch (error) {
+			// Ignore storage access failures in restricted browsing contexts.
+		}
 	}
 
 	/**
 	 * 检测浏览器能力
 	 */
 	detectCapabilities() {
-		return {
+		if (this._capabilities) {
+			return this._capabilities;
+		}
+
+		this._capabilities = {
 			canvas: !!document.createElement('canvas').getContext,
 			webp: this.checkWebPSupport(),
 			worker: typeof Worker !== 'undefined',
 			crypto: typeof crypto !== 'undefined' && typeof crypto.subtle !== 'undefined',
-			fileReader: typeof FileReader !== 'undefined'
+			fileReader: typeof FileReader !== 'undefined',
+			imageBitmap: typeof createImageBitmap !== 'undefined',
+			offscreenCanvas: typeof OffscreenCanvas !== 'undefined'
 		};
+		return this._capabilities;
 	}
 
 	/**
@@ -65,16 +88,22 @@ class ClientImageProcessor {
 		}
 
 		try {
-			console.log(`[客户端] 开始处理: ${file.name}, 大小: ${(file.size / 1024).toFixed(2)}KB`);
+			this.debugLog(`[客户端] 开始处理: ${file.name}, 大小: ${(file.size / 1024).toFixed(2)}KB`);
 
 			// 1. 读取图片
 			const img = await this.loadImage(file);
+			let result;
+			let dimensions;
 
-			// 2. 计算目标尺寸
-			const dimensions = this.calculateDimensions(img.width, img.height, options.type);
+			try {
+				// 2. 计算目标尺寸
+				dimensions = this.calculateDimensions(img.width, img.height, options.type);
 
-			// 3. 压缩并转换为 WebP
-			const result = await this.compressToWebP(img, dimensions, options);
+				// 3. 压缩并转换为 WebP
+				result = await this.compressToWebP(img, dimensions, options);
+			} finally {
+				this.releaseImage(img);
+				}
 
 			if (!result.success) {
 				return result;
@@ -88,7 +117,7 @@ class ClientImageProcessor {
 				type: 'image/webp'
 			});
 
-			console.log(`[客户端] 处理完成: ${(file.size / 1024).toFixed(2)}KB -> ${(result.blob.size / 1024).toFixed(2)}KB, 质量: ${result.quality}`);
+			this.debugLog(`[客户端] 处理完成: ${(file.size / 1024).toFixed(2)}KB -> ${(result.blob.size / 1024).toFixed(2)}KB, 质量: ${result.quality}`);
 
 			return {
 				success: true,
@@ -115,6 +144,18 @@ class ClientImageProcessor {
 	 * 加载图片
 	 */
 	loadImage(file) {
+		if (typeof createImageBitmap !== 'undefined') {
+			return createImageBitmap(file, {
+				imageOrientation: 'from-image',
+				premultiplyAlpha: 'default',
+				colorSpaceConversion: 'default'
+			}).catch(() => this.loadImageElement(file));
+		}
+
+		return this.loadImageElement(file);
+	}
+
+	loadImageElement(file) {
 		return new Promise((resolve, reject) => {
 			if (!file) {
 				reject(new Error('文件参数不能为空'));
@@ -136,6 +177,12 @@ class ClientImageProcessor {
 
 			img.src = url;
 		});
+	}
+
+	releaseImage(image) {
+		if (image && typeof image.close === 'function') {
+			image.close();
+		}
 	}
 
 	/**
@@ -168,8 +215,8 @@ class ClientImageProcessor {
 	 * 压缩为 WebP
 	 */
 	async compressToWebP(img, dimensions, options = {}) {
-		const canvas = document.createElement('canvas');
-		const ctx = canvas.getContext('2d');
+		const canvas = this.createCanvas(dimensions.target.width, dimensions.target.height);
+		const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
 
 		if (!ctx) {
 			return {
@@ -178,64 +225,130 @@ class ClientImageProcessor {
 			};
 		}
 
-		canvas.width = dimensions.target.width;
-		canvas.height = dimensions.target.height;
-
 		// 高质量缩放
 		ctx.imageSmoothingEnabled = true;
-		ctx.imageSmoothingQuality = 'high';
+		ctx.imageSmoothingQuality = 'medium';
 		ctx.drawImage(img, 0, 0, dimensions.target.width, dimensions.target.height);
 
-		// 尝试不同质量级别
-		const qualities = [0.92, 0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25];
-
-		for (const quality of qualities) {
-			const blob = await this.canvasToBlob(canvas, 'image/webp', quality);
-
-			if (blob.size <= this.maxSize && blob.size >= this.minSize) {
-				return {
-					success: true,
-					blob: blob,
-					quality: Math.round(quality * 100)
-				};
-			}
-
-			// 如果在容许范围内，也接受
-			if (blob.size <= this.maxAllowedSize && blob.size >= this.minSize) {
-				return {
-					success: true,
-					blob: blob,
-					quality: Math.round(quality * 100),
-					warning: '文件略大于目标但在容许范围内'
-				};
-			}
+		let result = await this.findBestQuality(canvas, this.maxAllowedSize);
+		if (result.blob && result.blob.size <= this.maxAllowedSize && result.blob.size >= this.minSize) {
+			this.resetCanvas(canvas);
+			return {
+				success: true,
+				blob: result.blob,
+				quality: Math.round(result.quality * 100),
+				warning: result.blob.size > this.maxSize ? '文件略大于目标但在容许范围内' : undefined
+			};
 		}
 
 		// 如果还是太大，尝试进一步缩小尺寸
-		const scales = [0.8, 0.6, 0.5, 0.4];
-		for (const scale of scales) {
+		for (const scale of this.scaleSteps.slice(1)) {
 			const scaledWidth = Math.round(dimensions.target.width * scale);
 			const scaledHeight = Math.round(dimensions.target.height * scale);
 
-			canvas.width = scaledWidth;
-			canvas.height = scaledHeight;
+			this.resizeCanvas(canvas, scaledWidth, scaledHeight);
 			ctx.drawImage(img, 0, 0, scaledWidth, scaledHeight);
 
-			const blob = await this.canvasToBlob(canvas, 'image/webp', 0.75);
-
-			if (blob.size <= this.maxAllowedSize && blob.size >= this.minSize) {
+			result = await this.findBestQuality(canvas, this.maxAllowedSize);
+			if (result.blob && result.blob.size <= this.maxAllowedSize && result.blob.size >= this.minSize) {
+				this.resetCanvas(canvas);
 				return {
 					success: true,
-					blob: blob,
-					quality: 75,
+					blob: result.blob,
+					quality: Math.round(result.quality * 100),
 					scaled: scale
+				};
+				}
+
+			await this.yieldToBrowser();
+		}
+
+		this.resetCanvas(canvas);
+		return {
+			success: false,
+			error: '无法压缩到目标大小'
+		};
+	}
+
+	createCanvas(width, height) {
+		const canvas = typeof OffscreenCanvas !== 'undefined'
+			? new OffscreenCanvas(width, height)
+			: document.createElement('canvas');
+		this.resizeCanvas(canvas, width, height);
+		return canvas;
+	}
+
+	resizeCanvas(canvas, width, height) {
+		const nextWidth = Math.max(1, width);
+		const nextHeight = Math.max(1, height);
+		if (canvas.width !== nextWidth) canvas.width = nextWidth;
+		if (canvas.height !== nextHeight) canvas.height = nextHeight;
+	}
+
+	resetCanvas(canvas) {
+		this.resizeCanvas(canvas, 1, 1);
+	}
+
+	async findBestQuality(canvas, targetSize) {
+		const probeQuality = 0.72;
+		let probeBlob = null;
+		try {
+			probeBlob = await this.canvasToBlob(canvas, 'image/webp', probeQuality);
+		} catch (error) {
+			console.warn('[客户端] WebP 质量探测失败:', error);
+		}
+
+		if (probeBlob && probeBlob.size > 0) {
+			if (probeBlob.size <= targetSize && probeBlob.size >= targetSize * 0.72) {
+				return {
+					blob: probeBlob,
+					quality: probeQuality
 				};
 			}
 		}
 
+		let low = 0.3;
+		let high = 0.9;
+		let best = probeBlob && probeBlob.size <= targetSize ? probeBlob : null;
+		let bestQuality = best ? probeQuality : low;
+		let smallest = probeBlob || null;
+		let smallestQuality = probeBlob ? probeQuality : low;
+
+		if (probeBlob) {
+			if (probeBlob.size > targetSize) {
+				high = Math.max(low, probeQuality - 0.04);
+			} else {
+				low = Math.min(high, probeQuality + 0.04);
+			}
+		}
+
+		for (let i = 0; i < this.qualitySearchRounds; i++) {
+			const quality = (low + high) / 2;
+			let blob = await this.canvasToBlob(canvas, 'image/webp', quality);
+			if (!blob) break;
+
+			let retained = false;
+			if (!smallest || blob.size < smallest.size) {
+				smallest = blob;
+				smallestQuality = quality;
+				retained = true;
+			}
+
+			if (blob.size <= targetSize) {
+				best = blob;
+				bestQuality = quality;
+				low = quality;
+				retained = true;
+			} else {
+				high = quality;
+			}
+
+			if (!retained) blob = null;
+		}
+
 		return {
-			success: false,
-			error: '无法压缩到目标大小'
+			blob: best || smallest,
+			quality: best ? bestQuality : smallestQuality
 		};
 	}
 
@@ -243,6 +356,10 @@ class ClientImageProcessor {
 	 * Canvas 转 Blob
 	 */
 	canvasToBlob(canvas, type, quality) {
+		if (canvas.convertToBlob) {
+			return canvas.convertToBlob({ type, quality });
+		}
+
 		return new Promise((resolve, reject) => {
 			try {
 				canvas.toBlob(
@@ -258,6 +375,16 @@ class ClientImageProcessor {
 				);
 			} catch (error) {
 				reject(new Error('Canvas toBlob 调用失败: ' + error.message));
+			}
+		});
+	}
+
+	yieldToBrowser() {
+		return new Promise(resolve => {
+			if ('requestIdleCallback' in window) {
+				requestIdleCallback(resolve, { timeout: 80 });
+			} else {
+				setTimeout(resolve, 0);
 			}
 		});
 	}
@@ -286,32 +413,46 @@ class ClientImageProcessor {
 			return [];
 		}
 
-		const results = [];
-		const total = files.length;
+		const fileList = Array.from(files);
+		const results = new Array(fileList.length);
+		const total = fileList.length;
+		const hasLargeFile = fileList.some(file => file && file.size >= this.largeFileSize);
+		const concurrency = Math.max(1, Math.min(
+			hasLargeFile ? this.largeFileBatchConcurrency : this.batchConcurrency,
+			total
+		));
+		let cursor = 0;
+		let finished = 0;
 
-		for (let i = 0; i < total; i++) {
-			const file = files[i];
-			try {
-				const result = await this.processImage(file, options);
-				results.push(result);
-			} catch (error) {
-				console.error(`[客户端] 批量处理第 ${i + 1} 个文件失败:`, error);
-				results.push({
-					success: false,
-					error: error.message,
-					fallbackToServer: true
-				});
-			}
+		const worker = async () => {
+			while (cursor < total) {
+				const i = cursor++;
+				const file = fileList[i];
+				try {
+					const result = await this.processImage(file, options);
+					results[i] = result;
+				} catch (error) {
+					console.error(`[客户端] 批量处理第 ${i + 1} 个文件失败:`, error);
+					results[i] = {
+						success: false,
+						error: error.message,
+						fallbackToServer: true
+					};
+				}
 
-			if (onProgress) {
-				onProgress({
-					current: i + 1,
-					total: total,
-					file: file.name,
-					result: results[results.length - 1]
-				});
+				finished++;
+				if (onProgress) {
+					onProgress({
+						current: finished,
+						total: total,
+						file: file.name,
+						result: results[i]
+					});
+				}
 			}
-		}
+		};
+
+		await Promise.all(Array.from({ length: concurrency }, worker));
 
 		return results;
 	}
@@ -327,7 +468,7 @@ class ClientImageProcessor {
 		const totalChunks = Math.ceil(file.size / this.chunkSize);
 		const uploadId = this.generateUploadId();
 
-		console.log(`[分片上传] 文件: ${file.name}, 大小: ${(file.size / 1024 / 1024).toFixed(2)}MB, 分片数: ${totalChunks}`);
+		this.debugLog(`[分片上传] 文件: ${file.name}, 大小: ${(file.size / 1024 / 1024).toFixed(2)}MB, 分片数: ${totalChunks}`);
 
 		for (let i = 0; i < totalChunks; i++) {
 			const start = i * this.chunkSize;
@@ -382,9 +523,11 @@ class ClientImageProcessor {
 			throw new Error('文件参数不能为空');
 		}
 
+		let img = null;
+		let canvas = null;
 		try {
-			const img = await this.loadImage(file);
-			const canvas = document.createElement('canvas');
+			img = await this.loadImage(file);
+			canvas = document.createElement('canvas');
 			const ctx = canvas.getContext('2d');
 
 			if (!ctx) {
@@ -401,6 +544,9 @@ class ClientImageProcessor {
 		} catch (error) {
 			console.error('[客户端] 预览生成失败:', error);
 			throw error;
+		} finally {
+			this.releaseImage(img);
+			if (canvas) this.resetCanvas(canvas);
 		}
 	}
 }

@@ -26,19 +26,19 @@ class HomeController extends Controller
                     'random_mobile' => '/' . $u['username'] . '/mobile'
                 ];
             }, $users);
-            $this->json(['categories' => $list]);
+            return $this->json(['categories' => $list]);
             return;
         }
         if (isset($_GET['api']) && $_GET['api'] !== '') {
             $username = preg_replace('/[^a-zA-Z0-9_\-]/', '', $_GET['api']);
-            if (!$username) { $this->json(['error' => '无效分类'], 400); return; }
+            if (!$username) { return $this->json(['error' => '无效分类'], 400); return; }
             $u = $userModel->findByUsername($username);
-            if (!$u || User::isAdmin($u)) { $this->json(['error' => '分类不存在'], 404); return; }
+            if (!$u || User::isAdmin($u)) { return $this->json(['error' => '分类不存在'], 404); return; }
             $imgModel = new Image();
             $image = $imgModel->getRandom($username, 'pc');
             if (!$image) { $image = $imgModel->getRandom($username, 'mobile'); }
-            if (!$image) { $this->json(['error' => '无图片'], 404); return; }
-            $this->json(['image' => '/uploads/' . $username . '/' . $image['type'] . '/' . $image['hash'] . '.webp']);
+            if (!$image) { return $this->json(['error' => '无图片'], 404); return; }
+            return $this->json(['image' => '/uploads/' . $username . '/' . $image['type'] . '/' . $image['hash'] . '.webp']);
             return;
         }
 

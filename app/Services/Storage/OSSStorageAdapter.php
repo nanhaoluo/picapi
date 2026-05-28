@@ -69,6 +69,16 @@ class OSSStorageAdapter implements StorageInterface
         }
     }
 
+    public function putFile(string $path, string $sourcePath): string
+    {
+        try {
+            $this->client->uploadFile($this->bucket, ltrim($path, '/'), $sourcePath);
+            return $this->url($path);
+        } catch (\Exception $e) {
+            throw new \RuntimeException('OSS File Upload Failed: ' . $e->getMessage());
+        }
+    }
+
     public function get(string $path): string|false
     {
         try {

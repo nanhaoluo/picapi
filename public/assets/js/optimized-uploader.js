@@ -14,6 +14,16 @@ class OptimizedUploader {
 		this.useClientProcessing = options.useClientProcessing !== false;
 	}
 
+	debugLog(...args) {
+		try {
+			if (window.PicAPI?.debug === true || localStorage.getItem('picapi_debug') === '1') {
+				console.debug(...args);
+			}
+		} catch (error) {
+			// Ignore storage access failures in restricted browsing contexts.
+		}
+	}
+
 	/**
 	 * 上传单个文件
 	 */
@@ -32,19 +42,19 @@ class OptimizedUploader {
 			let processingInfo = null;
 
 			if (this.useClientProcessing && this.shouldProcessOnClient(file)) {
-				console.log(`[优化上传] 使用客户端处理: ${file.name}`);
+				this.debugLog(`[优化上传] 使用客户端处理: ${file.name}`);
 
 				const result = await this.processor.processImage(file, {
-					type: options.type || 'pc'
+					type: options.type || null
 				});
 
 				if (result.success) {
 					processedFile = result.file;
 					clientProcessed = true;
 					processingInfo = result;
-					console.log(`[优化上传] 客户端处理成功，压缩率: ${((1 - result.compressedSize / result.originalSize) * 100).toFixed(1)}%`);
+					this.debugLog(`[优化上传] 客户端处理成功，压缩率: ${((1 - result.compressedSize / result.originalSize) * 100).toFixed(1)}%`);
 				} else if (result.fallbackToServer) {
-					console.log('[优化上传] 客户端处理失败，回退到服务器处理');
+					this.debugLog('[优化上传] 客户端处理失败，回退到服务器处理');
 				} else {
 					throw new Error(result.error || '客户端处理失败');
 				}
@@ -53,7 +63,9 @@ class OptimizedUploader {
 			// 上传到服务器
 			const formData = new FormData();
 			formData.append('image', processedFile);
-			formData.append('type', options.type || 'pc');
+			if (options.type) {
+				formData.append('type', options.type);
+			}
 			formData.append('browser_compressed', clientProcessed ? 'true' : 'false');
 
 			if (this.token) {
@@ -113,7 +125,7 @@ class OptimizedUploader {
 			// 检查文件大小（小于 10MB 才在客户端处理）
 			const MAX_CLIENT_PROCESS_SIZE = 10 * 1024 * 1024;
 			if (file.size > MAX_CLIENT_PROCESS_SIZE) {
-				console.log(`[优化上传] 文件过大 (${(file.size / 1024 / 1024).toFixed(2)}MB)，跳过客户端处理`);
+				this.debugLog(`[优化上传] 文件过大 (${(file.size / 1024 / 1024).toFixed(2)}MB)，跳过客户端处理`);
 				return false;
 			}
 
@@ -152,7 +164,7 @@ class OptimizedUploader {
 		let completed = 0;
 		let failed = 0;
 
-		console.log(`[批量上传] 开始上传 ${total} 个文件，最大并发: ${this.maxConcurrent}`);
+		this.debugLog(`[批量上传] 开始上传 ${total} 个文件，最大并发: ${this.maxConcurrent}`);
 
 		// 创建上传任务
 		const tasks = Array.from(files).map((file, index) => ({
@@ -216,7 +228,7 @@ class OptimizedUploader {
 			console.error('[批量上传] 并发执行失败:', error);
 		}
 
-		console.log(`[批量上传] 完成: 成功 ${completed}, 失败 ${failed}`);
+		this.debugLog(`[批量上传] 完成: 成功 ${completed}, 失败 ${failed}`);
 
 		return {
 			success: failed === 0,
@@ -267,7 +279,7 @@ class OptimizedUploader {
 	 */
 	cancelAll() {
 		this.queue = [];
-		console.log('[优化上传] 已取消所有待处理任务');
+		this.debugLog('[优化上传] 已取消所有待处理任务');
 	}
 
 	/**

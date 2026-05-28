@@ -6,6 +6,7 @@ class Queue
 {
     private $name;
     private $baseDir;
+    private const CLAIM_SCAN_LIMIT = 256;
 
     public function __construct($name = 'default')
     {
@@ -47,6 +48,18 @@ class Queue
     private function newId()
     {
         return dechex(time()) . bin2hex(random_bytes(6));
+    }
+
+    private static function normalizeStatus(?string $status): string
+    {
+        $status = strtolower(trim((string)$status));
+        return match ($status) {
+            'queued', 'pending', 'ready', 'retry' => 'queued',
+            'processing', 'running', 'claimed' => 'processing',
+            'done', 'completed', 'complete', 'success' => 'done',
+            'failed', 'error' => 'failed',
+            default => $status,
+        };
     }
 
     /**
@@ -142,13 +155,7 @@ class Queue
      */
     public function claim(?string $workerId = null): ?array
     {
-        $list = @glob($this->baseDir . DIRECTORY_SEPARATOR . '*.json');
-        if ($list === false) {
-            Logger::warning("遍历队列目录失败: {$this->baseDir}");
-            return null;
-        }
-        
-        sort($list);
+        $list = $this->getClaimCandidates();
         $now = time();
         $staleSeconds = 1800;
         
@@ -172,7 +179,7 @@ class Queue
                 continue;
             }
             
-            $status = $job['status'] ?? '';
+            $status = self::normalizeStatus($job['status'] ?? '');
             $availableAt = (int)($job['available_at'] ?? 0);
             
             if ($availableAt && $availableAt > $now) {
@@ -211,7 +218,7 @@ class Queue
                 }
             }
             
-            if ($job['status'] !== 'queued') {
+            if ($status !== 'queued') {
                 continue;
             }
             
@@ -229,8 +236,173 @@ class Queue
             
             return $job;
         }
-        
+
+        if (count($list) >= self::CLAIM_SCAN_LIMIT) {
+            return $this->claimFromFullScan($workerId, $now, $staleSeconds, array_flip($list));
+        }
+
         return null;
+    }
+
+    private function claimFromFullScan(?string $workerId, int $now, int $staleSeconds, array $skipFiles = []): ?array
+    {
+        $bestFile = null;
+        $bestJob = null;
+        $bestTime = PHP_INT_MAX;
+        $bestName = '';
+
+        try {
+            $iterator = new \DirectoryIterator($this->baseDir);
+            foreach ($iterator as $file) {
+                if (!$file->isFile() || strtolower($file->getExtension()) !== 'json') {
+                    continue;
+                }
+
+                $path = $file->getPathname();
+                if (isset($skipFiles[$path])) {
+                    continue;
+                }
+
+                if (!is_writable($path)) {
+                    if (!isset(self::$writeFailedFiles[$path])) {
+                        self::$writeFailedFiles[$path] = true;
+                        Logger::warning('队列任务文件不可写，跳过: ' . $path);
+                    }
+                    continue;
+                }
+
+                $raw = @file_get_contents($path);
+                if ($raw === false) {
+                    continue;
+                }
+
+                $job = @json_decode($raw, true);
+                if (!is_array($job)) {
+                    continue;
+                }
+
+                $status = self::normalizeStatus($job['status'] ?? '');
+                $availableAt = (int)($job['available_at'] ?? 0);
+                if ($availableAt && $availableAt > $now) {
+                    continue;
+                }
+
+                $maxAttempts = (int)($job['max_attempts'] ?? 3);
+                if ($status === 'queued' && $maxAttempts > 0 && ((int)($job['attempts'] ?? 0)) >= $maxAttempts) {
+                    $job['status'] = 'failed';
+                    $job['error'] = 'retries_exhausted';
+                    $job['failed_at'] = $now;
+                    $job['updated_at'] = $now;
+                    $this->safeWriteJob($path, json_encode($job));
+                    continue;
+                }
+
+                if ($status === 'processing') {
+                    $claimedAt = $job['claimed_at'] ?? 0;
+                    if (!$claimedAt || ($now - $claimedAt) > $staleSeconds) {
+                        $attempts = (int)($job['attempts'] ?? 0);
+                        if ($maxAttempts > 0 && $attempts >= $maxAttempts) {
+                            $job['status'] = 'failed';
+                            $job['error'] = 'timeout';
+                            $job['failed_at'] = $now;
+                            $job['updated_at'] = $now;
+                            $this->safeWriteJob($path, json_encode($job));
+                            continue;
+                        }
+
+                        $delay = min(300, (int)(pow(2, max(0, $attempts)) * 5));
+                        $job['status'] = 'queued';
+                        $job['available_at'] = $now + $delay;
+                        $job['updated_at'] = $now;
+                        $this->safeWriteJob($path, json_encode($job));
+                        continue;
+                    }
+                }
+
+                if ($status !== 'queued') {
+                    continue;
+                }
+
+                $jobTime = (int)($job['created_at'] ?? $file->getMTime());
+                $name = $file->getFilename();
+                if ($jobTime < $bestTime || ($jobTime === $bestTime && strcmp($name, $bestName) < 0)) {
+                    $bestFile = $path;
+                    $bestJob = $job;
+                    $bestTime = $jobTime;
+                    $bestName = $name;
+                }
+            }
+        } catch (\Throwable $e) {
+            Logger::warning("遍历队列目录失败: {$this->baseDir}, " . $e->getMessage());
+            return null;
+        }
+
+        if ($bestFile === null || $bestJob === null) {
+            return null;
+        }
+
+        $bestJob['status'] = 'processing';
+        $bestJob['worker_id'] = $workerId ?: ('w_' . dechex(time()));
+        $bestJob['claimed_at'] = $now;
+        $bestJob['attempts'] = ($bestJob['attempts'] ?? 0) + 1;
+        $bestJob['updated_at'] = $now;
+        $this->safeWriteJob($bestFile, json_encode($bestJob));
+
+        return $bestJob;
+    }
+
+    private function getClaimCandidates(): array
+    {
+        $candidates = [];
+
+        try {
+            $iterator = new \DirectoryIterator($this->baseDir);
+            foreach ($iterator as $file) {
+                if (!$file->isFile() || strtolower($file->getExtension()) !== 'json') {
+                    continue;
+                }
+
+                $path = $file->getPathname();
+                $mtime = $file->getMTime();
+                $name = $file->getFilename();
+                $candidates[] = ['path' => $path, 'mtime' => $mtime, 'name' => $name];
+
+                if (count($candidates) > self::CLAIM_SCAN_LIMIT) {
+                    $this->dropNewestCandidate($candidates);
+                }
+            }
+        } catch (\Throwable $e) {
+            Logger::warning("遍历队列目录失败: {$this->baseDir}, " . $e->getMessage());
+            return [];
+        }
+
+        usort($candidates, static function (array $a, array $b): int {
+            if ($a['mtime'] === $b['mtime']) {
+                return strcmp($a['name'], $b['name']);
+            }
+            return $a['mtime'] <=> $b['mtime'];
+        });
+
+        return array_column($candidates, 'path');
+    }
+
+    private function dropNewestCandidate(array &$candidates): void
+    {
+        $newestIndex = 0;
+        $newestMtime = PHP_INT_MIN;
+        $newestName = '';
+
+        foreach ($candidates as $index => $candidate) {
+            $mtime = (int)$candidate['mtime'];
+            $name = (string)$candidate['name'];
+            if ($mtime > $newestMtime || ($mtime === $newestMtime && strcmp($name, $newestName) > 0)) {
+                $newestMtime = $mtime;
+                $newestName = $name;
+                $newestIndex = $index;
+            }
+        }
+
+        array_splice($candidates, $newestIndex, 1);
     }
 
     public function complete($id, $result = null)

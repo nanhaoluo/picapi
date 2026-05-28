@@ -48,11 +48,8 @@ class UserDashboardController extends Controller
             $stats = ['count' => 0, 'size' => 0];
         }
 
-        $quota = 0;
         $user = $userModel->findById($userId);
-        if ($user) {
-            $quota = (int)($user['storage_quota'] ?? 0);
-        }
+        $quota = $user ? (int)($user['storage_quota'] ?? 0) : 0;
 
         $catModel = new Category();
         $categories = $catModel->getByUser($userId);
@@ -140,6 +137,13 @@ class UserDashboardController extends Controller
             $_SESSION['role'] = $user['role'];
             $_SESSION['login_time'] = time();
             $_SESSION['login_ip'] = $firewall->getClientIP();
+            
+            Logger::info('用户登录成功: ' . $username . ' 来自 ' . $firewall->getClientIP());
+            
+            // 首次登录强制重置密码
+            if (!empty($user['first_login_reset_required'])) {
+                $_SESSION['force_reset'] = true;
+            }
             
             // 根据角色跳转
             if (User::isAdmin($user)) {

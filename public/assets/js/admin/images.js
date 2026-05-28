@@ -12,6 +12,7 @@
 
 window.PicAPI.Images = {
     currentImages: [],
+    currentImagesByHash: new Map(),
     selectedImages: new Set(),
     isSelectMode: false,
     isTrashMode: false,
@@ -35,12 +36,20 @@ window.PicAPI.Images = {
 
     // Intersection Observer for lazy loading
     imageObserver: null,
+    _swipeBound: false,
+    _blurQueue: [],
+    _blurQueueRunning: false,
+    _blurCanvas: null,
+    _thumbRegenQueue: [],
+    _thumbRegenActive: 0,
+    _thumbRegenLimit: 2,
 
     // Reset view state (called when leaving view)
     reset() {
         const grid = document.getElementById('images-grid');
         if (grid) grid.innerHTML = '';
         this.currentImages = [];
+        this.currentImagesByHash = new Map();
         this.resetSelection();
     },
 
@@ -105,6 +114,7 @@ window.PicAPI.Images = {
             }
 
             this.currentImages = data.images;
+            this._indexCurrentImages(data.images);
             window.currentImages = data.images;
 
             const fragment = document.createDocumentFragment();
@@ -115,27 +125,43 @@ window.PicAPI.Images = {
             grid.appendChild(fragment);
             
             this.renderPagination('images-pagination', data.page, data.pages);
-            this.enableSwipe();
+            this.enableSwipe(grid);
 
             // Initialize Intersection Observer for lazy loading
             this.initImageObserver();
             
             // Observe all new images
-            const lazyImages = grid.querySelectorAll('img.lazy-load');
-            lazyImages.forEach(img => this.imageObserver.observe(img));
+            grid.querySelectorAll('img.lazy-load').forEach(img => this.imageObserver.observe(img));
 
-            // Apply V2 animations
+            // Apply entry animations
             if (PicAPI.Animations) {
                 PicAPI.Animations.observeScrollFadeIn(grid);
-                const items = grid.querySelectorAll('.image-item');
-                for (let i = 0; i < items.length; i++) {
-                    PicAPI.Animations.applyTiltEffect(items[i]);
+                const effectsEnabled = !PicAPI.Appearance || PicAPI.Appearance.shouldEnableEffects();
+                const canHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+                const items = grid.children;
+                if (effectsEnabled && canHover && items.length <= 36) {
+                    for (let i = 0; i < items.length; i++) {
+                        PicAPI.Animations.applyTiltEffect(items[i]);
+                    }
                 }
             }
         } catch (e) {
             console.error('加载图片失败:', e);
             PicAPI.UI.showToast('加载图片失败', 'error', e.message);
         }
+    },
+
+    _indexCurrentImages(images) {
+        this.currentImagesByHash = new Map();
+        (images || []).forEach(img => {
+            if (img && img.hash) {
+                this.currentImagesByHash.set(img.hash, img);
+            }
+        });
+    },
+
+    _getImageByHash(hash) {
+        return this.currentImagesByHash.get(hash) || null;
     },
 
     initImageObserver() {
@@ -171,6 +197,16 @@ window.PicAPI.Images = {
             html += '<div class="image-skeleton"></div>';
         }
         grid.innerHTML = html;
+    },
+
+    _disableNativeImageDrag(imgEl) {
+        if (!imgEl) return;
+        imgEl.draggable = false;
+        imgEl.setAttribute('draggable', 'false');
+        imgEl.ondragstart = (e) => {
+            e.preventDefault();
+            return false;
+        };
     },
 
     /**
@@ -243,6 +279,9 @@ window.PicAPI.Images = {
             imgEl.dataset.src = '/temp/' + img.hash + '.webp';
             imgEl.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; // Transparent placeholder
             imgEl.className = 'lazy-load';
+            imgEl.loading = 'lazy';
+            imgEl.decoding = 'async';
+            this._disableNativeImageDrag(imgEl);
             
             // Only open preview if NOT in select mode
             if (!this.isSelectMode) {
@@ -287,7 +326,7 @@ window.PicAPI.Images = {
             try { data = JSON.parse(text); } catch (parseErr) { data = { error: text }; }
             
             if (res.ok) {
-                const msg = `同步完成，清理记录 ${data.db_deleted || 0} 条，压缩 ${data.compressed_count || 0} 项，新增 ${data.created_count || 0} 条，重命名 ${data.renamed || 0} 项，移动 ${data.moved || 0} 项，删除预览 ${data.thumb_deleted_count || 0} 项`;
+                const msg = `同步完成，清理记录 ${data.db_deleted || 0} 条，压缩 ${data.compressed_count || 0} 项，新增 ${data.created_count || 0} 条，重命名 ${data.renamed || 0} 项，移动 ${data.moved || 0} 项，修正类型 ${data.type_fixed || 0} 项，删除预览 ${data.thumb_deleted_count || 0} 项`;
                 PicAPI.UI.showToast(msg);
                 if (data.invalids_count > 0) { this.openInvalidsModal(data.invalids); }
                 this.loadImages(1);
@@ -396,23 +435,32 @@ window.PicAPI.Images = {
         }
     },
 
-    enableSwipe() {
-        const items = document.querySelectorAll('#images-grid .image-item');
-        items.forEach(item => {
-            let startX = 0, endX = 0;
-            item.addEventListener('touchstart', e => { startX = e.changedTouches[0].clientX; });
-            item.addEventListener('touchend', e => {
-                endX = e.changedTouches[0].clientX;
-                if (!this.isTrashMode && startX - endX > 80) {
-                    const imgEl = item.querySelector('img');
-                    const src = imgEl ? imgEl.getAttribute('src') : '';
-                    const hashFromImg = src ? src.split('/').pop().replace('.webp','') : '';
-                    const hash = item.dataset.hash || hashFromImg;
-                    if (!hash) return;
-                    this.softDeleteImage(hash);
-                }
-            });
-        });
+    enableSwipe(grid = document.getElementById('images-grid')) {
+        if (!grid || this._swipeBound) return;
+        this._swipeBound = true;
+
+        let startX = 0;
+        let startItem = null;
+
+        grid.addEventListener('touchstart', (e) => {
+            startItem = e.target.closest('.image-item');
+            if (!startItem || !grid.contains(startItem)) return;
+            startX = e.changedTouches[0].clientX;
+        }, { passive: true });
+
+        grid.addEventListener('touchend', (e) => {
+            if (!startItem || this.isTrashMode) {
+                startItem = null;
+                return;
+            }
+
+            const endX = e.changedTouches[0].clientX;
+            if (startX - endX > 80) {
+                const hash = startItem.dataset.hash || '';
+                if (hash) this.softDeleteImage(hash);
+            }
+            startItem = null;
+        }, { passive: true });
     },
 
     async softDeleteImage(hash) {
@@ -455,7 +503,7 @@ window.PicAPI.Images = {
         if (!menu) return;
 
         // Find image data to get low-res info
-        const imgData = this.currentImages.find(i => i.hash === hash);
+        const imgData = this._getImageByHash(hash);
         const isLowRes = imgData ? !!imgData.is_low_res : false;
         const lowResAllowed = imgData ? !!imgData.low_res_allowed : false;
 
@@ -789,36 +837,90 @@ window.PicAPI.Images = {
         const type = item ? item.dataset.type : '';
         const fallbackSrc = `/uploads/${username}/${type}/${hash}.webp`;
 
-        // Try server-side regeneration first
-        fetch('/api/admin/images/regenerate-thumb', {
+        this._thumbRegenQueue.push({ img, hash, fallbackSrc });
+        this._drainThumbRegenQueue();
+    },
+
+    _drainThumbRegenQueue() {
+        while (this._thumbRegenActive < this._thumbRegenLimit && this._thumbRegenQueue.length > 0) {
+            const task = this._thumbRegenQueue.shift();
+            this._thumbRegenActive++;
+            this._regenerateThumb(task)
+                .catch(() => {
+                    task.img.src = task.fallbackSrc;
+                })
+                .finally(() => {
+                    this._thumbRegenActive--;
+                    this._drainThumbRegenQueue();
+                });
+        }
+    },
+
+    async _regenerateThumb(task) {
+        const res = await fetch('/api/admin/images/regenerate-thumb', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
                 'X-CSRF-Token': PicAPI.State?.csrfToken || ''
             },
-            body: JSON.stringify({ hash: hash })
-        })
-            .then(function(res) {
-                if (!res.ok) {
-                    throw new Error('HTTP ' + res.status);
-                }
-                return res.json();
-            })
-            .then(function(data) {
-                if (data && data.success) {
-                    img.src = '/temp/' + hash + '.webp?t=' + Date.now();
-                } else {
-                    img.src = fallbackSrc;
-                }
-            })
-            .catch(function() {
-                img.src = fallbackSrc;
-            });
+            body: JSON.stringify({ hash: task.hash })
+        });
+
+        if (!res.ok) {
+            throw new Error('HTTP ' + res.status);
+        }
+
+        const data = await res.json();
+        if (data && data.success) {
+            task.img.onerror = () => {
+                task.img.onerror = null;
+                task.img.src = task.fallbackSrc;
+            };
+            task.img.src = '/temp/' + task.hash + '.webp?t=' + Date.now();
+        } else {
+            task.img.src = task.fallbackSrc;
+        }
     },
 
     onThumbLoad(img, hash) {
-        this.detectBlur(img, hash);
         this.classifyOrientation(img);
+        this.queueBlurDetection(img, hash);
+    },
+
+    queueBlurDetection(img, hash) {
+        if (!img || !hash) return;
+
+        const row = this._getImageByHash(hash);
+        if (row && typeof row.size === 'number' && row.size > 48 * 1024) {
+            return;
+        }
+
+        const canHover = !window.matchMedia || window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+        if (!canHover || document.hidden) {
+            return;
+        }
+
+        this._blurQueue.push({ img, hash });
+        if (!this._blurQueueRunning) {
+            this._blurQueueRunning = true;
+            const schedule = window.requestIdleCallback || ((cb) => setTimeout(() => cb({ timeRemaining: () => 8 }), 50));
+            schedule((deadline) => this._drainBlurQueue(deadline), { timeout: 600 });
+        }
+    },
+
+    _drainBlurQueue(deadline) {
+        const budget = () => !deadline || deadline.timeRemaining() > 4;
+        while (this._blurQueue.length > 0 && budget()) {
+            const task = this._blurQueue.shift();
+            this.detectBlur(task.img, task.hash);
+        }
+
+        if (this._blurQueue.length > 0) {
+            const schedule = window.requestIdleCallback || ((cb) => setTimeout(() => cb({ timeRemaining: () => 8 }), 50));
+            schedule((nextDeadline) => this._drainBlurQueue(nextDeadline), { timeout: 600 });
+        } else {
+            this._blurQueueRunning = false;
+        }
     },
 
     /**
@@ -829,12 +931,16 @@ window.PicAPI.Images = {
         try {
             if (!imgEl || !hash) return;
 
-            const canvas = document.createElement('canvas');
+            const canvas = this._blurCanvas || (this._blurCanvas = document.createElement('canvas'));
             const ctx = canvas.getContext('2d');
             if (!ctx) return;
 
-            const w = Math.min(imgEl.naturalWidth, this.BLUR_MAX_DIM);
-            const h = Math.min(imgEl.naturalHeight, this.BLUR_MAX_DIM);
+            const scale = Math.min(
+                1,
+                this.BLUR_MAX_DIM / Math.max(imgEl.naturalWidth || 1, imgEl.naturalHeight || 1)
+            );
+            const w = Math.max(1, Math.round((imgEl.naturalWidth || 0) * scale));
+            const h = Math.max(1, Math.round((imgEl.naturalHeight || 0) * scale));
             if (w <= 2 || h <= 2) return;
 
             canvas.width = w;
@@ -844,9 +950,10 @@ window.PicAPI.Images = {
             const imageData = ctx.getImageData(0, 0, w, h);
             const data = imageData.data;
 
-            // Compute Laplacian variance
-            const values = [];
+            // Compute Laplacian variance without allocating a per-pixel array.
             let mean = 0;
+            let m2 = 0;
+            let count = 0;
 
             for (let y = 1; y < h - 1; y++) {
                 for (let x = 1; x < w - 1; x++) {
@@ -864,20 +971,15 @@ window.PicAPI.Images = {
                     const grayRight = data[rightIdx] * 0.299 + data[rightIdx + 1] * 0.587 + data[rightIdx + 2] * 0.114;
 
                     const laplacian = Math.abs(4 * gray - grayTop - grayBottom - grayLeft - grayRight);
-                    values.push(laplacian);
-                    mean += laplacian;
+                    count++;
+                    const delta = laplacian - mean;
+                    mean += delta / count;
+                    m2 += delta * (laplacian - mean);
                 }
             }
 
-            if (values.length === 0) return;
-
-            mean /= values.length;
-            let variance = 0;
-            for (let i = 0; i < values.length; i++) {
-                const diff = values[i] - mean;
-                variance += diff * diff;
-            }
-            variance /= values.length;
+            if (count === 0) return;
+            const variance = m2 / count;
 
             if (variance < this.BLUR_THRESHOLD) {
                 const item = imgEl.closest('.image-item');
@@ -920,7 +1022,7 @@ window.PicAPI.Images = {
     },
 
     openImagePreviewByHash(hash) {
-        const img = this.currentImages.find(i => i.hash === hash);
+        const img = this._getImageByHash(hash);
         if (!img) return;
         this.openImagePreview(img);
     },
@@ -996,6 +1098,7 @@ window.PicAPI.Images = {
     _loadDirectPreview(container, metaEl, img, url, previewId) {
         const imgEl = new Image();
         imgEl.className = 'preview-img';
+        this._disableNativeImageDrag(imgEl);
 
         imgEl.onload = () => {
             if (this.currentPreviewId !== previewId) return;
@@ -1029,6 +1132,7 @@ window.PicAPI.Images = {
 
         const imgEl = new Image();
         imgEl.className = 'preview-img';
+        this._disableNativeImageDrag(imgEl);
 
         imgEl.onload = () => {
             if (this.currentPreviewId !== previewId) return;
@@ -1075,7 +1179,7 @@ window.PicAPI.Images = {
     },
 
     downloadImageByHash(hash) {
-        const img = this.currentImages.find(i => i.hash === hash);
+        const img = this._getImageByHash(hash);
         if (!img) return;
         
         const url = `/uploads/${img.username}/${img.type}/${img.hash}.webp`;
@@ -1097,7 +1201,7 @@ window.PicAPI.Images = {
         }
 
         try {
-            const res = await fetch('/api/admin/images/change-type', {
+            const res = await fetch('/api/admin/images/move', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -1194,34 +1298,37 @@ window.PicAPI.Images = {
             el.innerHTML = '';
             return;
         }
-        
+
         let html = '';
         if (page > 1) {
-            html += `<button class="page-item" onclick="PicAPI.Images.loadImages(${page - 1})">上一页</button>`;
+            html += `<button class="page-item" data-page="${page - 1}">上一页</button>`;
         }
-        
+
         const start = Math.max(1, page - 2);
         const end = Math.min(totalPages, page + 2);
-        
+
         if (start > 1) {
-            html += `<button class="page-item" onclick="PicAPI.Images.loadImages(1)">1</button>`;
-            if (start > 2) html += `<span class="page-ellipsis">...</span>`;
+            html += '<button class="page-item" data-page="1">1</button>';
+            if (start > 2) html += '<span class="page-ellipsis">...</span>';
         }
-        
+
         for (let i = start; i <= end; i++) {
-            html += `<button class="page-item ${i === page ? 'active' : ''}" onclick="PicAPI.Images.loadImages(${i})">${i}</button>`;
+            html += `<button class="page-item ${i === page ? 'active' : ''}" data-page="${i}">${i}</button>`;
         }
-        
+
         if (end < totalPages) {
-            if (end < totalPages - 1) html += `<span class="page-ellipsis">...</span>`;
-            html += `<button class="page-item" onclick="PicAPI.Images.loadImages(${totalPages})">${totalPages}</button>`;
+            if (end < totalPages - 1) html += '<span class="page-ellipsis">...</span>';
+            html += `<button class="page-item" data-page="${totalPages}">${totalPages}</button>`;
         }
-        
+
         if (page < totalPages) {
-            html += `<button class="page-item" onclick="PicAPI.Images.loadImages(${page + 1})">下一页</button>`;
+            html += `<button class="page-item" data-page="${page + 1}">下一页</button>`;
         }
-        
+
         el.innerHTML = html;
+        el.querySelectorAll('[data-page]').forEach((btn) => {
+            btn.addEventListener('click', () => this.loadImages(parseInt(btn.dataset.page, 10)));
+        });
     },
 
     setupPreviewInteractions(imgEl) {
@@ -1291,7 +1398,7 @@ window.PicAPI.Images = {
     },
 
     openEnhanceModal(hash) {
-        const img = this.currentImages.find(i => i.hash === hash);
+        const img = this._getImageByHash(hash);
         if (!img) return;
         
         this.currentEnhanceImage = img;

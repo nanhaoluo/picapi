@@ -41,10 +41,6 @@ class MigrationIdempotencyTest extends TestCase
 		'galleries',
 		'albums',
 		'album_images',
-		'plans',
-		'redeem_codes',
-		'subscriptions',
-		'usage_daily',
 	];
 
 	/**

@@ -61,6 +61,19 @@ class COSStorageAdapter implements StorageInterface
         }
     }
 
+    public function putFile(string $path, string $sourcePath): string
+    {
+        $stream = fopen($sourcePath, 'rb');
+        if ($stream === false) {
+            throw new \RuntimeException("COS File Upload Failed: cannot open source file");
+        }
+        try {
+            return $this->putStream($path, $stream);
+        } finally {
+            fclose($stream);
+        }
+    }
+
     public function get(string $path): string|false
     {
         try {

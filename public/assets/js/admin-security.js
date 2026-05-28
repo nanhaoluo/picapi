@@ -1,6 +1,6 @@
 /**
  * 管理员操作双层加密工具
- * V1/V2 统一版本 - 兼容 PicAPI 模块化架构
+ * PicAPI 模块化管理后台安全工具
  */
 
 'use strict';
@@ -191,36 +191,24 @@ const AdminSecurity = {
 	},
 
 	/**
-	 * Get SSL security token - compatible with both V1 and V2
+	 * Get SSL security token from PicAPI state.
 	 * @returns {string|null}
 	 */
 	getSSLToken() {
-		// V2: PicAPI.State
 		if (typeof PicAPI !== 'undefined' && PicAPI.State && PicAPI.State.securityToken) {
 			return PicAPI.State.securityToken;
-		}
-
-		// V1: global variable
-		if (typeof window.securityToken !== 'undefined' && window.securityToken) {
-			return window.securityToken;
 		}
 
 		return null;
 	},
 
 	/**
-	 * Get CSRF token - compatible with both V1 and V2
+	 * Get CSRF token from PicAPI state.
 	 * @returns {string}
 	 */
 	getCSRFToken() {
-		// V2: PicAPI.State
 		if (typeof PicAPI !== 'undefined' && PicAPI.State && PicAPI.State.csrfToken) {
 			return PicAPI.State.csrfToken;
-		}
-
-		// V1: global variable
-		if (typeof window.csrfToken !== 'undefined' && window.csrfToken) {
-			return window.csrfToken;
 		}
 
 		// Fallback: meta tag

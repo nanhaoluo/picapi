@@ -11,6 +11,8 @@ use App\Core\SecurityMiddleware;
 use App\Config\Security;
 use App\Services\ImageUploader;
 use App\Core\DatabaseErrorHandler;
+use App\Services\RemoteUrlGuard;
+use App\Services\CryptoService;
 
 class AdminApiController extends Controller
 {
@@ -67,33 +69,52 @@ class AdminApiController extends Controller
     }
 
     private function checkAuth()
-        {
-            if (!isset($_SESSION['user_id'])) {
-                \App\Core\Logger::error('未授权访问: ' . ($_SERVER['REQUEST_URI'] ?? ''));
-                $this->json(['error' => '未授权访问'], 401);
-                exit;
-            }
-            // 模拟状态下访问管理接口：自动恢复管理员身份
-            if (!empty($_SESSION['impersonating']) && !empty($_SESSION['admin_id'])) {
-                $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: '';
-                if ($requestPath === '/api/admin/users/stop-impersonate') {
-                    return;
-                }
-                // 自动恢复管理员身份，而非阻止访问
-                Logger::info('管理接口自动恢复管理员身份: admin_id=' . $_SESSION['admin_id'] . ' from user_id=' . $_SESSION['user_id']);
-                $_SESSION['user_id'] = $_SESSION['admin_id'];
-                $_SESSION['username'] = $_SESSION['admin_username'];
-                $_SESSION['role'] = $_SESSION['admin_role'];
-                unset($_SESSION['admin_id'], $_SESSION['admin_username'], $_SESSION['admin_role'], $_SESSION['impersonating']);
-                $_SESSION['csrf_token'] = \App\Config\Security::generateToken();
-                $_SESSION['csrf_token_time'] = time();
-            }
-            if (!User::isSessionAdmin()) {
-                \App\Core\Logger::error('非管理员访问管理接口: user_id=' . $_SESSION['user_id'] . ' uri=' . ($_SERVER['REQUEST_URI'] ?? ''));
-                $this->json(['error' => '权限不足'], 403);
-                exit;
-            }
+    {
+        if (!isset($_SESSION['user_id'])) {
+            Logger::error('Unauthorized admin API access: ' . ($_SERVER['REQUEST_URI'] ?? ''));
+            $this->json(['error' => 'Unauthorized'], 401);
+            exit;
         }
+
+        if (!empty($_SESSION['impersonating']) && !empty($_SESSION['admin_id'])) {
+            $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: '';
+            if ($requestPath === '/api/admin/users/stop-impersonate') {
+                return;
+            }
+
+            $hmac = $_SESSION['impersonate_hmac'] ?? '';
+            $currentUserId = (int)($_SESSION['user_id'] ?? 0);
+            $adminId = (int)$_SESSION['admin_id'];
+            if (!$this->verifyImpersonateState($adminId, $currentUserId, $hmac)) {
+                Logger::security('impersonate_auto_restore_hmac_fail', ['admin_id' => $adminId, 'user_id' => $currentUserId]);
+                unset($_SESSION['admin_id'], $_SESSION['admin_username'], $_SESSION['admin_role'], $_SESSION['impersonating'], $_SESSION['impersonate_hmac']);
+                $this->json(['error' => 'Impersonation state verification failed'], 403);
+                exit;
+            }
+
+            $userModel = new User();
+            $adminUser = $userModel->findById($adminId);
+            if (!$adminUser || !User::isAdmin($adminUser)) {
+                Logger::security('impersonate_auto_restore_not_admin', ['claimed_admin_id' => $adminId]);
+                unset($_SESSION['admin_id'], $_SESSION['admin_username'], $_SESSION['admin_role'], $_SESSION['impersonating'], $_SESSION['impersonate_hmac']);
+                $this->json(['error' => 'Admin identity verification failed'], 403);
+                exit;
+            }
+
+            $_SESSION['user_id'] = $adminId;
+            $_SESSION['username'] = $_SESSION['admin_username'];
+            $_SESSION['role'] = $_SESSION['admin_role'];
+            unset($_SESSION['admin_id'], $_SESSION['admin_username'], $_SESSION['admin_role'], $_SESSION['impersonating'], $_SESSION['impersonate_hmac']);
+            $_SESSION['csrf_token'] = \App\Config\Security::generateToken();
+            $_SESSION['csrf_token_time'] = time();
+        }
+
+        if (!User::isSessionAdmin()) {
+            Logger::error('Non-admin access to admin API: user_id=' . $_SESSION['user_id'] . ' uri=' . ($_SERVER['REQUEST_URI'] ?? ''));
+            $this->json(['error' => 'Forbidden'], 403);
+            exit;
+        }
+    }
 
     // --- 用户管理 ---
 
@@ -116,7 +137,6 @@ class AdminApiController extends Controller
                      'role' => $user['role'],
                      'is_account' => $user['is_account'],
                      'first_login_reset_required' => $user['first_login_reset_required'],
-                     'temp_password' => $user['temp_password'],
                      'adaptive_enabled' => $user['adaptive_enabled'] ?? 1,
                      'created_at' => $user['created_at']
                  ];
@@ -141,23 +161,6 @@ class AdminApiController extends Controller
         } else {
             $users = $userModel->getAll($limit, $offset, $role);
             $total = $userModel->countAll($role);
-        }
-
-        // 为每个用户附加订阅信息（表可能尚未迁移，容错处理）
-        try {
-            $subModel = new \App\Models\Subscription();
-            foreach ($users as &$u) {
-                if (!User::isAdmin($u)) {
-                    $sub = $subModel->getActive((int)$u['id']);
-                    $u['plan_name'] = $sub ? $sub['plan_name'] : null;
-                    $u['plan_slug'] = $sub ? $sub['plan_slug'] : null;
-                    $u['plan_expires'] = $sub ? $sub['expires_at'] : null;
-                }
-            }
-            unset($u);
-        } catch (\Throwable $e) {
-            // subscriptions 表不存在时静默跳过，不影响用户列表加载
-            Logger::info('订阅信息查询跳过: ' . $e->getMessage());
         }
 
         $this->json([
@@ -224,16 +227,13 @@ class AdminApiController extends Controller
             $password = $decryptedPwd;
         }
         
-        $generatedPassword = null;
         $firstLoginReset = false;
         $tempPassword = null;
         
         // 当分类isAccount为true的时候，如果输入密码为空的话就随机生成八位密码，且第一次登陆强制需要修改密码
         if ($isAccount && empty($password)) {
-            $password = Security::generateRandomPassword(8);
-            $generatedPassword = $password;
-            $firstLoginReset = true;
-            $tempPassword = $password;
+            $this->json(['error' => 'Password is required for account users'], 400);
+            return;
         }
         
         // 验证密码（非账号允许空密码）
@@ -251,9 +251,6 @@ class AdminApiController extends Controller
             
             Logger::info('用户创建成功: username=' . $username . ', role=' . $role . ', by=' . ($_SESSION['user_id'] ?? 'unknown'));
             $response = ['success' => true, 'message' => '用户创建成功'];
-            if ($generatedPassword) {
-                $response['generated_password'] = $generatedPassword;
-            }
             $this->json($response);
         } else {
             Logger::error('用户创建失败: username=' . $data['username']);
@@ -525,6 +522,7 @@ class AdminApiController extends Controller
         $_SESSION['username'] = $target['username'];
         $_SESSION['role'] = $target['role'] ?? 'user';
         $_SESSION['impersonating'] = true;
+        $_SESSION['impersonate_hmac'] = $this->signImpersonateState((int)$_SESSION['admin_id'], (int)$targetId);
         Logger::info('管理员模拟登录: admin=' . $_SESSION['admin_id'] . ' -> user=' . $targetId);
         $this->json(['success' => true, 'username' => $target['username']]);
     }
@@ -532,17 +530,35 @@ class AdminApiController extends Controller
     public function stopImpersonate()
     {
         if (empty($_SESSION['impersonating']) || empty($_SESSION['admin_id'])) {
-            $this->json(['error' => '未在模拟状态'], 400);
+            $this->json(['error' => 'Not impersonating'], 400);
             return;
         }
+
+        $expectedHmac = $_SESSION['impersonate_hmac'] ?? '';
+        $currentUserId = (int)($_SESSION['user_id'] ?? 0);
+        if (!$this->verifyImpersonateState((int)$_SESSION['admin_id'], $currentUserId, $expectedHmac)) {
+            Logger::security('impersonate_hmac_mismatch', ['admin_id' => $_SESSION['admin_id'] ?? null, 'user_id' => $currentUserId, 'ip' => SecurityMiddleware::getClientIp()]);
+            unset($_SESSION['admin_id'], $_SESSION['admin_username'], $_SESSION['admin_role'], $_SESSION['impersonating'], $_SESSION['impersonate_hmac']);
+            $this->json(['error' => 'Impersonation state verification failed'], 403);
+            return;
+        }
+
+        $userModel = new User();
+        $adminUser = $userModel->findById((int)$_SESSION['admin_id']);
+        if (!$adminUser || !User::isAdmin($adminUser)) {
+            Logger::security('impersonate_invalid_admin', ['claimed_admin_id' => $_SESSION['admin_id'], 'ip' => SecurityMiddleware::getClientIp()]);
+            unset($_SESSION['admin_id'], $_SESSION['admin_username'], $_SESSION['admin_role'], $_SESSION['impersonating'], $_SESSION['impersonate_hmac']);
+            $this->json(['error' => 'Admin identity verification failed'], 403);
+            return;
+        }
+
         $_SESSION['user_id'] = $_SESSION['admin_id'];
         $_SESSION['username'] = $_SESSION['admin_username'];
         $_SESSION['role'] = $_SESSION['admin_role'];
-        unset($_SESSION['admin_id'], $_SESSION['admin_username'], $_SESSION['admin_role'], $_SESSION['impersonating']);
-        // 恢复管理员身份后重新生成 CSRF token，确保返回管理后台后 token 一致
+        unset($_SESSION['admin_id'], $_SESSION['admin_username'], $_SESSION['admin_role'], $_SESSION['impersonating'], $_SESSION['impersonate_hmac']);
         $_SESSION['csrf_token'] = \App\Config\Security::generateToken();
         $_SESSION['csrf_token_time'] = time();
-        Logger::info('管理员退出模拟登录: admin=' . $_SESSION['user_id']);
+        Logger::info('admin stopped impersonating: admin=' . $_SESSION['user_id']);
         $this->json(['success' => true, 'csrf_token' => $_SESSION['csrf_token']]);
     }
 
@@ -645,56 +661,36 @@ class AdminApiController extends Controller
 
             $tempDir = __DIR__ . '/../../public/temp';
             $this->ensureUploadDirWritable($tempDir);
-            $allow = $this->loadLowResAllowList();
-            for ($i = 0; $i < count($images); $i++) {
+            $allowSet = array_flip(array_map('strtolower', $this->loadLowResAllowList()));
+            $imageCount = count($images);
+            for ($i = 0; $i < $imageCount; $i++) {
                 $row = $images[$i];
                 $thumb = $tempDir . '/' . $row['hash'] . '.webp';
                 $base = __DIR__ . '/../../public/uploads/' . $row['username'] . '/' . $row['type'];
                 $isRedirect = ($row['mime_type'] ?? '') === 'application/x-url-redirect';
                 if ($isRedirect) {
-                    $urlFile = $base . '/' . $row['hash'] . '.url';
-                    $redirectUrl = file_exists($urlFile) ? trim(@file_get_contents($urlFile)) : null;
+                    $redirectUrl = trim((string)($row['description'] ?? ''));
+                    if ($redirectUrl === '') {
+                        $urlFile = $base . '/' . $row['hash'] . '.url';
+                        $redirectUrl = file_exists($urlFile) ? trim((string)@file_get_contents($urlFile)) : null;
+                    }
                     $images[$i]['is_redirect'] = true;
                     $images[$i]['redirect_url'] = $redirectUrl;
                     $images[$i]['is_low_res'] = false;
                     $images[$i]['low_res_allowed'] = true;
                     continue;
                 }
-                $src = null;
-                $cand = $base . '/' . $row['hash'] . '.webp';
-                if (file_exists($cand)) $src = $cand;
-                else {
-                    $candJ = $base . '/' . $row['hash'] . '.jpg';
-                    $candP = $base . '/' . $row['hash'] . '.png';
-                    $candG = $base . '/' . $row['hash'] . '.gif';
-                    if (file_exists($candJ)) $src = $candJ; else if (file_exists($candP)) $src = $candP; else if (file_exists($candG)) $src = $candG;
-                }
-                if (!file_exists($thumb) && $src) { 
-                    try {
-                        $this->generateThumbWebP($src, $thumb, 360); 
-                    } catch (\Throwable $e) {
-                        \App\Core\Logger::error("缩略图生成失败 {$row['hash']}: " . $e->getMessage());
-                    }
-                }
-                // 修复 size 为 0 的历史数据：从文件系统获取真实大小并更新数据库
-                $dbSize = (int)($row['size'] ?? 0);
-                if ($dbSize <= 0 && $src !== null) {
-                    clearstatcache(true, $src);
-                    $realSize = @filesize($src);
-                    if ($realSize !== false && $realSize > 0) {
-                        $images[$i]['size'] = $realSize;
-                        try {
-                            $imageModel->updateSize($row['hash'], $realSize);
-                        } catch (\Throwable $e) {
-                            \App\Core\Logger::warning('自动修复文件大小失败: ' . $row['hash'] . ' - ' . $e->getMessage());
-                        }
-                    }
-                }
 
-                $info = $src ? @getimagesize($src) : null;
-                $minSide = ($info && $info[0] > 0 && $info[1] > 0) ? min($info[0], $info[1]) : null;
-                $lr = ($minSide !== null) ? ($minSide < 480) : false;
-                $allowed = in_array($row['hash'], $allow, true);
+                $images[$i]['thumbnail_ready'] = file_exists($thumb);
+
+                $width = (int)($row['width'] ?? 0);
+                $height = (int)($row['height'] ?? 0);
+                $minSide = ($width > 0 && $height > 0) ? min($width, $height) : null;
+                $hashLower = strtolower((string)$row['hash']);
+                $allowed = isset($allowSet[$hashLower]);
+                $lr = ($minSide !== null)
+                    ? ($minSide < 480)
+                    : ((int)($row['size'] ?? 0) > 0 && (int)$row['size'] < 5120);
                 $images[$i]['is_low_res'] = $allowed ? false : $lr;
                 $images[$i]['low_res_allowed'] = $allowed;
             }
@@ -1273,10 +1269,12 @@ class AdminApiController extends Controller
             
             // 增加单个分类（用户）的数据统计
             $users = $userModel->getAll(1000, 0); // 获取所有用户
+            $groupedImageStats = $imageModel->getStorageStatsGroupedByUser();
             $userStatsList = [];
             foreach ($users as $user) {
                 if (User::isAdmin($user)) continue; // 跳过管理员，只统计分类用户
-                $s = $userModel->getStorageStats($user['id']);
+                $userId = (int)$user['id'];
+                $s = $groupedImageStats[$userId] ?? ['count' => 0, 'size' => 0];
                 $userStatsList[] = [
                     'username' => $user['username'],
                     'count' => (int)($s['count'] ?? 0),
@@ -1400,11 +1398,16 @@ class AdminApiController extends Controller
             if (!file_exists($urlFile)) { \App\Core\Logger::error("下载图片失败: URL文件不存在, hash=$hash, 路径=$urlFile"); http_response_code(404); echo 'Not Found'; return; }
             $url = trim(@file_get_contents($urlFile));
             if (!$url) { \App\Core\Logger::error("下载图片失败: URL文件内容为空, hash=$hash"); http_response_code(404); echo 'Not Found'; return; }
-            if (!$this->isSafeRemoteUrl($url)) { \App\Core\Logger::error("下载图片失败: 不安全的URL, hash=$hash"); http_response_code(400); echo 'Bad Request'; return; }
+            if (!RemoteUrlGuard::validate($url, $resolvedIp)) { \App\Core\Logger::error("downloadImage rejected unsafe URL, hash=$hash"); http_response_code(400); echo 'Bad Request'; return; }
             $ctype = null;
             $nameFromUrl = basename(parse_url($url, PHP_URL_PATH) ?: $filename);
             $ch = \curl_init($url);
-            \curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+            $urlParts = parse_url($url);
+            $port = (($urlParts['scheme'] ?? 'http') === 'https') ? 443 : 80;
+            if (!empty($resolvedIp) && !empty($urlParts['host'])) {
+                \curl_setopt($ch, CURLOPT_RESOLVE, [$urlParts['host'] . ':' . $port . ':' . $resolvedIp]);
+            }
+            \curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
             \curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
             \curl_setopt($ch, CURLOPT_HEADER, false);
             \curl_setopt($ch, CURLOPT_TIMEOUT, 30);
@@ -1519,7 +1522,6 @@ class AdminApiController extends Controller
                     $thumbPath = $thumbDir . '/' . $hash . '.webp';
                     if (!file_exists($thumbPath) && file_exists($fp)) { $this->generateThumbWebP($fp, $thumbPath, 320); }
                     if ($userId) {
-                        $imgModel = new Image();
                         $exists = $imgModel->findByHash($hash);
                         if (!$exists) { $imgModel->create($userId, $t, $hash, $hash . '.webp', 'image/webp', $size); $created[] = ['username' => $finalUsername, 'type' => $t, 'hash' => $hash]; }
                     }
@@ -1544,7 +1546,6 @@ class AdminApiController extends Controller
                         if (!file_exists($thumbPath) && file_exists($targetWebp)) { $this->generateThumbWebP($targetWebp, $thumbPath, 320); }
                         $compressed[] = ['username' => $finalUsername, 'type' => $t, 'file' => $f, 'hash' => $hash, 'webp' => basename($targetWebp), 'orig_bytes' => $origSize, 'webp_bytes' => $newSize];
                         if ($userId) {
-                            $imgModel = new Image();
                             $exists = $imgModel->findByHash($hash);
                             if (!$exists) { $imgModel->create($userId, $t, $hash, $hash . '.webp', $mime, $newSize); $created[] = ['username' => $finalUsername, 'type' => $t, 'hash' => $hash]; }
                         }
@@ -2161,8 +2162,11 @@ class AdminApiController extends Controller
         @file_put_contents($path, json_encode($data));
     }
 
-    private function downloadUrlToTemp($url, $taskId)
+    private function downloadUrlToTemp($url, $taskId, ?string $resolvedIp = null)
     {
+        if (!RemoteUrlGuard::validate($url, $resolvedIp)) {
+            return ['success' => false, 'error' => 'Unsafe remote URL'];
+        }
         $originalName = basename(parse_url($url, PHP_URL_PATH) ?: '') ?: 'downloaded_image';
         $mime = null;
         $maxAttempts = 3;
@@ -2177,8 +2181,13 @@ class AdminApiController extends Controller
             if (function_exists('curl_init')) {
                 $fp = fopen($tmpFile, 'wb');
                 $ch = curl_init($url);
+                $urlParts = parse_url($url);
+                $port = (($urlParts['scheme'] ?? 'http') === 'https') ? 443 : 80;
+                if (!empty($resolvedIp) && !empty($urlParts['host'])) {
+                    curl_setopt($ch, CURLOPT_RESOLVE, [$urlParts['host'] . ':' . $port . ':' . $resolvedIp]);
+                }
                 curl_setopt($ch, CURLOPT_FILE, $fp);
-                curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+                curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
                 curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 15);
                 curl_setopt($ch, CURLOPT_TIMEOUT, 120);
                 curl_setopt($ch, CURLOPT_USERAGENT, 'PicAPI/1.0');
@@ -2990,7 +2999,7 @@ class AdminApiController extends Controller
     {
         $queueDir = __DIR__ . '/../../storage/queue/compression';
         if (!is_dir($queueDir)) {
-            return false;
+            return [];
         }
 
         $hashes = [];
@@ -3324,23 +3333,7 @@ class AdminApiController extends Controller
             // 检查是否使用客户端加密
             $isClientEncrypted = ($_SERVER['HTTP_X_CLIENT_ENCRYPTED'] ?? '0') === '1';
             
-            $data = $rawData;
-            if ($isClientEncrypted && isset($rawData['key'], $rawData['iv'], $rawData['data'])) {
-                // 解密客户端加密的数据
-                $tokenService = \App\Services\SecurityToken::getInstance();
-                $decrypted = $tokenService->decryptClientData($rawData);
-                
-                if ($decrypted === null) {
-                    Logger::warning('生成安全令牌失败: 客户端数据解密失败, IP: ' . $ip);
-                    $this->json(['error' => '客户端数据解密失败'], 400);
-                    return;
-                }
-                
-                $data = $decrypted;
-            } elseif ($isClientEncrypted) {
-                // Header says encrypted but payload missing required fields
-                Logger::warning('生成安全令牌: X-Client-Encrypted 已设置但缺少 key/iv/data 字段');
-            }
+            $data = $this->decryptClientPayloadIfNeeded($rawData);
             
             $clientInfo = [
                 'ip' => \App\Core\Firewall::getInstance()->getClientIP(),
@@ -3428,22 +3421,7 @@ class AdminApiController extends Controller
         // 检查是否使用客户端加密
         $isClientEncrypted = ($_SERVER['HTTP_X_CLIENT_ENCRYPTED'] ?? '0') === '1';
         
-        $data = $rawData;
-        if ($isClientEncrypted && isset($rawData['key'], $rawData['iv'], $rawData['data'])) {
-            // 解密客户端加密的数据
-            $tokenService = \App\Services\SecurityToken::getInstance();
-            $decrypted = $tokenService->decryptClientData($rawData);
-            
-            if ($decrypted === null) {
-                Logger::warning('续期安全令牌失败: 客户端数据解密失败, IP: ' . $ip);
-                $this->json(['error' => '客户端数据解密失败'], 400);
-                return;
-            }
-            
-            $data = $decrypted;
-        } elseif ($isClientEncrypted) {
-            Logger::warning('续期安全令牌: X-Client-Encrypted 已设置但缺少 key/iv/data 字段');
-        }
+        $data = $this->decryptClientPayloadIfNeeded($rawData);
         
         $oldToken = $data['token'] ?? '';
         
@@ -3698,6 +3676,26 @@ class AdminApiController extends Controller
         return $this->verifyAdminCsrfToken();
     }
 
+    private function signImpersonateState(int $adminId, int $targetUserId): string
+    {
+        $secretFile = __DIR__ . '/../../storage/.secret_key';
+        $secret = file_exists($secretFile) ? trim((string)file_get_contents($secretFile)) : '';
+        if ($secret === '') {
+            Logger::error('signImpersonateState missing secret key');
+            return '';
+        }
+        return hash_hmac('sha256', "impersonate:{$adminId}:{$targetUserId}", $secret);
+    }
+
+    private function verifyImpersonateState(int $adminId, int $targetUserId, string $hmac): bool
+    {
+        if ($hmac === '') {
+            return false;
+        }
+        $expected = $this->signImpersonateState($adminId, $targetUserId);
+        return $expected !== '' && hash_equals($expected, $hmac);
+    }
+
     /**
      * 解密客户端加密的请求体（如果需要）
      * 检查 X-Client-Encrypted 头和加密数据结构，自动解密
@@ -3712,41 +3710,39 @@ class AdminApiController extends Controller
         }
 
         $isClientEncrypted = ($_SERVER['HTTP_X_CLIENT_ENCRYPTED'] ?? '0') === '1';
+        $hasSessionEncryptedFields = isset($rawData['iv'], $rawData['ciphertext'], $rawData['tag']);
 
-        if (!$isClientEncrypted && !isset($rawData['key'], $rawData['iv'], $rawData['data'])) {
+        if (!$isClientEncrypted && !$hasSessionEncryptedFields) {
             return $rawData;
         }
 
-        if (!isset($rawData['key'], $rawData['iv'], $rawData['data'])) {
-            Logger::warning('客户端加密头已设置但载荷缺少加密字段');
+        if (!$hasSessionEncryptedFields) {
+            Logger::warning('Client encrypted request missing session AES-GCM fields');
             return $rawData;
         }
 
         try {
-            $tokenService = \App\Services\SecurityToken::getInstance();
-            $decrypted = $tokenService->decryptClientData($rawData);
-
-            if ($decrypted === null) {
-                Logger::error('客户端载荷解密返回null');
+            $aesKeyB64 = (string)($_SESSION['aes_session_key'] ?? '');
+            $aesKey = base64_decode($aesKeyB64, true);
+            if ($aesKey === false || strlen($aesKey) !== 32) {
+                Logger::warning('Client encrypted request missing server session AES key');
                 return $rawData;
             }
 
+            $plaintext = CryptoService::decryptRequest($rawData, $aesKey);
+            if ($plaintext === false) {
+                Logger::error('Client encrypted payload decrypt failed');
+                return $rawData;
+            }
+
+            $decrypted = json_decode($plaintext, true);
             return is_array($decrypted) ? $decrypted : [];
         } catch (\Throwable $e) {
-            Logger::error('客户端载荷解密失败: ' . $e->getMessage());
+            Logger::error('Client encrypted payload decrypt exception: ' . $e->getMessage());
             return $rawData;
         }
     }
 
-    /**
-     * 双层解密管理员操作密码
-     * 第一层：SSL令牌验证
-     * 第二层：RSA操作令牌解密
-     * 
-     * @param array $data 请求数据
-     * @param string $operation 操作类型 (create_admin|delete_admin|reset_admin_password)
-     * @return string|null 解密后的密码，失败返回null（已发送错误响应）
-     */
     private function decryptAdminOperationPassword(array $data, string $operation): ?string
     {
         // 第一层：验证 SSL 令牌
@@ -3790,46 +3786,6 @@ class AdminApiController extends Controller
         return $decryptedPassword;
     }
 
-    private function isSafeRemoteUrl(string $url): bool
-    {
-        $parts = parse_url($url);
-        if (!$parts || empty($parts['scheme']) || empty($parts['host'])) {
-            return false;
-        }
-        $scheme = strtolower($parts['scheme']);
-        if (!in_array($scheme, ['http', 'https'], true)) {
-            return false;
-        }
-        $host = $parts['host'];
-        if (filter_var($host, FILTER_VALIDATE_IP)) {
-            return $this->isPublicIp($host);
-        }
-        $records = [];
-        if (function_exists('dns_get_record')) {
-            $records = @dns_get_record($host, DNS_A + DNS_AAAA) ?: [];
-        }
-        if (!$records) {
-            $ipv4 = @gethostbyname($host);
-            if ($ipv4 && $ipv4 !== $host) {
-                $records = [['ip' => $ipv4]];
-            }
-        }
-        if (!$records) {
-            return false;
-        }
-        foreach ($records as $rec) {
-            $ip = $rec['ip'] ?? $rec['ipv6'] ?? null;
-            if ($ip && !$this->isPublicIp($ip)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private function isPublicIp(string $ip): bool
-    {
-        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
-    }
     
     /**
      * 更新防火墙配置
@@ -4183,13 +4139,16 @@ class AdminApiController extends Controller
         $response = ['success' => true];
 
         if ($setAsAccount) {
-            // 切换为账号模式：生成随机密码
-            $password = bin2hex(random_bytes(4)); // 8位随机密码
+            $password = (string)($data['password'] ?? '');
+            $validation = Security::validatePassword($password, false);
+            if (!$validation['valid']) {
+                $this->json(['error' => 'Password does not meet requirements', 'details' => $validation['errors']], 400);
+                return;
+            }
             $userModel->updateIsAccount($id, true);
             $userModel->updatePassword($id, $password);
             $userModel->setResetRequired($id, true);
             $response['message'] = '已切换为账号模式';
-            $response['generated_password'] = $password;
             Logger::info("切换为账号模式: user_id=$id, by=" . $_SESSION['user_id']);
         } else {
             // 切换为分类模式：清除密码
@@ -4777,262 +4736,4 @@ class AdminApiController extends Controller
         ]);
     }
 
-    // ─── 套餐管理 ───────────────────────────────────────────
-
-    public function getPlans()
-    {
-        try {
-            $planModel = new \App\Models\Plan();
-            $plans = $planModel->getAll();
-            // 附加每个套餐的活跃订阅数
-            $subModel = new \App\Models\Subscription();
-            $counts = $subModel->countActiveByPlan();
-            foreach ($plans as &$p) {
-                $p['subscriber_count'] = $counts[(int)$p['id']] ?? 0;
-            }
-            unset($p);
-            $this->json(['success' => true, 'plans' => $plans]);
-        } catch (\Throwable $e) {
-            $result = DatabaseErrorHandler::handleException($e, '获取套餐', true);
-            return $this->json(['error' => $result['message']], $result['statusCode']);
-        }
-    }
-
-    public function createPlan()
-    {
-        $data = json_decode(file_get_contents('php://input'), true);
-        if (empty($data['name']) || empty($data['slug'])) {
-            $this->json(['error' => '名称和标识不能为空'], 400);
-            return;
-        }
-        if (!preg_match('/^[a-zA-Z0-9_-]{1,50}$/', $data['slug'])) {
-            $this->json(['error' => '标识只能包含字母数字下划线和连字符'], 400);
-            return;
-        }
-        try {
-            $planModel = new \App\Models\Plan();
-            if ($planModel->findBySlug($data['slug'])) {
-                $this->json(['error' => '该标识已存在'], 400);
-                return;
-            }
-            $planModel->create($data);
-            $this->json(['success' => true]);
-        } catch (\Throwable $e) {
-            $result = DatabaseErrorHandler::handleException($e, '创建套餐', true);
-            return $this->json(['error' => $result['message']], $result['statusCode']);
-        }
-    }
-
-    public function updatePlan()
-    {
-        $data = json_decode(file_get_contents('php://input'), true);
-        $id = (int)($data['id'] ?? 0);
-        if ($id <= 0) {
-            $this->json(['error' => '无效ID'], 400);
-            return;
-        }
-        try {
-            $planModel = new \App\Models\Plan();
-            $planModel->update($id, $data);
-            $this->json(['success' => true]);
-        } catch (\Throwable $e) {
-            $result = DatabaseErrorHandler::handleException($e, '更新套餐', true);
-            return $this->json(['error' => $result['message']], $result['statusCode']);
-        }
-    }
-
-    public function deletePlan()
-    {
-        $data = json_decode(file_get_contents('php://input'), true);
-        $id = (int)($data['id'] ?? 0);
-        if ($id <= 0) {
-            $this->json(['error' => '无效ID'], 400);
-            return;
-        }
-        try {
-            $planModel = new \App\Models\Plan();
-            if (!$planModel->delete($id)) {
-                $this->json(['error' => '无法删除默认套餐'], 400);
-                return;
-            }
-            $this->json(['success' => true]);
-        } catch (\Throwable $e) {
-            $result = DatabaseErrorHandler::handleException($e, '删除套餐', true);
-            return $this->json(['error' => $result['message']], $result['statusCode']);
-        }
-    }
-
-    /**
-     * 管理员手动为用户分配套餐
-     */
-    public function assignPlan()
-    {
-        $data = json_decode(file_get_contents('php://input'), true);
-        $userId = (int)($data['user_id'] ?? 0);
-        $planId = (int)($data['plan_id'] ?? 0);
-        $durationDays = (int)($data['duration_days'] ?? 0);
-
-        if ($userId <= 0 || $planId <= 0) {
-            $this->json(['error' => '参数无效'], 400);
-            return;
-        }
-        try {
-            $planModel = new \App\Models\Plan();
-            $plan = $planModel->findById($planId);
-            if (!$plan) {
-                $this->json(['error' => '套餐不存在'], 404);
-                return;
-            }
-            $userModel = new User();
-            if (!$userModel->findById($userId)) {
-                $this->json(['error' => '用户不存在'], 404);
-                return;
-            }
-            $days = $durationDays > 0 ? $durationDays : (int)$plan['duration_days'];
-            $expiresAt = $days > 0 ? date('Y-m-d H:i:s', strtotime("+{$days} days")) : null;
-            $subModel = new \App\Models\Subscription();
-            $subModel->upsert($userId, $planId, $expiresAt);
-            Logger::info("管理员分配套餐: user=$userId, plan={$plan['name']}, days=$days, by=" . $_SESSION['user_id']);
-            $this->json(['success' => true, 'message' => '套餐已分配']);
-        } catch (\Throwable $e) {
-            $result = DatabaseErrorHandler::handleException($e, '分配套餐', true);
-            return $this->json(['error' => $result['message']], $result['statusCode']);
-        }
-    }
-
-    // ─── 卡密管理 ───────────────────────────────────────────
-
-    public function generateRedeemCodes()
-    {
-        $data = json_decode(file_get_contents('php://input'), true);
-        $planId = (int)($data['plan_id'] ?? 0);
-        $count = (int)($data['count'] ?? 0);
-        $expiresAt = $data['expires_at'] ?? null;
-
-        if ($planId <= 0 || $count <= 0 || $count > 100) {
-            $this->json(['error' => '参数无效（数量1-100）'], 400);
-            return;
-        }
-        try {
-            $planModel = new \App\Models\Plan();
-            if (!$planModel->findById($planId)) {
-                $this->json(['error' => '套餐不存在'], 404);
-                return;
-            }
-            $codeModel = new \App\Models\RedeemCode();
-            $result = $codeModel->batchGenerate($planId, $count, (int)$_SESSION['user_id'], $expiresAt);
-            Logger::info("生成卡密: plan=$planId, count=$count, batch={$result['batch_no']}, by=" . $_SESSION['user_id']);
-            $this->json(['success' => true, 'codes' => $result['codes'], 'batch_no' => $result['batch_no']]);
-        } catch (\Throwable $e) {
-            $result = DatabaseErrorHandler::handleException($e, '生成卡密', true);
-            return $this->json(['error' => $result['message']], $result['statusCode']);
-        }
-    }
-
-    public function getRedeemCodes()
-    {
-        $page = (int)($_GET['page'] ?? 1);
-        $limit = (int)($_GET['limit'] ?? 20);
-        $status = $_GET['status'] ?? null;
-        $search = $_GET['search'] ?? null;
-        $offset = ($page - 1) * $limit;
-
-        try {
-            $codeModel = new \App\Models\RedeemCode();
-            $codes = $codeModel->getList($limit, $offset, $status, $search);
-            $total = $codeModel->countList($status, $search);
-            $this->json([
-                'success' => true,
-                'codes' => $codes,
-                'total' => $total,
-                'page' => $page,
-                'pages' => ceil($total / $limit)
-            ]);
-        } catch (\Throwable $e) {
-            $result = DatabaseErrorHandler::handleException($e, '获取卡密列表', true);
-            return $this->json(['error' => $result['message']], $result['statusCode']);
-        }
-    }
-
-    public function disableRedeemCode()
-    {
-        $data = json_decode(file_get_contents('php://input'), true);
-        $id = (int)($data['id'] ?? 0);
-        if ($id <= 0) {
-            $this->json(['error' => '无效ID'], 400);
-            return;
-        }
-        try {
-            $codeModel = new \App\Models\RedeemCode();
-            if ($codeModel->disable($id)) {
-                $this->json(['success' => true]);
-            } else {
-                $this->json(['error' => '禁用失败（可能已使用或已禁用）'], 400);
-            }
-        } catch (\Throwable $e) {
-            $result = DatabaseErrorHandler::handleException($e, '禁用卡密', true);
-            return $this->json(['error' => $result['message']], $result['statusCode']);
-        }
-    }
-
-    public function batchRedeemCodes()
-    {
-        $data = json_decode(file_get_contents('php://input'), true);
-        $ids = $data['ids'] ?? [];
-        $action = $data['action'] ?? '';
-
-        if (empty($ids) || !is_array($ids)) {
-            $this->json(['error' => '请选择卡密'], 400);
-            return;
-        }
-        if (!in_array($action, ['disable', 'delete'])) {
-            $this->json(['error' => '无效操作'], 400);
-            return;
-        }
-
-        try {
-            $codeModel = new \App\Models\RedeemCode();
-            $affected = 0;
-            switch ($action) {
-                case 'disable':
-                    $affected = $codeModel->batchDisable($ids);
-                    break;
-                case 'delete':
-                    $affected = $codeModel->batchDelete($ids);
-                    break;
-            }
-            Logger::info("批量卡密操作: action=$action, selected=" . count($ids) . ", affected=$affected, by=" . $_SESSION['user_id']);
-            $this->json(['success' => true, 'affected' => $affected]);
-        } catch (\Throwable $e) {
-            $result = DatabaseErrorHandler::handleException($e, '批量卡密操作', true);
-            return $this->json(['error' => $result['message']], $result['statusCode']);
-        }
-    }
-
-    public function getRedeemStats()
-    {
-        try {
-            $codeModel = new \App\Models\RedeemCode();
-            $stats = $codeModel->getStats();
-            $this->json(['success' => true, 'stats' => $stats]);
-        } catch (\Throwable $e) {
-            $result = DatabaseErrorHandler::handleException($e, '获取卡密统计', true);
-            return $this->json(['error' => $result['message']], $result['statusCode']);
-        }
-    }
-
-    // ─── 用量统计（管理员） ─────────────────────────────────
-
-    public function getUsageStats()
-    {
-        try {
-            $usageModel = new \App\Models\UsageDaily();
-            $topUsers = $usageModel->getTopUsers(20);
-            $globalDaily = $usageModel->getGlobalDaily(30);
-            $this->json(['success' => true, 'top_users' => $topUsers, 'global_daily' => $globalDaily]);
-        } catch (\Throwable $e) {
-            $result = DatabaseErrorHandler::handleException($e, '获取用量统计', true);
-            return $this->json(['error' => $result['message']], $result['statusCode']);
-        }
-    }
 }

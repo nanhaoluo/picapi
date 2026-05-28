@@ -6,7 +6,9 @@ use App\Core\Controller;
 use App\Models\User;
 use App\Models\Image;
 use App\Core\Logger;
+use App\Core\SecurityMiddleware;
 use App\Config\Security;
+use App\Config\Paths;
 
 class AdminController extends Controller
 {
@@ -35,18 +37,35 @@ class AdminController extends Controller
     private function checkAuth()
     {
         if (!isset($_SESSION['user_id'])) {
-            $this->redirect('/imgadmin/login');
+            $this->redirect('/login');
             return;
         }
         // 模拟状态下访问管理后台页面：自动恢复管理员身份
         if (!empty($_SESSION['impersonating']) && !empty($_SESSION['admin_id'])) {
-            Logger::info('管理后台自动恢复管理员身份: admin_id=' . $_SESSION['admin_id']);
-            $_SESSION['user_id'] = $_SESSION['admin_id'];
-            $_SESSION['username'] = $_SESSION['admin_username'];
-            $_SESSION['role'] = $_SESSION['admin_role'];
-            unset($_SESSION['admin_id'], $_SESSION['admin_username'], $_SESSION['admin_role'], $_SESSION['impersonating']);
-            $_SESSION['csrf_token'] = \App\Config\Security::generateToken();
-            $_SESSION['csrf_token_time'] = time();
+            $adminId = (int)$_SESSION['admin_id'];
+            $currentUserId = (int)($_SESSION['user_id'] ?? 0);
+            $hmac = $_SESSION['impersonate_hmac'] ?? '';
+            $userModel = new User();
+            $adminUser = $userModel->findById($adminId);
+
+            if (!$this->verifyImpersonateState($adminId, $currentUserId, $hmac)
+                || !$adminUser
+                || !User::isAdmin($adminUser)) {
+                Logger::security('admin_page_impersonate_restore_failed', [
+                    'admin_id' => $adminId,
+                    'user_id' => $currentUserId,
+                    'ip' => SecurityMiddleware::getClientIp()
+                ]);
+                $this->clearImpersonationState();
+            } else {
+                Logger::info('管理后台自动恢复管理员身份: admin_id=' . $adminId);
+                $_SESSION['user_id'] = $adminId;
+                $_SESSION['username'] = $_SESSION['admin_username'];
+                $_SESSION['role'] = $_SESSION['admin_role'];
+                $this->clearImpersonationState();
+                $_SESSION['csrf_token'] = \App\Config\Security::generateToken();
+                $_SESSION['csrf_token_time'] = time();
+            }
         }
     }
 
@@ -101,122 +120,26 @@ class AdminController extends Controller
             Logger::error('仪表盘图片加载失败: ' . $e->getMessage());
         }
         
+        $configFile = Paths::CONFIG;
+        $simpleMode = false;
+        if (file_exists($configFile)) {
+            $config = include $configFile;
+            $simpleMode = !empty($config['simple_mode']);
+        }
+
         $this->view('admin/dashboard', [
             'stats' => $stats,
             'images' => $images,
             'csrf_token' => $this->generateCsrfToken(),
             'current_user_id' => $_SESSION['user_id'] ?? 0,
             'current_username' => $_SESSION['username'] ?? '',
-            'first_login_reset_required' => $firstLoginResetRequired
+            'first_login_reset_required' => $firstLoginResetRequired,
+            'simple_mode' => $simpleMode
         ]);
     }
 
-    /**
-     * 登录页面
-     */
-    public function login()
-    {
-        if (isset($_SESSION['user_id'])) {
-            $this->redirect('/imgadmin');
-        }
-        $this->view('admin/login', ['csrf_token' => $this->generateCsrfToken()]);
-    }
-
-    /**
-     * 处理登录请求
-     */
-    public function doLogin()
-    {
-        $username = $_POST['username'] ?? '';
-        $password = $_POST['password'] ?? '';
-        
-        // Honeypot 检测：如果隐藏字段被填写，说明是机器人
-        $honeypot1 = $_POST['website'] ?? '';
-        $honeypot2 = $_POST['email_confirm'] ?? '';
-        if (!empty($honeypot1) || !empty($honeypot2)) {
-            Logger::warning('蜜罐字段触发，来自 ' . (\App\Core\Firewall::getInstance()->getClientIP()));
-            // 静默拒绝，不给提示
-            usleep(random_int(500000, 1500000));
-            $this->view('admin/login', ['error' => '用户名或密码错误', 'csrf_token' => $this->generateCsrfToken()]);
-            return;
-        }
-        
-        // 表单提交时间检测：小于2秒视为机器人
-        $formTime = (int)($_POST['form_time'] ?? 0);
-        $minSubmitSeconds = 2;
-        if ($formTime > 0 && (time() - $formTime) < $minSubmitSeconds) {
-            Logger::warning('登录表单提交过快，来自 ' . (\App\Core\Firewall::getInstance()->getClientIP()));
-            usleep(random_int(500000, 1000000));
-            $this->view('admin/login', ['error' => '用户名或密码错误', 'csrf_token' => $this->generateCsrfToken()]);
-            return;
-        }
-        
-        // 防火墙登录保护
-        $firewall = \App\Core\Firewall::getInstance();
-        $loginCheck = $firewall->checkLoginAttempt($username);
-        if (!$loginCheck['allowed']) {
-            $this->view('admin/login', [
-                'error' => $loginCheck['reason'], 
-                'csrf_token' => $this->generateCsrfToken()
-            ]);
-            return;
-        }
-        
-        $this->verifyFormCsrfToken();
-
-        $userModel = new User();
-        $user = $userModel->findByUsername($username);
-
-        // 统一错误信息，防止用户名枚举攻击
-        $genericError = '用户名或密码错误';
-
-        if ($user && password_verify($password, $user['password'])) {
-            // 非账号记录（仅分类）不允许登录
-            if (!User::isAccount($user)) {
-                Logger::info("非账号用户尝试登录: $username 来自 " . $firewall->getClientIP());
-                $this->view('admin/login', ['error' => $genericError, 'csrf_token' => $this->generateCsrfToken()]);
-                return;
-            }
-            
-            // 登录成功，清除失败记录
-            $firewall->clearLoginFailures($username);
-            
-            // 重新生成会话ID防止会话固定攻击
-            session_regenerate_id(true);
-            
-            $_SESSION['user_id'] = $user['id'];
-            $_SESSION['username'] = $user['username'];
-            $_SESSION['role'] = $user['role'];
-            $_SESSION['login_time'] = time();
-            $_SESSION['login_ip'] = $firewall->getClientIP();
-            
-            Logger::info('管理员登录成功: ' . $username . ' 来自 ' . $firewall->getClientIP());
-            
-            // Check for forced password reset
-            if (!empty($user['first_login_reset_required'])) {
-                $_SESSION['force_reset'] = true;
-            }
-
-            $this->redirect('/imgadmin');
-        } else {
-            // 添加随机延迟防止时序攻击（50-200ms）
-            usleep(random_int(50000, 200000));
-            
-            // 登录失败，记录
-            $firewall->recordLoginFailure($username);
-            Logger::info("管理员登录失败: $username 来自 " . $firewall->getClientIP());
-            $this->view('admin/login', ['error' => $genericError, 'csrf_token' => $this->generateCsrfToken()]);
-        }
-    }
-
-    /**
-     * 退出登录
-     */
-    public function logout()
-    {
-        session_destroy();
-        $this->redirect('/imgadmin/login');
-    }
+    // login() 和 doLogin() 已统一到 UserDashboardController，通过 /login 路由访问
+    // logout 已统一到 /logout 路由
 
     /**
      * 修改密码
@@ -298,9 +221,44 @@ class AdminController extends Controller
      */
     private function verifyFormCsrfToken()
     {
-        if (!isset($_POST['csrf_token']) || $_POST['csrf_token'] !== $_SESSION['csrf_token']) {
+        $token = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($_POST['csrf_token'] ?? '');
+        $sessionToken = $_SESSION['csrf_token'] ?? '';
+
+        if (!$token || !$sessionToken || !hash_equals($sessionToken, $token)) {
             Logger::error('CSRF 验证失败: ' . ($_SESSION['username'] ?? 'unknown') . ' IP: ' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+            http_response_code(403);
             die('CSRF 验证失败');
         }
+    }
+
+    private function clearImpersonationState(): void
+    {
+        unset(
+            $_SESSION['admin_id'],
+            $_SESSION['admin_username'],
+            $_SESSION['admin_role'],
+            $_SESSION['impersonating'],
+            $_SESSION['impersonate_hmac']
+        );
+    }
+
+    private function signImpersonateState(int $adminId, int $targetUserId): string
+    {
+        $secretFile = Paths::STORAGE . '.secret_key';
+        $secret = file_exists($secretFile) ? trim((string)file_get_contents($secretFile)) : '';
+        if ($secret === '') {
+            Logger::error('signImpersonateState missing secret key');
+            return '';
+        }
+        return hash_hmac('sha256', "impersonate:{$adminId}:{$targetUserId}", $secret);
+    }
+
+    private function verifyImpersonateState(int $adminId, int $targetUserId, string $hmac): bool
+    {
+        if ($hmac === '') {
+            return false;
+        }
+        $expected = $this->signImpersonateState($adminId, $targetUserId);
+        return $expected !== '' && hash_equals($expected, $hmac);
     }
 }

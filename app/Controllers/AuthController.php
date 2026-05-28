@@ -91,8 +91,8 @@ class AuthController extends Controller
             exit;
         }
 
-        // Check Daily Limit
-        $dailyLimit = $apiKeyData['daily_limit'] ?? 1000;
+        // Check API key daily limit.
+        $dailyLimit = (int)($apiKeyData['daily_limit'] ?? 1000);
         if (!$apiKeyModel->checkAndIncrementUsage($apiKeyData['id'], $dailyLimit)) {
             $this->json(['status' => 'error', 'message' => 'API Key 每日限额已用尽'], 429);
             exit;
@@ -102,13 +102,6 @@ class AuthController extends Controller
         $qpsLimit = $apiKeyData['qps_limit'] ?? 5; // Default 5 QPS
         RateLimiter::check($qpsLimit, 1, 'key:' . $apiKeyData['id']);
         
-        // Record API call in usage_daily
-        try {
-            (new \App\Models\UsageDaily())->incrementApiCalls($user['id']);
-        } catch (\Throwable $e) {
-            // Non-critical, don't block the request
-        }
-
         // Attach permissions to user object for this session
         $user['permissions'] = json_decode($apiKeyData['permissions'] ?? '[]', true);
         
@@ -123,7 +116,7 @@ class AuthController extends Controller
     {
         $user = $this->authenticate(); // Ensure logged in
         
-        $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
+        $input = json_decode(\App\Core\Request::getRawBody(), true) ?? $_POST;
         $name = $input['name'] ?? 'Default Key';
         $scopes = $input['scopes'] ?? []; // Array of scopes e.g. ['read', 'write']
         $expiresAt = $input['expires_at'] ?? null; // YYYY-MM-DD HH:MM:SS
@@ -135,7 +128,7 @@ class AuthController extends Controller
         $apiKeyModel = new ApiKey();
         $rawKey = $apiKeyModel->create($user['id'], $name, $scopes, $expiresAt);
         
-        $this->json([
+        return $this->json([
             'status' => 'success', 
             'data' => [
                 'key' => $rawKey, 
@@ -170,7 +163,7 @@ class AuthController extends Controller
             ];
         }, $keys);
         
-        $this->json(['status' => 'success', 'data' => $data]);
+        return $this->json(['status' => 'success', 'data' => $data]);
     }
 
     /**
@@ -183,12 +176,12 @@ class AuthController extends Controller
         
         // Handle REST style /auth/api-keys/:id or POST parameter
         if (!$id) {
-            $input = json_decode(file_get_contents('php://input'), true) ?? $_POST;
+            $input = json_decode(\App\Core\Request::getRawBody(), true) ?? $_POST;
             $id = (int)($input['id'] ?? 0);
         }
         
         if ($id <= 0) {
-            $this->json(['status' => 'error', 'message' => '无效ID'], 400);
+            return $this->json(['status' => 'error', 'message' => '无效ID'], 400);
             exit;
         }
         
@@ -196,9 +189,9 @@ class AuthController extends Controller
         $success = $apiKeyModel->revoke($id, $user['id']);
         
         if ($success) {
-            $this->json(['status' => 'success']);
+            return $this->json(['status' => 'success']);
         } else {
-            $this->json(['status' => 'error', 'message' => '吊销失败'], 500);
+            return $this->json(['status' => 'error', 'message' => '吊销失败'], 500);
         }
     }
 }

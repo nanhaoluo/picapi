@@ -110,73 +110,10 @@ class SecurityMiddleware
      */
     public static function getClientIp(): string
     {
-        $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
-        
-        // Trusted proxy list (loopback, private ranges commonly used by reverse proxies)
-        $trustedProxies = [
-            '127.0.0.1',
-            '::1',
-            '10.0.0.0/8',
-            '172.16.0.0/12',
-            '192.168.0.0/16',
-        ];
-        
-        // Only read proxy headers if REMOTE_ADDR is a trusted proxy
-        if (self::isInTrustedRange($remoteAddr, $trustedProxies)) {
-            $proxyHeaders = [
-                'HTTP_CF_CONNECTING_IP',  // Cloudflare
-                'HTTP_X_FORWARDED_FOR',
-                'HTTP_X_REAL_IP',
-            ];
-            
-            foreach ($proxyHeaders as $header) {
-                if (!empty($_SERVER[$header])) {
-                    $ip = $_SERVER[$header];
-                    // X-Forwarded-For may contain multiple IPs, take the first
-                    if (strpos($ip, ',') !== false) {
-                        $ip = trim(explode(',', $ip)[0]);
-                    }
-                    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-                        return $ip;
-                    }
-                }
-            }
-        }
-        
-        // Fallback to REMOTE_ADDR
-        if (filter_var($remoteAddr, FILTER_VALIDATE_IP)) {
-            return $remoteAddr;
-        }
-        
-        return '0.0.0.0';
+        return Firewall::getInstance()->getClientIP();
     }
     
-    /**
-     * Check if an IP is within trusted proxy ranges
-     */
-    private static function isInTrustedRange(string $ip, array $ranges): bool
-    {
-        foreach ($ranges as $range) {
-            if (strpos($range, '/') !== false) {
-                // CIDR notation
-                list($subnet, $bits) = explode('/', $range);
-                $subnetLong = ip2long($subnet);
-                $ipLong = ip2long($ip);
-                if ($subnetLong === false || $ipLong === false) {
-                    continue;
-                }
-                $mask = -1 << (32 - (int)$bits);
-                if (($ipLong & $mask) === ($subnetLong & $mask)) {
-                    return true;
-                }
-            } else {
-                if ($ip === $range) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
+
     
     /**
      * 验证会话
@@ -381,70 +318,7 @@ class SecurityMiddleware
         return true;
     }
 
-    /**
-     * Generate CSP nonce for inline scripts
-     * Requirements: 11.8
-     * @return string
-     */
-    public static function generateCspNonce(): string
-    {
-        if (self::$cspNonce === null) {
-            self::$cspNonce = base64_encode(random_bytes(16));
-        }
-        return self::$cspNonce;
-    }
 
-    /**
-     * Apply security headers with CSP nonce
-     * Overrides the base applySecurityHeaders with nonce support
-     */
-    public static function applySecurityHeadersV2(): void
-    {
-        // Use the centralized nonce generator (handles caching)
-        $nonce = self::getCspNonce();
-
-        // Use the centralized security config which correctly injects the nonce
-        // and handles strict CSP rules (replacing unsafe-inline)
-        $headers = Security::getSecurityHeaders($nonce);
-
-        foreach ($headers as $header => $value) {
-            header("$header: $value");
-        }
-
-        self::checkFirewallCleanup();
-    }
-
-    /**
-     * Validate double-submit CSRF token
-     * Compares X-CSRF-Token header with session token
-     * Requirements: 12.5
-     * @return bool
-     */
-    public static function validateDoubleSubmitCsrf(): bool
-    {
-        if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-            return true;
-        }
-
-        $headerToken = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
-        $sessionToken = $_SESSION['csrf_token'] ?? '';
-
-        if (empty($headerToken) || empty($sessionToken)) {
-            SecurityLogger::log('csrf_missing', [
-                'endpoint' => $_SERVER['REQUEST_URI'] ?? '',
-            ]);
-            return false;
-        }
-
-        if (!hash_equals($sessionToken, $headerToken)) {
-            SecurityLogger::log('csrf_mismatch', [
-                'endpoint' => $_SERVER['REQUEST_URI'] ?? '',
-            ]);
-            return false;
-        }
-
-        return true;
-    }
 
     /**
      * Send generic security error response

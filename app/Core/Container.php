@@ -110,6 +110,11 @@ class Container
                     throw new \Exception("Unresolvable dependency: " . $dependency->getName());
                 }
             } else {
+                if ($type->allowsNull() && $dependency->isDefaultValueAvailable()) {
+                    $results[] = $dependency->getDefaultValue();
+                    continue;
+                }
+
                 $results[] = $this->make($type->getName());
             }
         }

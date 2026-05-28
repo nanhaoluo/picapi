@@ -355,7 +355,7 @@ class User extends Model
      */
     public function getAll($limit = 10, $offset = 0, $role = null)
     {
-        $sql = "SELECT id, username, role, is_account, first_login_reset_required, temp_password, adaptive_enabled, secure_mode, show_in_home, status, created_at FROM users";
+        $sql = "SELECT id, username, role, is_account, first_login_reset_required, adaptive_enabled, secure_mode, show_in_home, status, created_at FROM users";
         $params = [];
         if ($role) {
             $sql .= " WHERE role = ?";
@@ -403,7 +403,7 @@ class User extends Model
     public function search($query, $limit = 10, $offset = 0, $role = null)
     {
         $search = "%$query%";
-        $sql = "SELECT id, username, role, is_account, first_login_reset_required, temp_password, adaptive_enabled, secure_mode, created_at FROM users WHERE username LIKE ?";
+        $sql = "SELECT id, username, role, is_account, first_login_reset_required, adaptive_enabled, secure_mode, created_at FROM users WHERE username LIKE ?";
         $params = [$search];
         if ($role) {
             $sql .= " AND role = ?";

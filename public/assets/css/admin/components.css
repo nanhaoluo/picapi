@@ -1,5 +1,5 @@
 /**
- * PicAPI Admin V2 - Components
+ * PicAPI Admin - Components
  * Glass Card, buttons, modals, tables, inputs, toast,
  * upload area, progress, pagination, context menu, skeleton
  */
@@ -316,6 +316,12 @@ select {
 	will-change: transform, opacity;
 }
 
+.upload-modal-content {
+	max-height: min(86vh, 760px);
+	display: flex;
+	flex-direction: column;
+}
+
 [data-theme="dark"] .modal-content {
 	background: rgba(30, 30, 30, 0.8);
 	border: 1px solid rgba(255, 255, 255, 0.1);
@@ -426,6 +432,7 @@ select {
 	max-height: 85vh;
 	object-fit: contain;
 	user-select: none;
+	-webkit-user-drag: none;
 	will-change: transform;
 	pointer-events: auto;
 }
@@ -466,7 +473,7 @@ select {
    ======================================== */
 .upload-area {
 	border: 2px dashed var(--md-outline-variant);
-	padding: 32px;
+	padding: 24px 32px;
 	text-align: center;
 	border-radius: var(--radius-md, 16px);
 	cursor: pointer;
@@ -582,6 +589,8 @@ select {
 	object-fit: cover;
 	opacity: 0;
 	transition: opacity 0.4s var(--anim-easing);
+	user-select: none;
+	-webkit-user-drag: none;
 }
 
 .image-item img.loaded {
@@ -879,13 +888,52 @@ select {
    File List (Upload)
    ======================================== */
 .file-list-item {
+	position: relative;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	box-sizing: border-box;
+	height: 56px;
+	min-height: 56px;
 	padding: 10px 12px;
 	background: var(--md-surface-variant);
 	border-radius: var(--radius-sm);
 	margin-top: 8px;
+	overflow: hidden;
+	border: 1px solid transparent;
+	transition: background var(--anim-duration) var(--anim-easing),
+		border-color var(--anim-duration) var(--anim-easing);
+}
+
+#upload-file-list {
+	margin-top: 10px;
+}
+
+#upload-file-list.has-items {
+	max-height: clamp(180px, 34vh, 360px);
+	overflow-y: auto;
+	overflow-x: hidden;
+	padding-right: 4px;
+	scrollbar-gutter: stable;
+	overscroll-behavior: contain;
+}
+
+#upload-file-list.is-virtualized {
+	contain: content;
+}
+
+#upload-file-list.has-items::-webkit-scrollbar {
+	width: 8px;
+}
+
+#upload-file-list.has-items::-webkit-scrollbar-thumb {
+	background: var(--md-outline-variant);
+	border-radius: var(--radius-full);
+}
+
+.queue-virtual-spacer {
+	flex: 0 0 auto;
+	pointer-events: none;
 }
 
 .file-info {
@@ -918,6 +966,19 @@ select {
 	color: var(--md-on-surface-variant);
 	display: flex;
 	gap: 8px;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.file-size {
+	flex: 0 0 auto;
+}
+
+.file-status {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .file-actions {
@@ -1707,6 +1768,7 @@ textarea.md-input {
    ======================================== */
 .upload-tab-content {
 	margin-top: 16px;
+	min-height: 0;
 }
 
 .upload-hint {
@@ -1719,6 +1781,7 @@ textarea.md-input {
 	display: flex;
 	gap: 16px;
 	margin-top: 20px;
+	flex-wrap: wrap;
 }
 
 .upload-option-item {

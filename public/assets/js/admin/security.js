@@ -1,5 +1,5 @@
 /**
- * PicAPI Admin V2 - Security / Access Control Module
+ * PicAPI Admin - Security / Access Control Module
  * Handles firewall rules, banned IPs, rate limiting configuration
  * Requirements: 9.1, 9.2, 9.3
  */
@@ -17,13 +17,15 @@ PicAPI.Security = {
 	_lbRefreshTimer: null,
 	_lbRefreshBusy: false,
 	_lbStatusHash: '',
+	_charMap: null,
+	_securityConfigSchema: null,
 
 	// Token renewal constants
 	RENEWAL_CHECK_INTERVAL: 1000,
 	RENEWAL_THRESHOLD: 5000,
 
 	/**
-	 * Initialize access control view - full SSL handshake flow (matching V1)
+	 * Initialize access control view with the full SSL handshake flow.
 	 * Steps: revoke old token -> fingerprint -> cert info -> client encrypt -> request token -> show UI
 	 */
 	async initAccessControl() {
@@ -57,6 +59,13 @@ PicAPI.Security = {
 		this._showSSLHandshakeStage(container);
 
 		try {
+			if (PicAPI.Crypto && PicAPI.Crypto.ensureReady) {
+				const ready = await PicAPI.Crypto.ensureReady();
+				if (!ready) {
+					throw new Error('Crypto initialization failed');
+				}
+			}
+
 			// Step 1: Generate client fingerprint
 			this._updateHandshakeStatus('正在生成客户端指纹...');
 			const fingerprint = (PicAPI.Crypto && PicAPI.Crypto._initialized)
@@ -77,47 +86,17 @@ PicAPI.Security = {
 					language: navigator.language || ''
 				}
 			};
+			if (PicAPI.Crypto && PicAPI.Crypto.getDeviceCertificatePayload) {
+				requestData.device_cert = await PicAPI.Crypto.getDeviceCertificatePayload();
+			}
 
 			// Add cert info only in HTTPS environment
 			if (certInfo && certInfo.isSecure) {
 				requestData.cert_info = certInfo;
 			}
 
-			// Step 4: Client-side AES-GCM encryption (double encryption layer)
-			let body = requestData;
-			const headers = {
-				'Content-Type': 'application/json',
-				'X-CSRF-Token': PicAPI.State?.csrfToken || ''
-			};
-
-			if (PicAPI.API && PicAPI.API._clientEncrypt) {
-				const encrypted = await PicAPI.API._clientEncrypt(requestData);
-				if (encrypted) {
-					body = encrypted;
-					headers['X-Client-Encrypted'] = '1';
-				} else {
-					headers['X-Client-Encrypted'] = '0';
-				}
-			}
-
-			// Step 5: Request SSL token
-			this._updateHandshakeStatus('正在请求SSL证书...');
-			const res = await fetch('/api/admin/security/token', {
-				method: 'POST',
-				headers: headers,
-				body: JSON.stringify(body)
-			});
-
-			if (res.status === 401) {
-				this._handleSessionExpired();
-				return;
-			}
-
-			if (!res.ok) {
-				throw new Error('HTTP ' + res.status);
-			}
-
-			const data = await res.json();
+			this._updateHandshakeStatus('Requesting SSL token...');
+			const data = await PicAPI.API.post('/api/admin/security/token', requestData, { skipToken: true });
 			if (!data.success && !data.token_id) {
 				throw new Error(data.error || 'SSL握手失败');
 			}
@@ -125,7 +104,7 @@ PicAPI.Security = {
 			this._updateHandshakeStatus('SSL证书验证成功，正在加载页面...');
 
 			// Apply token response (state, watermark, renewal, etc.)
-			this._applyTokenResponse(data);
+			await this._applyTokenResponse(data);
 
 			// Store cert info for renewal use
 			this._certInfo = certInfo;
@@ -149,7 +128,7 @@ PicAPI.Security = {
 	},
 
 	/**
-	 * Revoke old token from encrypted storage before requesting new one (matching V1)
+	 * Revoke old token from encrypted storage before requesting a new one.
 	 * @private
 	 */
 	async _revokeOldToken() {
@@ -232,14 +211,14 @@ PicAPI.Security = {
 
 		const retryBtn = document.getElementById('ssl-handshake-retry-btn');
 		if (retryBtn) {
-			retryBtn.addEventListener('click', function() {
+			retryBtn.addEventListener('click', function () {
 				PicAPI.Security.initAccessControl();
 			});
 		}
 	},
 
 	/**
-	 * Collect HTTPS certificate and connection info (matching V1 getHTTPSCertificateInfo)
+	 * Collect HTTPS certificate and connection info.
 	 * @returns {Promise<Object>} certificate info object
 	 * @private
 	 */
@@ -274,9 +253,9 @@ PicAPI.Security = {
 				const encoded = new TextEncoder().encode(uniqueStr);
 				const hashBuffer = await crypto.subtle.digest('SHA-256', encoded);
 				const hashArray = Array.from(new Uint8Array(hashBuffer));
-				certInfo.fingerprint = hashArray.map(function(b) { return b.toString(16).padStart(2, '0'); }).join('');
+				certInfo.fingerprint = hashArray.map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
 			} else {
-				certInfo.fingerprint = Array.from(randomBytes).map(function(b) { return b.toString(16).padStart(2, '0'); }).join('');
+				certInfo.fingerprint = Array.from(randomBytes).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
 			}
 		} catch (e) {
 			certInfo.fingerprint = '';
@@ -290,8 +269,10 @@ PicAPI.Security = {
 	 * @param {Object} tokenRes - server token response
 	 * @private
 	 */
-	_applyTokenResponse(tokenRes) {
+	async _applyTokenResponse(tokenRes) {
 		if (!tokenRes || !tokenRes.token_id) return;
+
+		await this._applyCharMap(tokenRes.char_map);
 
 		this.currentTokenId = tokenRes.token_id;
 		PicAPI.State.securityTokenId = tokenRes.token_id;
@@ -332,6 +313,79 @@ PicAPI.Security = {
 	},
 
 	/**
+	 * Decrypt and install the server-generated ASCII -> CJK character map.
+	 * @private
+	 */
+	async _applyCharMap(charMapPackage) {
+		if (!charMapPackage || !charMapPackage.key || !charMapPackage.iv || !charMapPackage.data) {
+			this._charMap = null;
+			return false;
+		}
+
+		if (!window.crypto || !window.crypto.subtle) {
+			this._charMap = null;
+			return false;
+		}
+
+		try {
+			const keyBytes = this._hexToBytes(charMapPackage.key);
+			const ivBytes = this._hexToBytes(charMapPackage.iv);
+			const dataBytes = this._hexToBytes(charMapPackage.data);
+			if (keyBytes.length !== 32 || ivBytes.length !== 12 || dataBytes.length < 16) {
+				throw new Error('invalid char map package');
+			}
+
+			const key = await crypto.subtle.importKey(
+				'raw',
+				keyBytes,
+				{ name: 'AES-GCM' },
+				false,
+				['decrypt']
+			);
+			const plainBuffer = await crypto.subtle.decrypt(
+				{ name: 'AES-GCM', iv: ivBytes },
+				key,
+				dataBytes
+			);
+			const map = JSON.parse(new TextDecoder().decode(plainBuffer));
+			this._charMap = map && typeof map === 'object' ? map : null;
+			if (PicAPI.TokenDetail && typeof PicAPI.TokenDetail.refreshProtectedText === 'function') {
+				PicAPI.TokenDetail.refreshProtectedText();
+			}
+			return this._charMap !== null;
+		} catch (e) {
+			console.warn('Character map decrypt failed:', e);
+			this._charMap = null;
+			return false;
+		}
+	},
+
+	_hexToBytes(hex) {
+		if (!hex || typeof hex !== 'string' || hex.length % 2 !== 0) {
+			return new Uint8Array(0);
+		}
+		const bytes = new Uint8Array(hex.length / 2);
+		for (let i = 0; i < bytes.length; i++) {
+			bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+		}
+		return bytes;
+	},
+
+	obfuscateText(text) {
+		const source = String(text ?? '--');
+		const map = this._charMap;
+		if (!map) return source;
+
+		let result = '';
+		for (let i = 0; i < source.length; i++) {
+			const code = source.charCodeAt(i);
+			const mapped = map[String(code)] ?? map[code];
+			result += mapped ? String.fromCharCode(parseInt(mapped, 10)) : source.charAt(i);
+		}
+		return result;
+	},
+
+	/**
 	 * Load and render firewall configuration
 	 * Fetches banned IPs and firewall config from separate endpoints
 	 * @private
@@ -354,9 +408,11 @@ PicAPI.Security = {
 			const data = {
 				rules: bannedRes?.banned_ips || [],
 				config: configRes?.config || {},
+				schema: configRes?.schema || null,
 				lb: lbRes?.data || { enabled: false, strategy: 'weighted-round-robin', nodes: [] },
 				forceSecure: siteRes?.force_secure || false
 			};
+			this._securityConfigSchema = data.schema;
 			this._firewallData = data;
 			this._renderAccessControl(container, data);
 		} catch (error) {
@@ -375,6 +431,7 @@ PicAPI.Security = {
 	 */
 	_renderConfigPanel(config) {
 		const c = config || {};
+		c.token_validity_minutes = Math.max(1, Math.min(30, parseInt(c.token_validity_minutes || 30, 10) || 30));
 		const esc = PicAPI.Utils.escapeHtml;
 
 		// Helper: render a number input row
@@ -471,7 +528,7 @@ PicAPI.Security = {
 		html += '<div class="fw-cfg-group">' +
 			'<div class="fw-cfg-group-title">令牌设置</div>' +
 			'<div class="fw-cfg-group-body">' +
-			numInput('fw-cfg-token-validity', '令牌有效期', c.token_validity_minutes, 1, 1440, '分钟') +
+			numInput('fw-cfg-token-validity', '令牌有效期', c.token_validity_minutes, 1, 30, '分钟') +
 			'</div></div>';
 
 		// IP whitelist
@@ -655,7 +712,7 @@ PicAPI.Security = {
 			</div>
 			</div>
 
-			<div class="glass-card section-card">
+			<div class="glass-card section-card advanced-ui-element">
 				<div class="section-card-header">
 					<div class="section-card-title">
 						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -711,26 +768,28 @@ PicAPI.Security = {
 		this._bindLoadBalancerEvents();
 		this._startLbStatusPolling();
 		this._setLbUpdatedText();
+		if (PicAPI.DisplayObfuscator) {
+			PicAPI.DisplayObfuscator.protectTree(container);
+			if (!this._displayObfuscatorResizeBound) {
+				window.addEventListener('resize', () => {
+					const current = document.getElementById('access-control-content');
+					if (current) PicAPI.DisplayObfuscator.refresh(current);
+				}, { passive: true });
+				this._displayObfuscatorResizeBound = true;
+			}
+		}
 
-		// Bind simple mode toggle
 		const simpleModeToggle = document.getElementById('security-simple-mode-toggle');
 		if (simpleModeToggle) {
 			simpleModeToggle.addEventListener('change', () => {
 				const on = simpleModeToggle.checked;
 				localStorage.setItem('security_simple_mode', on ? '1' : '0');
-				const sections = container.querySelectorAll('.security-advanced-section');
-				sections.forEach(s => { s.style.display = on ? 'none' : ''; });
-				// 同步隐藏/显示侧边栏的高级导航项（如套餐卡密）
-				document.querySelectorAll('.nav-item-advanced').forEach(n => {
-					n.style.display = on ? 'none' : '';
-				});
+				document.body.classList.toggle('simple-mode-active', on);
 			});
 		}
-		// 初始化时同步侧边栏高级导航项的显示状态
+		// 初始化时同步状态
 		if (simpleMode) {
-			document.querySelectorAll('.nav-item-advanced').forEach(n => {
-				n.style.display = 'none';
-			});
+			document.body.classList.add('simple-mode-active');
 		}
 	},
 
@@ -985,7 +1044,7 @@ PicAPI.Security = {
 			const group = (n.group || '').trim();
 			const latency = typeof n.last_latency === 'number' ? n.last_latency + 'ms' : '-';
 			const lastCheck = n.last_check ? new Date(n.last_check * 1000).toLocaleTimeString() : '未检测';
-			
+
 			// Status color classes for the row
 			let statusClass = 'disabled';
 			if (enabled) {
@@ -995,15 +1054,15 @@ PicAPI.Security = {
 			return '<div class="lb-node-status-item ' + statusClass + '">' +
 				'<span class="lb-node-dot ' + (enabled ? (healthy ? 'lb-dot-ok' : 'lb-dot-fail') : 'lb-dot-off') + '"></span>' +
 				'<div class="lb-node-status-main">' +
-					'<div class="lb-node-status-title">' +
-						'<span class="lb-node-status-name">' + esc(n.name || n.url || '') + '</span>' +
-						(group ? '<span class="lb-node-group-tag">' + esc(group) + '</span>' : '') +
-					'</div>' +
-					'<div class="lb-node-status-meta">延迟 ' + latency + ' · 上次检测 ' + lastCheck + '</div>' +
+				'<div class="lb-node-status-title">' +
+				'<span class="lb-node-status-name">' + esc(n.name || n.url || '') + '</span>' +
+				(group ? '<span class="lb-node-group-tag">' + esc(group) + '</span>' : '') +
 				'</div>' +
-				'<div style="display:flex;align-items:center;gap:8px;">' + 
-					'<span class="lb-node-status-tag ' + (enabled ? (healthy ? 'lb-tag-ok' : 'lb-tag-fail') : 'lb-tag-off') + '">' + (enabled ? (healthy ? '正常' : '异常') : '已禁用') + '</span>' +
-					(n.fail_count > 0 ? '<span class="lb-node-fail-count">失败 ' + n.fail_count + ' 次</span>' : '') +
+				'<div class="lb-node-status-meta">延迟 ' + latency + ' · 上次检测 ' + lastCheck + '</div>' +
+				'</div>' +
+				'<div style="display:flex;align-items:center;gap:8px;">' +
+				'<span class="lb-node-status-tag ' + (enabled ? (healthy ? 'lb-tag-ok' : 'lb-tag-fail') : 'lb-tag-off') + '">' + (enabled ? (healthy ? '正常' : '异常') : '已禁用') + '</span>' +
+				(n.fail_count > 0 ? '<span class="lb-node-fail-count">失败 ' + n.fail_count + ' 次</span>' : '') +
 				'</div>' +
 				'</div>';
 		}).join('');
@@ -1300,7 +1359,7 @@ PicAPI.Security = {
 		}
 
 		targetContainer.innerHTML = nodes.map((n, i) => this._renderNodeRow(n, i)).join('');
-		
+
 		// Rebind remove buttons in the target container
 		this._bindNodeContainerRemove(targetContainerId);
 	},
@@ -1613,7 +1672,7 @@ PicAPI.Security = {
 		}
 
 		// Config field definitions: [domId, configKey, min, max, label]
-		const NUM_FIELDS = [
+		const NUM_FIELDS = this._getSecurityPanelNumberFields([
 			['fw-cfg-guest-rate-limit', 'guest_rate_limit', 1, 9999, '访客速率限制'],
 			['fw-cfg-user-rate-limit', 'user_rate_limit', 1, 9999, '用户速率限制'],
 			['fw-cfg-heavy-rate-limit', 'heavy_rate_limit', 1, 9999, '重操作速率限制'],
@@ -1624,16 +1683,16 @@ PicAPI.Security = {
 			['fw-cfg-auto-ban-duration', 'auto_ban_duration', 1, 2592000, '封禁时长'],
 			['fw-cfg-suspicious-threshold', 'suspicious_threshold', 1, 99999, '可疑阈值'],
 			['fw-cfg-suspicious-window', 'suspicious_window', 1, 86400, '检测窗口'],
-			['fw-cfg-token-validity', 'token_validity_minutes', 1, 1440, '令牌有效期']
-		];
+			['fw-cfg-token-validity', 'token_validity_minutes', 1, 30, '令牌有效期']
+		]);
 
-		const TOGGLE_FIELDS = [
+		const TOGGLE_FIELDS = this._getSecurityPanelToggleFields([
 			['fw-cfg-enabled', 'enabled'],
 			['fw-cfg-rate-limit-enabled', 'rate_limit_enabled'],
 			['fw-cfg-auto-ban-enabled', 'auto_ban_enabled'],
 			['fw-cfg-suspicious-detection-enabled', 'suspicious_detection_enabled'],
 			['fw-cfg-cdn-mode', 'cdn_mode']
-		];
+		]);
 
 		const config = {};
 
@@ -1672,8 +1731,8 @@ PicAPI.Security = {
 			const raw = cdnIpsEl.value.trim();
 			if (raw.length > 0) {
 				config.trusted_cdn_ips = raw.split('\n')
-					.map(function(line) { return line.trim(); })
-					.filter(function(line) { return line.length > 0; });
+					.map(function (line) { return line.trim(); })
+					.filter(function (line) { return line.length > 0; });
 			} else {
 				config.trusted_cdn_ips = [];
 			}
@@ -1685,8 +1744,8 @@ PicAPI.Security = {
 			const raw = badUaEl.value.trim();
 			if (raw.length > 0) {
 				config.bad_user_agents = raw.split('\n')
-					.map(function(line) { return line.trim(); })
-					.filter(function(line) { return line.length > 0; });
+					.map(function (line) { return line.trim(); })
+					.filter(function (line) { return line.length > 0; });
 			} else {
 				config.bad_user_agents = [];
 			}
@@ -1696,8 +1755,22 @@ PicAPI.Security = {
 		config.ip_whitelist = this._collectIPList('whitelist');
 		config.ip_blacklist = this._collectIPList('blacklist');
 
+		const localValidation = this._validateSecurityPanelConfig(config);
+		if (!localValidation.valid) {
+			PicAPI.UI.showToast(localValidation.errors[0] || '安全配置校验失败', 'error');
+			return;
+		}
+
 		try {
-			await PicAPI.API.post('/api/admin/firewall/config', config);
+			if (PicAPI.Crypto && PicAPI.Crypto.ensureReady) {
+				const ready = await PicAPI.Crypto.ensureReady();
+				if (!ready) {
+					throw new Error('Crypto initialization failed');
+				}
+			}
+
+			const res = await PicAPI.API.post('/api/admin/firewall/config', config);
+			if (res?.schema) this._securityConfigSchema = res.schema;
 			PicAPI.UI.showToast('防火墙配置已保存', 'success');
 			location.reload();
 		} catch (error) {
@@ -1718,6 +1791,7 @@ PicAPI.Security = {
 		try {
 			const res = await PicAPI.API.post('/api/admin/firewall/config/reset', {});
 			const newConfig = res?.config || {};
+			if (res?.schema) this._securityConfigSchema = res.schema;
 
 			// Update config panel with returned defaults
 			const panel = document.getElementById('fw-config-panel');
@@ -1735,6 +1809,91 @@ PicAPI.Security = {
 			console.error('Reset firewall config failed:', error);
 			PicAPI.UI.showToast('重置失败: ' + (error.message || '未知错误'), 'error');
 		}
+	},
+
+	_getSecurityPanelNumberFields(fallback) {
+		const domIds = {
+			guest_rate_limit: 'fw-cfg-guest-rate-limit',
+			user_rate_limit: 'fw-cfg-user-rate-limit',
+			heavy_rate_limit: 'fw-cfg-heavy-rate-limit',
+			upload_rate_limit: 'fw-cfg-upload-rate-limit',
+			login_max_attempts: 'fw-cfg-login-max-attempts',
+			login_lockout_time: 'fw-cfg-login-lockout-time',
+			auto_ban_threshold: 'fw-cfg-auto-ban-threshold',
+			auto_ban_duration: 'fw-cfg-auto-ban-duration',
+			suspicious_threshold: 'fw-cfg-suspicious-threshold',
+			suspicious_window: 'fw-cfg-suspicious-window',
+			token_validity_minutes: 'fw-cfg-token-validity'
+		};
+		const schemaFields = this._securityConfigSchema?.fields || [];
+		const fields = [];
+		for (let i = 0; i < schemaFields.length; i++) {
+			const field = schemaFields[i];
+			if (field.type === 'int' && domIds[field.key]) {
+				fields.push([
+					domIds[field.key],
+					field.key,
+					Number(field.min ?? 0),
+					Number(field.max ?? 99999),
+					field.label || field.key
+				]);
+			}
+		}
+		return fields.length > 0 ? fields : fallback;
+	},
+
+	_getSecurityPanelToggleFields(fallback) {
+		const domIds = {
+			enabled: 'fw-cfg-enabled',
+			rate_limit_enabled: 'fw-cfg-rate-limit-enabled',
+			auto_ban_enabled: 'fw-cfg-auto-ban-enabled',
+			suspicious_detection_enabled: 'fw-cfg-suspicious-detection-enabled',
+			cdn_mode: 'fw-cfg-cdn-mode'
+		};
+		const schemaFields = this._securityConfigSchema?.fields || [];
+		const fields = [];
+		for (let i = 0; i < schemaFields.length; i++) {
+			const field = schemaFields[i];
+			if (field.type === 'bool' && domIds[field.key]) {
+				fields.push([domIds[field.key], field.key]);
+			}
+		}
+		return fields.length > 0 ? fields : fallback;
+	},
+
+	_validateSecurityPanelConfig(config) {
+		const errors = [];
+		const fields = this._securityConfigSchema?.fields || [];
+		const byKey = {};
+		for (let i = 0; i < fields.length; i++) byKey[fields[i].key] = fields[i];
+
+		Object.keys(config).forEach((key) => {
+			const field = byKey[key];
+			if (!field) return;
+			const value = config[key];
+			if (field.type === 'int') {
+				const n = Number(value);
+				if (!Number.isInteger(n) || n < Number(field.min) || n > Number(field.max)) {
+					errors.push((field.label || key) + ' must be between ' + field.min + ' and ' + field.max);
+				}
+			}
+			if (field.type === 'list' && Array.isArray(value)) {
+				const maxItems = Number(field.max_items || 128);
+				const maxLength = Number(field.max_length || 128);
+				if (value.length > maxItems) {
+					errors.push((field.label || key) + ' can contain at most ' + maxItems + ' items');
+				}
+				for (let i = 0; i < value.length; i++) {
+					const item = String(value[i] || '').trim();
+					if (item.length > maxLength || /[\x00-\x1F\x7F]/.test(item)) {
+						errors.push((field.label || key) + ' contains an invalid item');
+						break;
+					}
+				}
+			}
+		});
+
+		return { valid: errors.length === 0, errors: errors };
 	},
 
 	/**
@@ -1887,7 +2046,7 @@ PicAPI.Security = {
 	async exportFirewallConfig() {
 		try {
 			const res = await PicAPI.API.get('/api/admin/firewall/config/export');
-			const configData = res?.config || res || {};
+			const configData = res?.export || { format: 'picapi.security-panel.v1', config: (res?.config || res || {}) };
 
 			const blob = new Blob(
 				[JSON.stringify(configData, null, 2)],
@@ -1934,6 +2093,7 @@ PicAPI.Security = {
 
 			if (res?.success) {
 				PicAPI.UI.showToast('配置已导入', 'success');
+				if (res?.schema) this._securityConfigSchema = res.schema;
 				// Re-render config panel with imported config
 				const newConfig = res.config || parsed;
 				const panel = document.getElementById('fw-config-panel');
@@ -1983,7 +2143,7 @@ PicAPI.Security = {
 			const res = await fetch('/api/admin/users?role=admin');
 			if (!res.ok) throw new Error('HTTP ' + res.status);
 			const data = await res.json();
-			const admins = Array.isArray(data.users) ? data.users.filter(function(u) { return u.role === 'admin'; }) : [];
+			const admins = Array.isArray(data.users) ? data.users.filter(function (u) { return u.role === 'admin'; }) : [];
 			this._renderAdminTable(admins);
 		} catch (e) {
 			console.error('loadAdmins failed:', e);
@@ -2006,7 +2166,7 @@ PicAPI.Security = {
 
 		const currentId = PicAPI.State.currentUserId;
 
-		admins.forEach(function(admin) {
+		admins.forEach(function (admin) {
 			const tr = document.createElement('tr');
 			const isCurrent = admin.id === currentId;
 
@@ -2033,14 +2193,14 @@ PicAPI.Security = {
 				const resetBtn = document.createElement('button');
 				resetBtn.className = 'btn btn-sm';
 				resetBtn.textContent = '重置密码';
-				resetBtn.onclick = function() { PicAPI.Security.showResetAdminPwdModal(admin.id); };
+				resetBtn.onclick = function () { PicAPI.Security.showResetAdminPwdModal(admin.id); };
 				tdActions.appendChild(resetBtn);
 
 				const delBtn = document.createElement('button');
 				delBtn.className = 'btn btn-sm btn-danger';
 				delBtn.style.marginLeft = '4px';
 				delBtn.textContent = '删除';
-				delBtn.onclick = function() { PicAPI.Security.showDeleteAdminModal(admin.id, admin.username); };
+				delBtn.onclick = function () { PicAPI.Security.showDeleteAdminModal(admin.id, admin.username); };
 				tdActions.appendChild(delBtn);
 			}
 			tr.appendChild(tdActions);
@@ -2415,6 +2575,7 @@ PicAPI.Security = {
 	 */
 	_clearTokenState() {
 		this.currentTokenId = null;
+		this._charMap = null;
 		PicAPI.State.securityTokenId = null;
 		PicAPI.State.securityToken = '';
 		PicAPI.State.tokenExpirationTime = null;
@@ -2445,7 +2606,7 @@ PicAPI.Security = {
 		this._stopTokenRenewal();
 
 		const self = this;
-		this._renewalTimer = setInterval(function() {
+		this._renewalTimer = setInterval(function () {
 			self._checkAndRenewToken();
 		}, self.RENEWAL_CHECK_INTERVAL);
 	},
@@ -2519,7 +2680,7 @@ PicAPI.Security = {
 			const data = await PicAPI.API.post('/api/admin/security/token/renew', requestData, { skipToken: true });
 
 			if (data && data.success) {
-				this._applyRenewalResponse(data);
+				await this._applyRenewalResponse(data);
 			} else {
 				const reason = data?.reason || data?.error || '未知错误';
 				console.error('Token renewal failed:', reason);
@@ -2553,8 +2714,10 @@ PicAPI.Security = {
 	 * @param {Object} data - server renewal response
 	 * @private
 	 */
-	_applyRenewalResponse(data) {
+	async _applyRenewalResponse(data) {
 		if (!data) return;
+
+		await this._applyCharMap(data.char_map);
 
 		// Update token state
 		this.currentTokenId = data.token_id || this.currentTokenId;
@@ -2592,11 +2755,11 @@ PicAPI.Security = {
 		this._clearTokenState();
 		this._accessControlInitialized = false;
 		PicAPI.UI.showToast('会话已过期，请重新登录', 'error');
-		window.location.href = '/imgadmin/login?reason=expired';
+		window.location.href = '/login?reason=expired';
 	},
 
 	/**
-	 * Show SSL expired prompt - full page overlay (matching V1 showSSLExpiredPrompt)
+	 * Show SSL expired prompt as a full page overlay.
 	 * Replaces entire access control content with re-auth prompt
 	 * @private
 	 */
@@ -2621,7 +2784,7 @@ PicAPI.Security = {
 
 		const retryBtn = document.getElementById('ssl-expired-retry-btn');
 		if (retryBtn) {
-			retryBtn.addEventListener('click', function() {
+			retryBtn.addEventListener('click', function () {
 				PicAPI.Security.initAccessControl();
 			});
 		}
@@ -2809,8 +2972,13 @@ PicAPI.SecurityWatermark = {
 			'</div>' +
 			'<h2 style="color:#f44336;margin:0 0 8px;font-size:20px;">安全违规</h2>' +
 			'<p style="color:#666;margin:0 0 16px;font-size:14px;">检测到页面安全组件被篡改，访问令牌已吊销。</p>' +
-			'<p style="color:#999;font-size:12px;">原因: ' + (reason || 'unknown') + ' · 次数: ' + (count || 1) + '</p>' +
-			'<button onclick="location.reload()" style="margin-top:20px;padding:10px 24px;background:#1a1a2e;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:14px;">重新加载</button>';
+			'<p style="color:#999;font-size:12px;">原因: ' + (reason || 'unknown') + ' · 次数: ' + (count || 1) + '</p>';
+			const reloadButton = document.createElement('button');
+			reloadButton.type = 'button';
+			reloadButton.textContent = '重新加载';
+			reloadButton.style.cssText = 'margin-top:20px;padding:10px 24px;background:#1a1a2e;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:14px;';
+			reloadButton.addEventListener('click', () => location.reload());
+			card.appendChild(reloadButton);
 
 		document.body.appendChild(card);
 	},
@@ -2833,6 +3001,115 @@ PicAPI.SecurityWatermark = {
 
 window.PicAPI.SecurityWatermark = PicAPI.SecurityWatermark;
 
+PicAPI.DisplayObfuscator = {
+	_text: new WeakMap(),
+	_canvases: new WeakMap(),
+
+	protect(element, text) {
+		if (!element) return;
+		const original = String(text ?? element.textContent ?? '');
+		if (!original) return;
+		this._text.set(element, original);
+		element.textContent = this._mask(original);
+		element.classList.add('display-obfuscated');
+		if (!element.style.position || element.style.position === 'static') {
+			element.style.position = 'relative';
+		}
+		element.style.color = 'transparent';
+		element.style.textShadow = 'none';
+		element.style.userSelect = 'none';
+
+		let canvas = this._canvases.get(element);
+		if (!canvas) {
+			canvas = document.createElement('canvas');
+			canvas.className = 'display-obfuscation-canvas';
+			canvas.setAttribute('aria-hidden', 'true');
+			canvas.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:1;';
+			element.appendChild(canvas);
+			this._canvases.set(element, canvas);
+		}
+		requestAnimationFrame(() => this._paint(element));
+	},
+
+	protectTree(root) {
+		if (!root) return;
+		const selector = [
+			'.firewall-status-label',
+			'.firewall-status-value',
+			'.section-card-title h3',
+			'.fw-cfg-group-title',
+			'.fw-cfg-label',
+			'.fw-cfg-unit',
+			'.fw-cfg-hint',
+			'.lb-desc',
+			'.lb-title',
+			'.lb-meta',
+			'.lb-node-status-name',
+			'.lb-node-status-meta',
+			'.lb-node-status-tag'
+		].join(',');
+		root.querySelectorAll(selector).forEach((node) => {
+			if (node.closest('input,textarea,select,button,a,svg,canvas,.view-header-actions')) return;
+			if (node.children.length > 0) return;
+			const text = (node.textContent || '').trim();
+			if (!text || text.length > 120) return;
+			this.protect(node, text);
+		});
+	},
+
+	refresh(root = document) {
+		root.querySelectorAll('.display-obfuscated').forEach((node) => this._paint(node));
+	},
+
+	_paint(element) {
+		const text = this._text.get(element);
+		const canvas = this._canvases.get(element);
+		if (!text || !canvas) return;
+		const style = getComputedStyle(element);
+		const rect = element.getBoundingClientRect();
+		const width = Math.max(1, Math.ceil(rect.width || this._measureTextWidth(text, style) + 2));
+		const height = Math.max(1, Math.ceil(rect.height || parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4 || 18));
+		const dpr = window.devicePixelRatio || 1;
+		canvas.width = Math.ceil(width * dpr);
+		canvas.height = Math.ceil(height * dpr);
+		canvas.style.width = width + 'px';
+		canvas.style.height = height + 'px';
+		const ctx = canvas.getContext('2d');
+		if (!ctx) return;
+		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		ctx.clearRect(0, 0, width, height);
+		ctx.font = style.font;
+		ctx.fillStyle = this._visibleColor(style.color);
+		ctx.textBaseline = 'middle';
+		ctx.textAlign = style.textAlign === 'center' || style.textAlign === 'right' ? style.textAlign : 'left';
+		const x = ctx.textAlign === 'center' ? width / 2 : (ctx.textAlign === 'right' ? width : 0);
+		ctx.fillText(text, x, height / 2, width);
+	},
+
+	_measureTextWidth(text, style) {
+		const canvas = document.createElement('canvas');
+		const ctx = canvas.getContext('2d');
+		if (!ctx) return text.length * 8;
+		ctx.font = style.font;
+		return ctx.measureText(text).width;
+	},
+
+	_visibleColor(color) {
+		return color === 'rgba(0, 0, 0, 0)' || color === 'transparent'
+			? 'rgb(80,80,80)'
+			: color;
+	},
+
+	_mask(text) {
+		let out = '';
+		for (let i = 0; i < text.length; i++) {
+			const ch = text.charAt(i);
+			out += /\s/.test(ch) ? ch : String.fromCharCode(0x3400 + ((text.charCodeAt(i) + i * 31) % 0x1900));
+		}
+		return out;
+	}
+};
+
 /**
  * PicAPI Admin - 令牌详情面板模块
  * 显示 SSL 证书、令牌信息、客户端指纹、加密详情
@@ -2841,6 +3118,7 @@ PicAPI.TokenDetail = {
 	_hideTimer: null,
 	_refreshTimer: null,
 	_lastTokenData: null,
+	_protectedText: new WeakMap(),
 
 	// Refresh interval for remaining time display (ms)
 	REFRESH_INTERVAL: 1000,
@@ -2853,8 +3131,30 @@ PicAPI.TokenDetail = {
 	 */
 	_createProtectedDiv(text) {
 		const div = document.createElement('div');
-		div.textContent = text || '--';
+		const originalText = String(text || '--');
+		this._protectedText.set(div, originalText);
+		this._renderProtectedText(div, originalText);
+		div.style.position = 'relative';
+		div.style.display = 'block';
+		div.style.wordBreak = 'break-all';
+		div.style.whiteSpace = 'normal';
+		div.style.userSelect = 'none';
+		div.className = 'protected-line';
+		div.setAttribute('aria-label', 'protected text');
 		return div;
+	},
+
+	_renderProtectedText(node, originalText) {
+		PicAPI.DisplayObfuscator.protect(node, String(originalText || '--'));
+	},
+
+	_fallbackObfuscate(text) {
+		let result = '';
+		for (let i = 0; i < text.length; i++) {
+			const code = text.charCodeAt(i);
+			result += String.fromCharCode(0x3400 + ((code + i * 17) % 0x1900));
+		}
+		return result;
 	},
 
 	/**
@@ -2868,6 +3168,16 @@ PicAPI.TokenDetail = {
 		container.innerHTML = '';
 		for (let i = 0; i < lines.length; i++) {
 			container.appendChild(this._createProtectedDiv(lines[i]));
+		}
+	},
+
+	refreshProtectedText() {
+		const panel = document.getElementById('token-detail-panel');
+		const nodes = panel ? panel.querySelectorAll('.protected-line') : [];
+		for (let i = 0; i < nodes.length; i++) {
+			const node = nodes[i];
+			const originalText = this._protectedText.get(node) || '--';
+			this._renderProtectedText(node, originalText);
 		}
 	},
 
@@ -2946,7 +3256,7 @@ PicAPI.TokenDetail = {
 		this._stopRefreshTimer();
 
 		const self = this;
-		this._refreshTimer = setInterval(function() {
+		this._refreshTimer = setInterval(function () {
 			self._refreshRemainingTime();
 		}, self.REFRESH_INTERVAL);
 	},
@@ -2988,7 +3298,8 @@ PicAPI.TokenDetail = {
 		if (!remainingDiv) return;
 
 		const newText = '剩余: ' + remaining;
-		remainingDiv.textContent = newText;
+		this._protectedText.set(remainingDiv, newText);
+		this._renderProtectedText(remainingDiv, newText);
 
 		// Stop timer if expired
 		if (remaining === '已过期') {
@@ -3004,6 +3315,10 @@ PicAPI.TokenDetail = {
 	_updateStatusIndicator(tokenData) {
 		const indicator = document.getElementById('token-status-indicator');
 		if (!indicator) return;
+		if (!tokenData?.tokenId) {
+			PicAPI.DisplayObfuscator.protect(indicator, '令牌: 未获取');
+			return;
+		}
 
 		if (!tokenData?.tokenId) {
 			indicator.textContent = '令牌: 未获取';
@@ -3012,7 +3327,7 @@ PicAPI.TokenDetail = {
 
 		const shortId = tokenData.tokenId.substring(0, 8);
 		const remaining = this._formatRemaining(tokenData.expirationTime);
-		indicator.textContent = shortId + ' | ' + remaining;
+		PicAPI.DisplayObfuscator.protect(indicator, shortId + ' | ' + remaining);
 	},
 
 	/**
@@ -3080,3 +3395,16 @@ PicAPI.TokenDetail = {
 };
 
 window.PicAPI.TokenDetail = PicAPI.TokenDetail;
+if (document.readyState === 'loading') {
+	document.addEventListener('DOMContentLoaded', function () {
+		const indicator = document.getElementById('token-status-indicator');
+		if (indicator && PicAPI.DisplayObfuscator) {
+			PicAPI.DisplayObfuscator.protect(indicator, '令牌: 未获取');
+		}
+	});
+} else {
+	const indicator = document.getElementById('token-status-indicator');
+	if (indicator && PicAPI.DisplayObfuscator) {
+		PicAPI.DisplayObfuscator.protect(indicator, '令牌: 未获取');
+	}
+}

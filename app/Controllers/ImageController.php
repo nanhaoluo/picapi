@@ -9,6 +9,7 @@ use App\Models\ApiAccessLog;
 use App\Core\Logger;
 use App\Services\ImageTokenService;
 use App\Services\ImageUploader;
+use App\Services\RemoteUrlGuard;
 
 class ImageController extends Controller
 {
@@ -61,8 +62,7 @@ class ImageController extends Controller
         // Rate limit for public gallery to prevent scraping
         $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
         if (!$this->checkIpRateLimit("gallery_$ip", 60, 60)) {
-            $this->json(['error' => '请求过于频繁'], 429);
-            return;
+            return $this->json(['error' => '请求过于频繁'], 429);
         }
 
         $offset = ($page - 1) * $limit;
@@ -123,7 +123,7 @@ class ImageController extends Controller
             ];
         }, $images);
         
-        $this->json([
+        return $this->json([
             'data' => $data,
             'meta' => [
                 'current_page' => $page,
@@ -231,8 +231,16 @@ class ImageController extends Controller
      */
     private function secureExternalRedirect(string $url): void
     {
+        $url = trim($url);
+        if (!$this->isSafeExternalRedirectUrl($url)) {
+            Logger::warning('外部URL跳转被拒绝: ' . $url);
+            http_response_code(400);
+            echo '链接无效';
+            return;
+        }
+
         if (!$this->isSecureMode()) {
-            header("Location: $url", true, 301);
+            header('Location: ' . $url, true, 301);
             exit;
         }
 
@@ -241,7 +249,7 @@ class ImageController extends Controller
 
         if ($token === null) {
             Logger::error('生成安全 token 失败（外部URL），回退直接跳转: ' . $url);
-            header("Location: $url", true, 301);
+            header('Location: ' . $url, true, 301);
             exit;
         }
 
@@ -249,6 +257,15 @@ class ImageController extends Controller
         header('Pragma: no-cache');
         header('Location: /imgs/' . $token);
         exit;
+    }
+
+    private function isSafeExternalRedirectUrl(string $url): bool
+    {
+        if ($url === '' || preg_match('/[\r\n]/', $url)) {
+            return false;
+        }
+
+        return RemoteUrlGuard::validate($url);
     }
 
     /**
@@ -270,9 +287,16 @@ class ImageController extends Controller
 
         // 外部 URL：只能 302 跳转
         if (preg_match('#^https?://#i', $targetUrl)) {
+            if (!$this->isSafeExternalRedirectUrl($targetUrl)) {
+                Logger::warning('token 外部URL跳转被拒绝: ' . $targetUrl);
+                http_response_code(400);
+                echo '链接无效';
+                return;
+            }
+
             header('Cache-Control: no-store, no-cache, must-revalidate');
             header('Pragma: no-cache');
-            header("Location: $targetUrl", true, 302);
+            header('Location: ' . $targetUrl, true, 302);
             exit;
         }
 
@@ -323,7 +347,7 @@ class ImageController extends Controller
             return;
         }
 
-        $raw = file_get_contents('php://input');
+        $raw = \App\Core\Request::getRawBody();
         if ($raw === false) {
             http_response_code(400);
             header('Content-Type: application/json; charset=utf-8');
@@ -400,6 +424,14 @@ class ImageController extends Controller
     private function streamLocalFile(string $relativePath): void
     {
         $baseDir = realpath(__DIR__ . '/../../public');
+        if ($baseDir === false) {
+            Logger::error('public目录不存在，无法输出本地文件: ' . $relativePath);
+            http_response_code(404);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['status' => 'error', 'message' => '文件不存在']);
+            return;
+        }
+
         $filePath = $baseDir . '/' . ltrim($relativePath, '/');
         $realPath = realpath($filePath);
 
@@ -489,7 +521,7 @@ class ImageController extends Controller
     /**
      * Load allow_low_res.json (cached per request)
      * 
-     * @return array Lowercase hash list
+     * @return array<string, bool> Lowercase hash lookup set
      */
     private function loadAllowLowRes(): array
     {
@@ -512,7 +544,12 @@ class ImageController extends Controller
 
         $arr = @json_decode($json, true);
         if (is_array($arr)) {
-            self::$allowLowResCache = array_map('strtolower', $arr);
+            self::$allowLowResCache = [];
+            foreach ($arr as $hash) {
+                if (is_string($hash) && $hash !== '') {
+                    self::$allowLowResCache[strtolower($hash)] = true;
+                }
+            }
         }
 
         return self::$allowLowResCache;
@@ -541,44 +578,11 @@ class ImageController extends Controller
             $log = new ApiAccessLog();
             $log->record($userId, $endpoint, $ip, $ua, $referer, $imageType, $imageHash);
 
-            // 2. 带宽 + API调用合并为单次写入
-            $bandwidthBytes = 0;
-            if ($imageHash) {
-                $image = $this->imageModel->findByHash($imageHash);
-                if ($image && isset($image['size'])) {
-                    $bandwidthBytes = (int)$image['size'];
-                }
-            }
-            $usageDaily = new \App\Models\UsageDaily();
-            $usageDaily->incrementBandwidthAndApiCalls($userId, $bandwidthBytes);
         } catch (\Throwable $e) {
             Logger::error('记录访问统计失败: ' . $e->getMessage());
         }
     }
 
-    /**
-     * 检查用户月流量是否超限
-     *
-     * @param int $userId 用户ID
-     * @return bool true=超限，false=未超限
-     */
-    private function checkBandwidthExceeded(int $userId): bool
-    {
-        try {
-            $sub = new \App\Models\Subscription();
-            $limits = $sub->getUserLimits($userId);
-            if (($limits['bandwidth_limit'] ?? 0) <= 0) {
-                return false; // 无限制
-            }
-            $usageDaily = new \App\Models\UsageDaily();
-            $monthly = $usageDaily->getMonthly($userId);
-            $bandwidthUsed = (int)($monthly['bandwidth_bytes'] ?? 0);
-            return $bandwidthUsed >= $limits['bandwidth_limit'];
-        } catch (\Throwable $e) {
-            Logger::error('带宽配额检查失败: ' . $e->getMessage());
-            return false; // 检查失败时放行
-        }
-    }
 
     /**
      * 上传图片（使用 ImageUploader 服务）
@@ -589,41 +593,11 @@ class ImageController extends Controller
         $user = $this->auth->authenticate();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-            $this->json(['status' => 'error', 'message' => '方法不允许'], 405);
-            return;
+            return $this->json(['status' => 'error', 'message' => '方法不允许'], 405);
         }
 
         if (!isset($_FILES['image'])) {
-            $this->json(['status' => 'error', 'message' => '缺少图片文件'], 400);
-            return;
-        }
-
-        // 配额检查
-        try {
-            $sub = new \App\Models\Subscription();
-            $limits = $sub->getUserLimits($user['id']);
-            $usageDaily = new \App\Models\UsageDaily();
-
-            // 存储空间检查
-            $userModel = new User();
-            $stats = $userModel->getStorageStats($user['id']);
-            $storageUsed = (int)($stats['size'] ?? 0);
-            if ($limits['storage_limit'] > 0 && $storageUsed >= $limits['storage_limit']) {
-                http_response_code(429);
-                $this->json(['status' => 'error', 'code' => 'STORAGE_EXCEEDED', 'message' => '存储空间已满，请升级套餐']);
-                return;
-            }
-
-            // 每日上传次数检查
-            $today = $usageDaily->getToday($user['id']);
-            if ($limits['upload_limit'] > 0 && (int)($today['upload_count'] ?? 0) >= $limits['upload_limit']) {
-                http_response_code(429);
-                $this->json(['status' => 'error', 'code' => 'UPLOAD_LIMIT_EXCEEDED', 'message' => '今日上传次数已达上限']);
-                return;
-            }
-        } catch (\Throwable $e) {
-            Logger::error('API配额检查失败: ' . $e->getMessage());
-            // 检查失败时放行
+            return $this->json(['status' => 'error', 'message' => '缺少图片文件'], 400);
         }
 
         $file = $_FILES['image'];
@@ -635,30 +609,19 @@ class ImageController extends Controller
             $uploader = new ImageUploader();
             $result = $uploader->uploadSingleFile($file, $user['id'], $manualType, $clientCompressed);
             
-            // Add Quota Headers
-            $userModel = new User();
-            $userData = $userModel->findById($user['id']);
-            if ($userData) {
-                $quota = (int)($userData['storage_quota'] ?? 0);
-                $used = (int)($userData['storage_used'] ?? 0);
-                header('X-Storage-Used: ' . $used);
-                header('X-Storage-Limit: ' . $quota);
-                header('X-Storage-Remaining: ' . ($quota > 0 ? max(0, $quota - $used) : -1));
-            }
-            
             if ($result['success']) {
-                $this->json(['status' => 'success', 'data' => [
+                return $this->json(['status' => 'success', 'data' => [
                     'hash' => $result['hash'] ?? '',
                     'url' => $result['image'] ?? ($result['data']['url'] ?? ''),
                     'type' => $result['type'] ?? '',
                     'is_low_res' => $result['is_low_res'] ?? false
                 ]]);
             } else {
-                $this->json(['status' => 'error', 'message' => $result['error'] ?? '上传失败', 'details' => $result['details'] ?? ''], 400);
+                return $this->json(['status' => 'error', 'message' => $result['error'] ?? '上传失败', 'details' => $result['details'] ?? ''], 400);
             }
         } catch (\Throwable $e) {
             Logger::error("上传失败: " . $e->getMessage());
-            $this->json(['status' => 'error', 'message' => '服务器内部错误'], 500);
+            return $this->json(['status' => 'error', 'message' => '服务器内部错误'], 500);
         }
     }
 
@@ -671,7 +634,7 @@ class ImageController extends Controller
         $db = \App\Core\Database::getInstance()->getConnection();
         $stmt = $db->query("SELECT * FROM galleries WHERE is_public = 1 ORDER BY created_at DESC");
         $galleries = $stmt->fetchAll(\PDO::FETCH_ASSOC);
-        $this->json(['status' => 'success', 'data' => $galleries]);
+        return $this->json(['status' => 'success', 'data' => $galleries]);
     }
 
     /**
@@ -688,8 +651,7 @@ class ImageController extends Controller
         $image = $stmt->fetch(\PDO::FETCH_ASSOC);
         
         if (!$image || $image['user_id'] != $user['id']) {
-            $this->json(['error' => '未找到或无权访问'], 404);
-            return;
+            return $this->json(['error' => '未找到或无权访问'], 404);
         }
         
         $versions = [];
@@ -712,7 +674,7 @@ class ImageController extends Controller
             ];
         }
         
-        $this->json(['status' => 'success', 'data' => $versions]);
+        return $this->json(['status' => 'success', 'data' => $versions]);
     }
     
     /**
@@ -857,14 +819,6 @@ class ImageController extends Controller
         $u = $this->resolveCategory($username);
         if (!$u) return;
 
-        // 月流量限额检查
-        if ($this->checkBandwidthExceeded((int)$u['id'])) {
-            http_response_code(429);
-            header('Content-Type: text/plain; charset=utf-8');
-            echo '月流量已超限，请升级套餐';
-            return;
-        }
-
         // 安全模式下禁止缓存
         if ($this->isSecureMode()) {
             header('Cache-Control: no-store, no-cache, must-revalidate');
@@ -877,7 +831,7 @@ class ImageController extends Controller
         $allow = $this->loadAllowLowRes();
         $adaptiveEnabled = (int)($u['adaptive_enabled'] ?? 1) === 1;
         $username = trim($username);
-        $image = $this->findAdaptiveRandomImage($username, $type, $adaptiveEnabled, $allow);
+        $image = $this->findAdaptiveRandomImage($username, (int)$u['id'], $type, $adaptiveEnabled, $allow);
 
         if (!$image) {
             header('Cache-Control: no-cache');
@@ -1015,16 +969,16 @@ class ImageController extends Controller
      * @param array $allow 允许低分辨率的哈希列表
      * @return array|null 图片记录
      */
-    private function findAdaptiveRandomImage(string $username, string $type, bool $adaptiveEnabled, array $allow): ?array
+    private function findAdaptiveRandomImage(string $username, int $userId, string $type, bool $adaptiveEnabled, array $allow): ?array
     {
         if (!$adaptiveEnabled) {
-            return $this->findValidImageAny($username, $allow);
+            return $this->findValidImageAny($username, $userId, $allow);
         }
 
-        $image = $this->findValidImage($username, $type, $allow);
+        $image = $this->findValidImage($username, $userId, $type, $allow);
         if ($image === null) {
             $fallbackType = ($type === 'mobile') ? 'pc' : 'mobile';
-            $image = $this->findValidImage($username, $fallbackType, $allow);
+            $image = $this->findValidImage($username, $userId, $fallbackType, $allow);
         }
         return $image;
     }
@@ -1041,9 +995,23 @@ class ImageController extends Controller
      */
     private function serveRandomResult(string $username, string $type, array $image, int $userId, string $endpoint): void
     {
-        $actualType = $image['type'] ?? $type;
+        $actualType = $this->resolveServedImageType($image, $type);
         $this->recordAccess($userId, $endpoint, $actualType, $image['hash'] ?? null);
         $this->serveImageOrRedirect($username, $actualType, $image);
+    }
+
+    private function resolveServedImageType(array $image, string $requestedType): string
+    {
+        $imageType = $image['type'] ?? null;
+        if (is_string($imageType) && in_array($imageType, ['pc', 'mobile'], true)) {
+            return $imageType;
+        }
+
+        if (in_array($requestedType, ['pc', 'mobile'], true)) {
+            return $requestedType;
+        }
+
+        return 'pc';
     }
 
     /**
@@ -1079,14 +1047,6 @@ class ImageController extends Controller
         if (!$u) return;
         $username = trim($username);
 
-        // 月流量限额检查
-        if ($this->checkBandwidthExceeded((int)$u['id'])) {
-            http_response_code(429);
-            header('Content-Type: text/plain; charset=utf-8');
-            echo '月流量已超限，请升级套餐';
-            return;
-        }
-        
         // IP 限流（基于 Firewall SQLite，无 session 依赖）
         $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
         if (!$this->checkIpRateLimit("api_" . $ip, 300, 60)) {
@@ -1102,7 +1062,7 @@ class ImageController extends Controller
 
         $adaptiveEnabled = (int)($u['adaptive_enabled'] ?? 1) === 1;
         $allow = $this->loadAllowLowRes();
-        $image = $this->findAdaptiveRandomImage($username, $type, $adaptiveEnabled, $allow);
+        $image = $this->findAdaptiveRandomImage($username, (int)$u['id'], $type, $adaptiveEnabled, $allow);
 
         if (!$image) {
             Logger::info("随机图片未找到(adaptive): 用户 $username");
@@ -1122,11 +1082,11 @@ class ImageController extends Controller
      * @param array $allow 允许低分辨率的哈希列表
      * @return array|null
      */
-    private function findValidImage(string $username, string $type, array $allow): ?array
+    private function findValidImage(string $username, int $userId, string $type, array $allow): ?array
     {
         $tries = 0;
         while ($tries < self::MAX_RETRY_ATTEMPTS) {
-            $candidate = $this->imageModel->getRandom($username, $type);
+            $candidate = $this->imageModel->getRandomByUserId($userId, $type);
             if (!$candidate) {
                 return null;
             }
@@ -1145,11 +1105,11 @@ class ImageController extends Controller
      * @param array $allow 允许低分辨率的哈希列表
      * @return array|null
      */
-    private function findValidImageAny(string $username, array $allow): ?array
+    private function findValidImageAny(string $username, int $userId, array $allow): ?array
     {
         $tries = 0;
         while ($tries < self::MAX_RETRY_ATTEMPTS) {
-            $candidate = $this->imageModel->getRandomAny($username);
+            $candidate = $this->imageModel->getRandomAnyByUserId($userId);
             if (!$candidate) {
                 return null;
             }
@@ -1182,7 +1142,7 @@ class ImageController extends Controller
             if ($minSide >= self::MIN_IMAGE_SIDE) {
                 return true;
             }
-            return in_array(strtolower($hash), $allow, true);
+            return isset($allow[strtolower($hash)]);
         }
 
         // 回退到读取文件头（旧数据或数据库无信息）
@@ -1201,7 +1161,7 @@ class ImageController extends Controller
             $this->imageModel->updateDimensions($hash, $info[0], $info[1]);
             return true;
         }
-        return in_array(strtolower($hash), $allow, true);
+        return isset($allow[strtolower($hash)]);
     }
 
     /**
@@ -1318,7 +1278,7 @@ class ImageController extends Controller
         $type = $this->detectDeviceType();
         $adaptiveEnabled = (int)($u['adaptive_enabled'] ?? 1) === 1;
         $allow = $this->loadAllowLowRes();
-        $image = $this->findAdaptiveRandomImage($username, $type, $adaptiveEnabled, $allow);
+        $image = $this->findAdaptiveRandomImage($username, (int)$u['id'], $type, $adaptiveEnabled, $allow);
 
         if ($image === null) {
             http_response_code(404);
@@ -1333,22 +1293,34 @@ class ImageController extends Controller
 
     public function previewRandom($username, $type)
     {
-        $u = $this->resolveCategory($username);
-        if (!$u) return;
-        $username = trim($username);
+        try {
+            $u = $this->resolveCategory($username);
+            if (!$u) return;
+            $username = trim($username);
 
-        $type = in_array($type, ['pc', 'mobile']) ? $type : 'pc';
-        $adaptiveEnabled = (int)($u['adaptive_enabled'] ?? 1) === 1;
-        $allow = $this->loadAllowLowRes();
-        $image = $this->findAdaptiveRandomImage($username, $type, $adaptiveEnabled, $allow);
+            $type = in_array($type, ['pc', 'mobile']) ? $type : 'pc';
+            $adaptiveEnabled = (int)($u['adaptive_enabled'] ?? 1) === 1;
+            $allow = $this->loadAllowLowRes();
+            $image = $this->findAdaptiveRandomImage($username, (int)$u['id'], $type, $adaptiveEnabled, $allow);
 
-        if (!$image) {
-            http_response_code(404);
-            echo '图片未找到';
-            return;
+            if (!$image) {
+                http_response_code(404);
+                echo '图片未找到';
+                return;
+            }
+
+            $this->serveImageOrRedirect($username, $image['type'] ?? $type, $image);
+        } catch (\Throwable $e) {
+            Logger::error('预览图片异常: ' . $e->getMessage(), [
+                'username' => $username,
+                'type' => $type,
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+            ]);
+            http_response_code(500);
+            header('Content-Type: image/svg+xml');
+            echo '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><text x="50%" y="50%" text-anchor="middle" fill="#999" font-size="14">Preview Error</text></svg>';
         }
-
-        $this->serveImageOrRedirect($username, $image['type'] ?? $type, $image);
     }
 
     public function serveByFilename($username, $type, $filename)
@@ -1411,14 +1383,12 @@ class ImageController extends Controller
         $user = $this->auth->authenticate();
         
         if (!User::isAdmin($user)) {
-            $this->json(['status' => 'error', 'message' => '禁止访问'], 403);
-            return;
+            return $this->json(['status' => 'error', 'message' => '禁止访问'], 403);
         }
 
         $image = $this->imageModel->findByHash($hash);
         if (!$image) {
-            $this->json(['status' => 'error', 'message' => '未找到'], 404);
-            return;
+            return $this->json(['status' => 'error', 'message' => '未找到'], 404);
         }
 
         $userModel = new User();
@@ -1442,7 +1412,7 @@ class ImageController extends Controller
 
         $this->imageModel->delete($hash);
 
-        $this->json(['status' => 'success', 'message' => '已删除']);
+        return $this->json(['status' => 'success', 'message' => '已删除']);
     }
 
     /**

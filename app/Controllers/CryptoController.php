@@ -70,7 +70,7 @@ class CryptoController extends Controller
 	public function session(): void
 	{
 		try {
-			$data = json_decode(file_get_contents('php://input'), true);
+			$data = json_decode(\App\Core\Request::getRawBody(), true);
 			if (!is_array($data)) {
 				$this->json(['error' => '无效的请求数据'], 400);
 				return;

@@ -90,7 +90,7 @@
 		// 上传图片模态框
 		uploadModal: `
 			<div class="modal" id="uploadModal">
-				<div class="modal-content" style="max-width:560px;">
+				<div class="modal-content upload-modal-content" style="max-width:560px;">
 					<div class="modal-header-row">
 						<h3>上传图片</h3>
 						<button class="btn btn-sm btn-minimize" title="最小化">—</button>
@@ -128,12 +128,6 @@
 							<label class="upload-option-label">所属用户</label>
 							<select id="upload-user-id" class="md-select" style="width:100%;">
 								<option value="">-- 请选择 --</option>
-							</select>
-						</div>
-						<div class="upload-option-item">
-							<label class="upload-option-label">分类</label>
-							<select id="upload-category-id" class="md-select" style="width:100%;">
-								<option value="">未分类</option>
 							</select>
 						</div>
 					</div>
@@ -308,7 +302,7 @@
 
 			if (document.getElementById(modalId)) return true;
 
-			const template = Templates[modalId];
+			const template = modalId === 'uploadModal' ? this._uploadTemplate() : Templates[modalId];
 			if (!template) {
 				console.warn('未知的模态框 ID:', modalId);
 				return false;
@@ -332,6 +326,63 @@
 				console.error('创建模态框失败:', modalId, error);
 				return false;
 			}
+		},
+
+		_uploadTemplate() {
+			return `
+			<div class="modal" id="uploadModal">
+				<div class="modal-content upload-modal-content" style="max-width:560px;">
+					<div class="modal-header-row">
+						<h3>上传图片</h3>
+						<button type="button" class="btn btn-sm btn-minimize" title="最小化">-</button>
+					</div>
+					<div class="upload-tabs">
+						<button type="button" class="btn btn-sm upload-tab active" data-tab="file">文件上传</button>
+						<button type="button" class="btn btn-sm upload-tab" data-tab="url">URL 上传</button>
+						<button type="button" class="btn btn-sm upload-tab" data-tab="301">301 跳转</button>
+					</div>
+					<div id="upload-file-area" class="upload-tab-content">
+						<div class="upload-area" id="drop-zone">
+							<p>点击或拖拽文件到此处</p>
+							<p class="upload-hint">支持图片和 ZIP 批量导入</p>
+							<input type="file" id="file-input" hidden accept="image/*,.zip" multiple>
+						</div>
+						<div id="upload-file-list"></div>
+					</div>
+					<div id="upload-url-area" class="upload-tab-content" style="display:none;">
+						<textarea id="upload-url-input" class="md-input" placeholder="输入图片 URL，每行一个" rows="5" style="width:100%;resize:vertical;"></textarea>
+					</div>
+					<div id="upload-301-area" class="upload-tab-content" style="display:none;">
+						<p class="upload-hint" style="margin-bottom:8px;">301 跳转模式：不下载图片，仅保存跳转地址。</p>
+						<textarea id="upload-301-input" class="md-input" placeholder="输入跳转目标 URL，每行一个" rows="5" style="width:100%;resize:vertical;"></textarea>
+					</div>
+					<div class="upload-options">
+						<div class="upload-option-item">
+							<label class="upload-option-label">类型</label>
+							<select id="upload-type" class="md-select" style="width:100%;">
+								<option value="">自动检测</option>
+								<option value="pc">PC</option>
+								<option value="mobile">Mobile</option>
+							</select>
+						</div>
+						<div class="upload-option-item">
+							<label class="upload-option-label">所属用户</label>
+							<select id="upload-user-id" class="md-select" style="width:100%;">
+								<option value="">-- 请选择 --</option>
+							</select>
+						</div>
+					</div>
+					<div class="progress-container" id="total-progress-container">
+						<div class="progress-track">
+							<div class="progress-bar" id="total-progress-bar"></div>
+						</div>
+					</div>
+					<div class="modal-actions" style="margin-top:20px;">
+						<button type="button" class="btn btn-cancel">取消</button>
+						<button type="button" class="btn btn-primary btn-start">开始上传</button>
+					</div>
+				</div>
+			</div>`;
 		},
 
 		_bindEvents(modalId, modal) {
@@ -414,18 +465,8 @@
 				btn.addEventListener('click', () => PicAPI.Upload?.setUploadTab(btn.dataset?.tab));
 			});
 
-			const dropZone = modal.querySelector('#drop-zone');
-			if (dropZone) {
-				dropZone.addEventListener('click', () => {
-					const fileInput = document.getElementById('file-input');
-					if (fileInput) fileInput.click();
-				});
-
-				// Init drop zone logic if needed
-				if (PicAPI.Upload?.initDropZone) {
-					PicAPI.Upload.initDropZone();
-				}
-			}
+			modal.addEventListener('modal:show', () => PicAPI.Upload?.prepareModal?.(modal));
+			PicAPI.Upload?.prepareModal?.(modal);
 		}
 	};
 

@@ -134,7 +134,7 @@ class CryptoService
 		}
 
 		$decrypted = '';
-		$result = @openssl_private_decrypt($encrypted, $decrypted, $privKey, OPENSSL_PKCS1_OAEP_PADDING);
+		$result = self::privateDecryptOaepSha256($encrypted, $decrypted, $privKey);
 		if (!$result) {
 			Logger::error('加密服务: RSA解密失败: ' . openssl_error_string());
 			return false;
@@ -243,5 +243,19 @@ class CryptoService
 	{
 		Logger::info('加密服务: 正在轮换RSA密钥对');
 		return self::generateKeyPair();
+	}
+	private static function privateDecryptOaepSha256(string $ciphertext, string &$plaintext, $privateKey): bool
+	{
+		if (defined('OPENSSL_ALGO_SHA256')) {
+			try {
+				if (@openssl_private_decrypt($ciphertext, $plaintext, $privateKey, OPENSSL_PKCS1_OAEP_PADDING, OPENSSL_ALGO_SHA256)) {
+					return true;
+				}
+			} catch (\ArgumentCountError $e) {
+				// Older PHP/OpenSSL exposes only the four-argument API.
+			}
+		}
+
+		return @openssl_private_decrypt($ciphertext, $plaintext, $privateKey, OPENSSL_PKCS1_OAEP_PADDING);
 	}
 }

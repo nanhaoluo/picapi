@@ -17,16 +17,6 @@ PicAPI.Events = {
 			this.attachUserEvents();
 			this.attachUploadEvents();
 			this.attachModalEvents();
-
-			// File input handler
-			const fileInput = document.getElementById('file-input');
-			if (fileInput) {
-				fileInput.addEventListener('change', function(e) {
-					if (e.target.files.length > 0 && PicAPI.Upload) {
-						PicAPI.Upload.addFiles(e.target.files);
-					}
-				});
-			}
 		} catch (error) {
 			console.error('事件初始化失败:', error);
 		}
@@ -46,7 +36,7 @@ PicAPI.Events = {
 		const logoutBtn = document.getElementById('logout-btn');
 		if (logoutBtn) {
 			logoutBtn.addEventListener('click', () => {
-				location.href = '/imgadmin/logout';
+				location.href = '/logout';
 			});
 		}
 	},

@@ -1,5 +1,5 @@
 /**
- * PicAPI Admin V2 - Layout
+ * PicAPI Admin - Layout
  * Sidebar Nav Rail, main content area, view sections
  */
 
@@ -132,6 +132,11 @@ textarea,
 
 .nav-item.active svg {
 	color: var(--md-on-primary-container);
+}
+
+/* Concise Mode / Simple Mode - hide advanced elements globally */
+body.simple-mode-active .advanced-ui-element {
+	display: none !important;
 }
 
 /* Sidebar footer area */

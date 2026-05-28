@@ -113,13 +113,13 @@ class Firewall
 
 		// 0. IP whitelist
 		$whitelist = $config->get('ip_whitelist', []);
-		if (!empty($whitelist) && in_array($ip, $whitelist, true)) {
+		if (!empty($whitelist) && $this->isInTrustedRange($ip, $whitelist)) {
 			return ['allowed' => true];
 		}
 
 		// 1. IP blacklist
 		$blacklist = $config->get('ip_blacklist', []);
-		if (!empty($blacklist) && in_array($ip, $blacklist, true)) {
+		if (!empty($blacklist) && $this->isInTrustedRange($ip, $blacklist)) {
 			return ['allowed' => false, 'reason' => 'IP已被永久封禁', 'code' => 403];
 		}
 
@@ -615,25 +615,55 @@ class Firewall
 	 */
 	private function isInTrustedRange(string $ip, array $ranges): bool
 	{
+		$ipBin = @inet_pton($ip);
+		if ($ipBin === false) {
+			return false;
+		}
+
 		foreach ($ranges as $range) {
+			$range = trim((string)$range);
+			if ($range === '') {
+				continue;
+			}
 			if (strpos($range, '/') !== false) {
 				list($subnet, $bits) = explode('/', $range);
-				$subnetLong = ip2long($subnet);
-				$ipLong = ip2long($ip);
-				if ($subnetLong === false || $ipLong === false) {
+				$subnetBin = @inet_pton($subnet);
+				if ($subnetBin === false || strlen($subnetBin) !== strlen($ipBin)) {
 					continue;
 				}
-				$mask = -1 << (32 - (int)$bits);
-				if (($ipLong & $mask) === ($subnetLong & $mask)) {
+				if ($this->cidrMatch($ipBin, $subnetBin, (int)$bits)) {
 					return true;
 				}
 			} else {
-				if ($ip === $range) {
+				$rangeBin = @inet_pton($range);
+				if ($rangeBin !== false && hash_equals($rangeBin, $ipBin)) {
 					return true;
 				}
 			}
 		}
 		return false;
+	}
+
+	private function cidrMatch(string $ipBin, string $subnetBin, int $bits): bool
+	{
+		$maxBits = strlen($ipBin) * 8;
+		if ($bits < 0 || $bits > $maxBits) {
+			return false;
+		}
+
+		$fullBytes = intdiv($bits, 8);
+		$remainingBits = $bits % 8;
+
+		if ($fullBytes > 0 && substr($ipBin, 0, $fullBytes) !== substr($subnetBin, 0, $fullBytes)) {
+			return false;
+		}
+
+		if ($remainingBits === 0) {
+			return true;
+		}
+
+		$mask = (0xFF << (8 - $remainingBits)) & 0xFF;
+		return (ord($ipBin[$fullBytes]) & $mask) === (ord($subnetBin[$fullBytes]) & $mask);
 	}
 
 	// ========== Storage Layer (SQLite WAL) ==========

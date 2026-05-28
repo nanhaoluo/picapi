@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Core\Logger;
+use App\Services\RemoteUrlGuard;
 
 /**
  * Load Balancer Service
@@ -105,7 +106,7 @@ class LoadBalancerService
 		}
 
 		// Request a one-time token from the CDN node
-		$token = $this->requestRemoteToken($nodeUrl, $localPath);
+		$token = $this->requestRemoteToken($nodeUrl, $localPath, $node['resolved_ip'] ?? null);
 		if ($token === null) {
 			Logger::warning('负载均衡: 从远程节点获取令牌失败 ' . $nodeUrl);
 			return null;
@@ -121,7 +122,7 @@ class LoadBalancerService
 	 * @param string $localPath Local image path
 	 * @return string|null Remote token or null on failure
 	 */
-	private function requestRemoteToken(string $nodeUrl, string $localPath): ?string
+	private function requestRemoteToken(string $nodeUrl, string $localPath, ?string $resolvedIp = null): ?string
 	{
 		if (!function_exists('curl_init')) {
 			Logger::error('负载均衡: cURL扩展不可用');
@@ -158,6 +159,8 @@ class LoadBalancerService
 					'X-LB-Secret: ' . $secret,
 				],
 			]);
+
+			$this->pinResolvedIp($ch, $apiUrl, $resolvedIp);
 
 			$response = curl_exec($ch);
 			$httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -251,17 +254,19 @@ class LoadBalancerService
 			if (empty($url)) {
 				continue;
 			}
-			// Must be a valid HTTP(S) URL
-			if (!preg_match('#^https?://#i', $url)) {
-				Logger::warning('负载均衡: 无效的节点URL: ' . $url);
+			// Must be a valid public HTTP(S) URL.
+			$resolvedIp = null;
+			if (!RemoteUrlGuard::validate($url, $resolvedIp)) {
+				Logger::warning('负载均衡: 不安全或无效的节点URL: ' . $url);
 				continue;
 			}
 			$this->nodes[] = [
-				'url'     => $url,
-				'weight'  => max(1, (int)($node['weight'] ?? 1)),
-				'name'    => $node['name'] ?? $url,
-				'enabled' => isset($node['enabled']) ? (bool)$node['enabled'] : true,
-				'group'   => is_string($node['group'] ?? null) ? trim((string)$node['group']) : '',
+				'url'         => $url,
+				'resolved_ip' => $resolvedIp,
+				'weight'      => max(1, (int)($node['weight'] ?? 1)),
+				'name'        => $node['name'] ?? $url,
+				'enabled'     => isset($node['enabled']) ? (bool)$node['enabled'] : true,
+				'group'       => is_string($node['group'] ?? null) ? trim((string)$node['group']) : '',
 			];
 		}
 
@@ -271,11 +276,12 @@ class LoadBalancerService
 			$host = $_SERVER['HTTP_HOST'] ?? 'localhost';
 			$selfUrl = $scheme . '://' . $host;
 			$this->nodes[] = [
-				'url'     => $selfUrl,
-				'weight'  => 1,
-				'name'    => 'Local Node (Auto)',
-				'enabled' => true,
-				'group'   => 'default'
+				'url'         => $selfUrl,
+				'resolved_ip' => null,
+				'weight'      => 1,
+				'name'        => 'Local Node (Auto)',
+				'enabled'     => true,
+				'group'       => 'default'
 			];
 			Logger::info('负载均衡: 未配置节点，已添加自身为默认节点: ' . $selfUrl);
 		}
@@ -314,6 +320,22 @@ class LoadBalancerService
 			}
 		}
 		return $enabled;
+	}
+
+	private function pinResolvedIp($ch, string $url, ?string $resolvedIp): void
+	{
+		if ($resolvedIp === null || $resolvedIp === '') {
+			return;
+		}
+
+		$parts = parse_url($url);
+		if (!is_array($parts) || empty($parts['host'])) {
+			return;
+		}
+
+		$scheme = strtolower((string)($parts['scheme'] ?? 'http'));
+		$port = (int)($parts['port'] ?? ($scheme === 'https' ? 443 : 80));
+		curl_setopt($ch, CURLOPT_RESOLVE, [$parts['host'] . ':' . $port . ':' . $resolvedIp]);
 	}
 
 	private function normalizeGroupList($groups): array
@@ -725,7 +747,7 @@ class LoadBalancerService
 			$tried[] = $nodeUrl;
 
 			$fullUrl = $nodeUrl . $localPath;
-			$result = $this->fetchAndStream($fullUrl, $nodeUrl);
+			$result = $this->fetchAndStream($fullUrl, $nodeUrl, $node['resolved_ip'] ?? null);
 			if ($result) {
 				$this->markNodeHealthy($nodeUrl);
 				return true;
@@ -753,7 +775,7 @@ class LoadBalancerService
 	 * @param string $nodeUrl Node base URL (for logging)
 	 * @return bool Success
 	 */
-	private function fetchAndStream(string $url, string $nodeUrl): bool
+	private function fetchAndStream(string $url, string $nodeUrl, ?string $resolvedIp = null): bool
 	{
 		if (!function_exists('curl_init')) {
 			Logger::error('负载均衡: cURL扩展不可用');
@@ -771,7 +793,7 @@ class LoadBalancerService
 				CURLOPT_URL            => $url,
 				CURLOPT_RETURNTRANSFER => false,
 				CURLOPT_HEADER         => false,
-				CURLOPT_FOLLOWLOCATION => true,
+				CURLOPT_FOLLOWLOCATION => false,
 				CURLOPT_MAXREDIRS      => 3,
 				CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT,
 				CURLOPT_TIMEOUT        => self::TRANSFER_TIMEOUT,
@@ -781,6 +803,8 @@ class LoadBalancerService
 					'Accept: image/webp,image/*,*/*',
 				],
 			]);
+
+			$this->pinResolvedIp($ch, $url, $resolvedIp);
 
 			// First do a HEAD request to check availability and get content info
 			curl_setopt($ch, CURLOPT_NOBODY, true);
@@ -855,7 +879,7 @@ class LoadBalancerService
 			if ($url === '') {
 				continue;
 			}
-			$result = $this->checkNodeHealth($url);
+			$result = $this->checkNodeHealth($url, $node['resolved_ip'] ?? null);
 			if ($result['ok']) {
 				$this->markNodeHealthy($url, $result['latency']);
 			} else {
@@ -866,7 +890,7 @@ class LoadBalancerService
 		return $this->getStatus();
 	}
 
-	private function checkNodeHealth(string $nodeUrl): array
+	private function checkNodeHealth(string $nodeUrl, ?string $resolvedIp = null): array
 	{
 		if (!function_exists('curl_init')) {
 			Logger::error('负载均衡: cURL扩展不可用');
@@ -886,13 +910,15 @@ class LoadBalancerService
 				CURLOPT_URL            => $target,
 				CURLOPT_NOBODY         => true,
 				CURLOPT_RETURNTRANSFER => true,
-				CURLOPT_FOLLOWLOCATION => true,
+				CURLOPT_FOLLOWLOCATION => false,
 				CURLOPT_MAXREDIRS      => 2,
 				CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT,
 				CURLOPT_TIMEOUT        => self::CONNECT_TIMEOUT,
 				CURLOPT_SSL_VERIFYPEER => true,
 				CURLOPT_USERAGENT      => 'PicAPI-LB-Health/1.0',
 			]);
+
+			$this->pinResolvedIp($ch, $target, $resolvedIp);
 
 			curl_exec($ch);
 			$httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);

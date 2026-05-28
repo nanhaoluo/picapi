@@ -11,6 +11,21 @@ PicAPI.Upload = {
     uploadIndicator: null,
     currentTab: 'file',
     isMinimized: false,
+    _initialized: false,
+    _globalDragBound: false,
+    _uploadUsersRequest: null,
+    _uploadUsersLoaded: false,
+    _currentModal: null,
+    _activeUploadItemId: null,
+    _queueKeys: new Set(),
+    _queueById: new Map(),
+    _queueIndexById: new Map(),
+    _queueRowById: new Map(),
+    _virtualQueueThreshold: 120,
+    _virtualQueueBuffer: 8,
+    _virtualQueueRowHeight: 64,
+    _virtualRenderScheduled: false,
+    _batchConcurrency: 2,
     
     /**
      * Switch upload tab (file/url/301)
@@ -85,23 +100,19 @@ PicAPI.Upload = {
                     body: JSON.stringify({
                         upload_method: 'url',
                         url: url,
-                        manual_type: document.getElementById('upload-type')?.value || '',
-                        user_id: document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId,
-                        category_id: document.getElementById('upload-category-id')?.value || ''
+                        manual_type: this._getSelectedUploadType(),
+                        user_id: this._getSelectedUploadUserId()
                     })
                 });
-                if (!res.ok) {
-                    throw new Error('HTTP ' + res.status);
-                }
-                const data = await res.json();
+                const data = await this.parseUploadResponse(res, 'URL 上传失败');
                 if (data.success) {
                     completed++;
                 } else {
-                    PicAPI.UI.showToast('上传失败: ' + (data.error || url), 'error');
+                    PicAPI.UI.showToast('上传失败: ' + this.formatUploadError(data, url), 'error');
                 }
             } catch (e) {
                 console.error('URL upload failed:', url, e);
-                PicAPI.UI.showToast('网络错误: ' + url, 'error');
+                PicAPI.UI.showToast('上传失败: ' + this.formatUploadError(e, url), 'error');
             }
 
             const pct = Math.floor((completed / total) * 100);
@@ -158,23 +169,19 @@ PicAPI.Upload = {
                     body: JSON.stringify({
                         upload_method: '301',
                         url: url,
-                        manual_type: document.getElementById('upload-type')?.value || '',
-                        user_id: document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId,
-                        category_id: document.getElementById('upload-category-id')?.value || ''
+                        manual_type: this._getSelectedUploadType(),
+                        user_id: this._getSelectedUploadUserId()
                     })
                 });
-                if (!res.ok) {
-                    throw new Error('HTTP ' + res.status);
-                }
-                const data = await res.json();
+                const data = await this.parseUploadResponse(res, '301 跳转上传失败');
                 if (data.success) {
                     completed++;
                 } else {
-                    PicAPI.UI.showToast('上传失败: ' + (data.error || url), 'error');
+                    PicAPI.UI.showToast('上传失败: ' + this.formatUploadError(data, url), 'error');
                 }
             } catch (e) {
                 console.error('301 upload failed:', url, e);
-                PicAPI.UI.showToast('网络错误: ' + url, 'error');
+                PicAPI.UI.showToast('上传失败: ' + this.formatUploadError(e, url), 'error');
             }
 
             this.updateMiniIndicator(`上传中 ${completed}/${total}`);
@@ -215,36 +222,204 @@ PicAPI.Upload = {
         if (el) el.textContent = text || '上传中...';
     },
 
+    formatUploadError(error, fallback = '上传失败') {
+        const normalize = (value) => {
+            if (value == null) return '';
+            if (value instanceof Error) return normalize(value.message);
+            if (typeof value === 'object') {
+                const picked = value.error || value.message || value.details || value.detail;
+                if (picked) return normalize(picked);
+                try {
+                    return normalize(JSON.stringify(value));
+                } catch (e) {
+                    return '';
+                }
+            }
+
+            let text = String(value).trim();
+            if (!text) return '';
+
+            try {
+                const parsed = JSON.parse(text);
+                if (parsed && typeof parsed === 'object') {
+                    return normalize(parsed);
+                }
+            } catch (e) {
+                // Not JSON, continue with text cleanup.
+            }
+
+            if (text.indexOf('\\u') !== -1) {
+                text = text.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) =>
+                    String.fromCharCode(parseInt(hex, 16))
+                );
+            }
+
+            return text.replace(/^error:\s*/i, '').trim();
+        };
+
+        return normalize(error) || fallback;
+    },
+
+    async parseUploadResponse(res, fallback = '上传失败') {
+        let data = null;
+        const text = await res.text().catch(() => '');
+
+        if (text) {
+            try {
+                data = JSON.parse(text);
+            } catch (e) {
+                data = text;
+            }
+        }
+
+        if (!res.ok) {
+            throw new Error(this.formatUploadError(data || text || ('HTTP ' + res.status), fallback));
+        }
+
+        if (data && typeof data === 'object') {
+            return data;
+        }
+
+        return data || {};
+    },
+
     /**
      * 初始化上传功能
      */
     init() {
-        this._initGlobalDragDrop();
-        this._initDropZone();
-        this._initModalEvents();
-        const userSel = document.getElementById('upload-user-id');
-        if (userSel) userSel.addEventListener('change', () => this._loadCategoriesForUser(userSel.value));
+        if (!this._initialized) {
+            this._initGlobalDragDrop();
+            this._initialized = true;
+        }
+        this.prepareModal();
     },
 
-    async _loadCategoriesForUser(userId) {
-        const sel = document.getElementById('upload-category-id');
-        if (!sel) return;
-        sel.innerHTML = '<option value="">未分类</option>';
-        if (!userId) return;
-        try {
-            const res = await fetch('/api/admin/categories?user_id=' + userId, {
-                headers: { 'X-CSRF-Token': PicAPI.State?.csrfToken || '' }
-            });
-            if (!res.ok) {
-                throw new Error('HTTP ' + res.status);
-            }
-            const data = await res.json();
-            const cats = data.categories || [];
-            sel.innerHTML = '<option value="">未分类</option>' +
-                cats.map(c => '<option value="' + c.id + '">' + PicAPI.Utils.escapeHtml(c.name) + '</option>').join('');
-        } catch (e) {
-            console.error('加载分类失败:', e);
+    async prepareModal(modal = document.getElementById('uploadModal')) {
+        if (!modal) return;
+        this._currentModal = modal;
+
+        this._initModalEvents(modal);
+        this._initDropZone(modal);
+        this._bindModalControls(modal);
+        await this._ensureUploadUsers(modal);
+    },
+
+    async _ensureUploadUsers(modal = document.getElementById('uploadModal')) {
+        const userSel = modal?.querySelector('#upload-user-id');
+        if (!userSel) return;
+
+        const hasLoadedUsers = userSel.querySelector('option[data-loaded-user="1"]');
+        if (hasLoadedUsers && this._uploadUsersLoaded) {
+            this._selectDefaultUploadUser(userSel);
+            return;
         }
+
+        const cachedUsers = (PicAPI.UserManager?.users || []).filter(u => u && u.role !== 'admin');
+        if (cachedUsers.length > 0 && !hasLoadedUsers) {
+            this.populateUserSelectFromUsers(cachedUsers, {}, modal);
+        }
+
+        if (!this._uploadUsersRequest) {
+            this._uploadUsersRequest = fetch('/api/admin/users?page=1&limit=999', {
+                headers: { 'X-CSRF-Token': PicAPI.State?.csrfToken || '' },
+                cache: 'no-store'
+            }).then(async (res) => {
+                if (!res.ok) {
+                    throw new Error('HTTP ' + res.status);
+                }
+                return await res.json();
+            }).finally(() => {
+                this._uploadUsersRequest = null;
+            });
+        }
+
+        try {
+            const data = await this._uploadUsersRequest;
+            const users = (data.users || []).filter(u => u && u.role !== 'admin');
+            this._uploadUsersLoaded = true;
+            this.populateUserSelectFromUsers(users, { force: true }, modal);
+        } catch (e) {
+            console.error('加载上传用户失败:', e);
+            if (cachedUsers.length === 0) {
+                PicAPI.UI?.showToast?.('加载上传用户失败', 'error');
+            }
+        }
+    },
+
+    populateUserSelectFromUsers(users, options = {}, modal = this._currentModal || document.getElementById('uploadModal')) {
+        const userSel = modal?.querySelector('#upload-user-id') || document.getElementById('upload-user-id');
+        if (!userSel) return;
+        if (this._uploadUsersLoaded && options.force !== true) return;
+
+        const previousValue = userSel.value || '';
+        userSel.innerHTML = '';
+
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = '-- 请选择 --';
+        userSel.appendChild(placeholder);
+
+        (users || []).filter(u => u && u.role !== 'admin').forEach(u => {
+            const opt = document.createElement('option');
+            opt.value = String(u.id);
+            opt.textContent = u.username || ('用户 #' + u.id);
+            opt.dataset.loadedUser = '1';
+            userSel.appendChild(opt);
+        });
+
+        if (previousValue && Array.from(userSel.options).some(opt => opt.value === previousValue)) {
+            userSel.value = previousValue;
+        } else {
+            this._selectDefaultUploadUser(userSel);
+        }
+
+    },
+
+    _selectDefaultUploadUser(userSel) {
+        if (!userSel || userSel.value) return;
+
+        const currentUserId = PicAPI.State?.currentUserId ? String(PicAPI.State.currentUserId) : '';
+        if (currentUserId && Array.from(userSel.options).some(opt => opt.value === currentUserId)) {
+            userSel.value = currentUserId;
+            return;
+        }
+
+        const firstUser = Array.from(userSel.options).find(opt => opt.value);
+        if (firstUser) {
+            userSel.value = firstUser.value;
+        }
+    },
+
+    _bindModalControls(modal) {
+        const fileInput = modal.querySelector('#file-input');
+        if (fileInput && fileInput.dataset.uploadBound !== '1') {
+            fileInput.dataset.uploadBound = '1';
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                    this.addFiles(e.target.files);
+                    e.target.value = '';
+                }
+            });
+        }
+
+        const dropZone = modal.querySelector('#drop-zone');
+        if (dropZone && dropZone.dataset.uploadClickBound !== '1') {
+            dropZone.dataset.uploadClickBound = '1';
+            dropZone.addEventListener('click', () => {
+                const input = modal.querySelector('#file-input');
+                if (input) input.click();
+            });
+        }
+    },
+
+    _getSelectedUploadUserId() {
+        const modal = this._currentModal || document.getElementById('uploadModal');
+        return modal?.querySelector('#upload-user-id')?.value || PicAPI.State.currentUserId || '';
+    },
+
+    _getSelectedUploadType() {
+        const modal = this._currentModal || document.getElementById('uploadModal');
+        return modal?.querySelector('#upload-type')?.value || '';
     },
     
     /**
@@ -252,13 +427,14 @@ PicAPI.Upload = {
      */
     addFiles(files) {
         let added = 0;
+        if (!this._queueKeys || this._queueKeys.size !== this.queue.length) {
+            this._rebuildQueueKeys();
+        }
         
         for (const file of files) {
+            const queueKey = this._fileQueueKey(file);
             // 检查是否已存在
-            const exists = this.queue.some(item => 
-                item.file.name === file.name && 
-                item.file.size === file.size
-            );
+            const exists = this._queueKeys.has(queueKey);
             
             if (exists) {
                 PicAPI.UI.showToast(`文件已在列表中: ${file.name}`, 'warning');
@@ -274,8 +450,13 @@ PicAPI.Upload = {
                 id: PicAPI.Utils.generateId(),
                 compressed: false,
                 progress: 0,
-                message: '等待上传'
+                message: '等待上传',
+                queueKey
             });
+            const lastItem = this.queue[this.queue.length - 1];
+            this._queueById.set(lastItem.id, lastItem);
+            this._queueIndexById.set(lastItem.id, this.queue.length - 1);
+            this._queueKeys.add(queueKey);
             
             added++;
         }
@@ -290,8 +471,50 @@ PicAPI.Upload = {
      * 从队列移除文件
      */
     removeFile(id) {
-        this.queue = this.queue.filter(item => item.id !== id);
+        const removed = this._getQueueItem(id);
+        if (removed?.queueKey) this._queueKeys.delete(removed.queueKey);
+        if (this._activeUploadItemId === id) this._activeUploadItemId = null;
+        const index = this._getQueueIndex(id);
+        if (index !== -1) {
+            this.queue.splice(index, 1);
+        }
+        this._rebuildQueueIndexes();
         this.renderQueue();
+    },
+
+    _fileQueueKey(file) {
+        return [file.name, file.size, file.lastModified || 0].join('|');
+    },
+
+    _rebuildQueueKeys() {
+        this._queueKeys = new Set();
+        this.queue.forEach(item => {
+            item.queueKey = item.queueKey || this._fileQueueKey(item.file);
+            this._queueKeys.add(item.queueKey);
+        });
+    },
+
+    _rebuildQueueIndexes() {
+        this._queueById = new Map();
+        this._queueIndexById = new Map();
+        this.queue.forEach((item, index) => {
+            this._queueById.set(item.id, item);
+            this._queueIndexById.set(item.id, index);
+        });
+    },
+
+    _getQueueItem(id) {
+        if (!this._queueById || this._queueById.size !== this.queue.length) {
+            this._rebuildQueueIndexes();
+        }
+        return this._queueById.get(id) || null;
+    },
+
+    _getQueueIndex(id) {
+        if (!this._queueIndexById || this._queueIndexById.size !== this.queue.length) {
+            this._rebuildQueueIndexes();
+        }
+        return this._queueIndexById.has(id) ? this._queueIndexById.get(id) : -1;
     },
     
     /**
@@ -304,82 +527,268 @@ PicAPI.Upload = {
         if (this.queue.length === 0) {
             list.innerHTML = '';
             list.classList.remove('has-items');
+            list.classList.remove('is-virtualized');
+            list.removeAttribute('data-virtual');
+            this._queueById.clear();
+            this._queueIndexById.clear();
+            this._queueRowById.clear();
             return;
         }
         
         list.classList.add('has-items');
-        list.innerHTML = '';
-        
-        this.queue.forEach(item => {
-            const li = document.createElement('div');
-            li.className = `file-list-item status-${item.status}`;
-            li.dataset.id = item.id;
-            
-            const sizeStr = PicAPI.Utils.formatBytes(item.file.size);
-            const icon = item.fileType === 'zip' ? '📦' : '🖼️';
-            
-            // 错误状态显示重试按钮
-            const retryBtn = item.status === 'error' ? `
-                <button class="btn-retry" data-id="${item.id}" title="重试">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
-                    </svg>
-                </button>
-            ` : '';
-            
-            li.innerHTML = `
-                <div class="file-info">
-                    <span class="file-icon">${icon}</span>
-                    <div class="file-details">
-                        <div class="file-name" title="${PicAPI.Utils.escapeHtml(item.file.name)}">
-                            ${PicAPI.Utils.escapeHtml(item.file.name)}
-                        </div>
-                        <div class="file-meta">
-                            <span class="file-size">${sizeStr}</span>
-                            <span class="file-status">${item.message}</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="file-actions">
-                    ${retryBtn}
-                    ${item.status === 'pending' ? `
-                        <button class="btn-remove" data-id="${item.id}" title="移除">×</button>
-                    ` : ''}
-                </div>
-                ${item.progress > 0 ? `
-                    <div class="file-progress">
-                        <div class="file-progress-bar" style="width: ${item.progress}%"></div>
-                    </div>
-                ` : ''}
-            `;
-            
-            list.appendChild(li);
-            
-            // Bind events
-            const removeBtn = li.querySelector('.btn-remove');
-            if (removeBtn) {
-                removeBtn.addEventListener('click', () => this.removeFile(item.id));
-            }
-            
-            const retryBtnEl = li.querySelector('.btn-retry');
-            if (retryBtnEl) {
-                retryBtnEl.addEventListener('click', () => this.retryUpload(item.id));
+        this._bindQueueScroll(list);
+
+        if (this._shouldVirtualizeQueue()) {
+            list.classList.add('is-virtualized');
+            list.dataset.virtual = '1';
+            this._renderVirtualQueue(list);
+            this._keepActiveUploadItemInView(false);
+            return;
+        }
+
+        list.classList.remove('is-virtualized');
+        list.removeAttribute('data-virtual');
+        const fragment = document.createDocumentFragment();
+        for (let i = 0; i < this.queue.length; i++) {
+            fragment.appendChild(this._createQueueRow(this.queue[i]));
+        }
+        list.replaceChildren(fragment);
+        this._indexRenderedQueueRows(list);
+        this._keepActiveUploadItemInView(false);
+    },
+
+    _bindQueueScroll(list) {
+        if (list.dataset.uploadScrollBound === '1') return;
+        list.dataset.uploadScrollBound = '1';
+        list.addEventListener('scroll', () => {
+            if (list.dataset.virtual !== '1') return;
+            this._scheduleVirtualQueueRender();
+        }, { passive: true });
+    },
+
+    _shouldVirtualizeQueue() {
+        return this.queue.length > this._virtualQueueThreshold;
+    },
+
+    _scheduleVirtualQueueRender() {
+        if (this._virtualRenderScheduled) return;
+        this._virtualRenderScheduled = true;
+        requestAnimationFrame(() => {
+            this._virtualRenderScheduled = false;
+            const list = document.getElementById('upload-file-list');
+            if (list?.dataset.virtual === '1') {
+                this._renderVirtualQueue(list);
             }
         });
+    },
+
+    _renderVirtualQueue(list) {
+        const rowHeight = this._virtualQueueRowHeight;
+        const viewportHeight = list.clientHeight || 360;
+        const total = this.queue.length;
+        const start = Math.max(0, Math.floor(list.scrollTop / rowHeight) - this._virtualQueueBuffer);
+        const end = Math.min(total, Math.ceil((list.scrollTop + viewportHeight) / rowHeight) + this._virtualQueueBuffer);
+        const savedScrollTop = list.scrollTop;
+        const fragment = document.createDocumentFragment();
+
+        if (start > 0) {
+            fragment.appendChild(this._createQueueSpacer(start * rowHeight));
+        }
+
+        for (let i = start; i < end; i++) {
+            fragment.appendChild(this._createQueueRow(this.queue[i]));
+        }
+
+        if (end < total) {
+            fragment.appendChild(this._createQueueSpacer((total - end) * rowHeight));
+        }
+
+        list.replaceChildren(fragment);
+        this._indexRenderedQueueRows(list);
+        list.scrollTop = savedScrollTop;
+    },
+
+    _indexRenderedQueueRows(list) {
+        this._queueRowById = new Map();
+        if (!list || !list.children) return;
+
+        for (let i = 0; i < list.children.length; i++) {
+            const row = list.children[i];
+            if (row.dataset && row.dataset.id) {
+                this._queueRowById.set(row.dataset.id, row);
+            }
+        }
+    },
+
+    _getRenderedQueueRow(id) {
+        return this._queueRowById ? (this._queueRowById.get(id) || null) : null;
+    },
+
+    _createQueueSpacer(height) {
+        const spacer = document.createElement('div');
+        spacer.className = 'queue-virtual-spacer';
+        spacer.style.height = Math.max(0, height) + 'px';
+        return spacer;
+    },
+
+    _createQueueRow(item) {
+        const li = document.createElement('div');
+        li.className = `file-list-item status-${item.status}`;
+        li.dataset.id = item.id;
+
+        const sizeStr = PicAPI.Utils.formatBytes(item.file.size);
+        const icon = item.fileType === 'zip' ? '📦' : '🖼️';
+
+        li.innerHTML = `
+            <div class="file-info">
+                <span class="file-icon">${icon}</span>
+                <div class="file-details">
+                    <div class="file-name" title="${PicAPI.Utils.escapeHtml(item.file.name)}">
+                        ${PicAPI.Utils.escapeHtml(item.file.name)}
+                    </div>
+                    <div class="file-meta">
+                        <span class="file-size">${sizeStr}</span>
+                        <span class="file-status">${PicAPI.Utils.escapeHtml(item.message || '')}</span>
+                    </div>
+                </div>
+            </div>
+            <div class="file-actions"></div>
+            <div class="file-progress" style="display:${item.progress > 0 ? 'block' : 'none'}">
+                <div class="file-progress-bar" style="width:${Math.max(0, Math.min(100, item.progress || 0))}%"></div>
+            </div>
+        `;
+
+        this._renderQueueActions(li, item);
+        return li;
+    },
+
+    _renderQueueActions(row, item) {
+        const actions = row.querySelector('.file-actions');
+        if (!actions) return;
+
+        actions.innerHTML = '';
+
+        if (item.status === 'error') {
+            const retryBtn = document.createElement('button');
+            retryBtn.className = 'btn-retry';
+            retryBtn.type = 'button';
+            retryBtn.title = '重试';
+            retryBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>';
+            retryBtn.addEventListener('click', () => this.retryUpload(item.id));
+            actions.appendChild(retryBtn);
+        }
+
+        if (item.status === 'pending') {
+            const removeBtn = document.createElement('button');
+            removeBtn.className = 'btn-remove';
+            removeBtn.type = 'button';
+            removeBtn.title = '移除';
+            removeBtn.textContent = '×';
+            removeBtn.addEventListener('click', () => this.removeFile(item.id));
+            actions.appendChild(removeBtn);
+        }
     },
     
     /**
      * 更新队列项状态
      */
     updateItemStatus(id, status, message = '', progress = 0, isProcessing = false) {
-        const item = this.queue.find(i => i.id === id);
+        const item = this._getQueueItem(id);
         if (!item) return;
         
         item.status = status;
         item.message = message;
         item.progress = progress;
-        
-        this.renderQueue();
+
+        if (status === 'uploading' || status === 'compressing') {
+            this._trackActiveUploadItem(id);
+        }
+
+        this._scheduleItemRender(item);
+    },
+
+    _scheduleItemRender(item) {
+        if (item._renderScheduled) return;
+        item._renderScheduled = true;
+
+        requestAnimationFrame(() => {
+            item._renderScheduled = false;
+            this._renderQueueItem(item);
+        });
+    },
+
+    _renderQueueItem(item) {
+        const list = document.getElementById('upload-file-list');
+        if (list?.dataset.virtual === '1') {
+            this._keepActiveUploadItemInView(false);
+            this._scheduleVirtualQueueRender();
+            return;
+        }
+
+        const row = list ? this._getRenderedQueueRow(item.id) : null;
+        if (!row) {
+            this.renderQueue();
+            return;
+        }
+
+        row.className = `file-list-item status-${item.status}`;
+
+        const statusEl = row.querySelector('.file-status');
+        if (statusEl) statusEl.textContent = item.message || '';
+
+        const progressWrap = row.querySelector('.file-progress');
+        const progressBar = row.querySelector('.file-progress-bar');
+        const progress = Math.max(0, Math.min(100, item.progress || 0));
+        if (progressWrap) progressWrap.style.display = progress > 0 ? 'block' : 'none';
+        if (progressBar) progressBar.style.width = progress + '%';
+
+        this._renderQueueActions(row, item);
+    },
+
+    _trackActiveUploadItem(id) {
+        this._activeUploadItemId = id;
+        requestAnimationFrame(() => this._keepActiveUploadItemInView(false));
+    },
+
+    _keepActiveUploadItemInView(smooth = true) {
+        if (!this._activeUploadItemId) return;
+        const list = document.getElementById('upload-file-list');
+        if (!list || list.scrollHeight <= list.clientHeight) return;
+
+        if (list.dataset.virtual === '1') {
+            const index = this._getQueueIndex(this._activeUploadItemId);
+            if (index === -1) return;
+            const top = index * this._virtualQueueRowHeight;
+            const bottom = top + this._virtualQueueRowHeight;
+            this._scrollListToRange(list, top, bottom, smooth);
+            this._scheduleVirtualQueueRender();
+            return;
+        }
+
+        const row = this._getRenderedQueueRow(this._activeUploadItemId);
+        if (!row) return;
+        this._scrollListToRange(list, row.offsetTop, row.offsetTop + row.offsetHeight, smooth);
+    },
+
+    _scrollListToRange(list, top, bottom, smooth) {
+        const currentTop = list.scrollTop;
+        const currentBottom = currentTop + list.clientHeight;
+        let nextTop = null;
+
+        if (top < currentTop) {
+            nextTop = top;
+        } else if (bottom > currentBottom) {
+            nextTop = bottom - list.clientHeight;
+        }
+
+        if (nextTop === null) return;
+        nextTop = Math.max(0, nextTop);
+
+        if (typeof list.scrollTo === 'function') {
+            list.scrollTo({ top: nextTop, behavior: smooth ? 'smooth' : 'auto' });
+        } else {
+            list.scrollTop = nextTop;
+        }
     },
     
     /**
@@ -399,7 +808,12 @@ PicAPI.Upload = {
             return this.uploadBy301();
         }
         
-        const pendingItems = this.queue.filter(item => item.status === 'pending');
+        const pendingItems = [];
+        for (let i = 0; i < this.queue.length; i++) {
+            if (this.queue[i].status === 'pending') {
+                pendingItems.push(this.queue[i]);
+            }
+        }
         if (pendingItems.length === 0) {
             PicAPI.UI.showToast('没有待上传的文件', 'warning');
             return;
@@ -412,25 +826,36 @@ PicAPI.Upload = {
         if (totalContainer) totalContainer.style.display = 'block';
         
         let completed = 0;
+        let cursor = 0;
         const total = pendingItems.length;
+        const hasHeavyFile = pendingItems.some(item =>
+            item.fileType === 'zip' || (item.file && item.file.size >= 12 * 1024 * 1024)
+        );
+        const concurrency = hasHeavyFile ? 1 : Math.min(this._batchConcurrency, total);
         
-        for (const item of pendingItems) {
-            try {
-                if (item.fileType === 'zip') {
-                    await this._uploadZipFile(item);
-                } else {
-                    await this._uploadImageFile(item);
+        const uploadNext = async () => {
+            while (cursor < pendingItems.length) {
+                const item = pendingItems[cursor++];
+                this._trackActiveUploadItem(item.id);
+                try {
+                    if (item.fileType === 'zip') {
+                        await this._uploadZipFile(item);
+                    } else {
+                        await this._uploadImageFile(item);
+                    }
+                    completed++;
+                } catch (error) {
+                    console.error('上传失败:', item.file.name, error);
+                    this.updateItemStatus(item.id, 'error', this.formatUploadError(error));
                 }
-                completed++;
-            } catch (error) {
-                console.error('上传失败:', item.file.name, error);
-                this.updateItemStatus(item.id, 'error', error.message || '上传失败');
+
+                // 更新总进度
+                const totalProgress = Math.floor((completed / total) * 100);
+                this._scheduleTotalProgressUpdate(totalProgress);
             }
-            
-            // 更新总进度
-            const totalProgress = Math.floor((completed / total) * 100);
-            PicAPI.UI.updateProgress('total-progress-bar', totalProgress);
-        }
+        };
+
+        await Promise.all(Array.from({ length: concurrency }, uploadNext));
         
         this.isUploading = false;
         
@@ -453,6 +878,17 @@ PicAPI.Upload = {
     /**
      * 上传图片文件（内部方法）
      */
+    _scheduleTotalProgressUpdate(progress) {
+        this._pendingTotalProgress = Math.max(0, Math.min(100, progress || 0));
+        if (this._totalProgressScheduled) return;
+
+        this._totalProgressScheduled = true;
+        requestAnimationFrame(() => {
+            this._totalProgressScheduled = false;
+            PicAPI.UI.updateProgress('total-progress-bar', this._pendingTotalProgress);
+        });
+    },
+
     async _uploadImageFile(item) {
         let uploadFile = item.file;
         const originalSize = uploadFile.size;
@@ -486,9 +922,8 @@ PicAPI.Upload = {
 
         // Large files use chunked upload
         if (uploadFile.size > PicAPI.ResumableUploader.CHUNK_SIZE) {
-            const userId = document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId;
-            const manualType = document.getElementById('upload-type')?.value || 'pc';
-            const chunkCatId = document.getElementById('upload-category-id')?.value || '';
+            const userId = this._getSelectedUploadUserId();
+            const manualType = this._getSelectedUploadType();
 
             const result = await PicAPI.ResumableUploader.upload(
                 uploadFile,
@@ -499,8 +934,7 @@ PicAPI.Upload = {
                     const msg = `上传中 ${progress.percent}% · ${progress.speed} · 剩余 ${progress.eta}`;
                     this.updateItemStatus(item.id, 'uploading', msg, progress.percent, false);
                     this.updateMiniIndicator(msg);
-                },
-                chunkCatId
+                }
             );
 
             if (result !== false) {
@@ -512,11 +946,9 @@ PicAPI.Upload = {
         
         const formData = new FormData();
         formData.append('upload_method', 'file');
-        formData.append('manual_type', document.getElementById('upload-type')?.value || 'pc');
-        formData.append('user_id', document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId);
+        formData.append('manual_type', this._getSelectedUploadType());
+        formData.append('user_id', this._getSelectedUploadUserId());
         formData.append('client_compressed', item.compressed ? '1' : '0');
-        const catId = document.getElementById('upload-category-id')?.value || '';
-        if (catId) formData.append('category_id', catId);
         formData.append('file', uploadFile, item.file.name.replace(/\.[^.]+$/, '.webp'));
         
         // 带重试的上传
@@ -554,10 +986,10 @@ PicAPI.Upload = {
                             this.updateItemStatus(item.id, 'success', '上传成功', 100, false);
                             resolve(data);
                         } else {
-                            reject(new Error(data.error || '上传失败'));
+                            reject(new Error(this.formatUploadError(data)));
                         }
                     } catch (e) {
-                        reject(new Error('响应解析失败'));
+                        reject(new Error(this.formatUploadError(xhr.responseText, '响应解析失败')));
                     }
                 } else if (xhr.status === 429 && retryCount < maxRetries) {
                     // 429 Too Many Requests - 等待后重试
@@ -567,7 +999,7 @@ PicAPI.Upload = {
                         doUpload().then(resolve).catch(reject);
                     }, retryCount * 1000);
                 } else {
-                    reject(new Error(xhr.responseText || '上传失败'));
+                    reject(new Error(this.formatUploadError(xhr.responseText)));
                 }
             };
             
@@ -606,12 +1038,11 @@ PicAPI.Upload = {
      * 上传ZIP文件（使用分片上传）
      */
     async _uploadZipFile(item) {
-        const userId = document.getElementById('upload-user-id')?.value || PicAPI.State.currentUserId;
-        const manualType = document.getElementById('upload-type')?.value || '';
+        const userId = this._getSelectedUploadUserId();
+        const manualType = this._getSelectedUploadType();
 
         this.updateItemStatus(item.id, 'uploading', '初始化分片上传...', 0, false);
 
-        const zipChunkCatId = document.getElementById('upload-category-id')?.value || '';
         const result = await PicAPI.ResumableUploader.upload(
             item.file,
             userId,
@@ -621,8 +1052,7 @@ PicAPI.Upload = {
                 const msg = `上传中 ${progress.percent}% · ${progress.speed} · 剩余 ${progress.eta}`;
                 this.updateItemStatus(item.id, 'uploading', msg, progress.percent, false);
                 this.updateMiniIndicator(msg);
-            },
-            zipChunkCatId
+            }
         );
 
         if (result === false) {
@@ -632,8 +1062,6 @@ PicAPI.Upload = {
             formData.append('upload_method', 'zip');
             formData.append('manual_type', manualType);
             formData.append('user_id', userId);
-            const zipCatId = document.getElementById('upload-category-id')?.value || '';
-            if (zipCatId) formData.append('category_id', zipCatId);
             formData.append('file', item.file);
             await this._uploadWithRetry(item, formData);
         } else {
@@ -645,7 +1073,7 @@ PicAPI.Upload = {
      * 重试上传
      */
     async retryUpload(id) {
-        const item = this.queue.find(i => i.id === id);
+        const item = this._getQueueItem(id);
         if (!item) return;
         
         item.status = 'pending';
@@ -661,27 +1089,33 @@ PicAPI.Upload = {
      * 初始化全局拖拽上传
      */
     _initGlobalDragDrop() {
+        if (this._globalDragBound) return;
+        this._globalDragBound = true;
+
         let globalDragCounter = 0;
         let wasModalOpenBeforeDrag = false;
-        const modal = document.getElementById('uploadModal');
         
         document.body.addEventListener('dragenter', (e) => {
+            if (!this._eventHasFiles(e)) return;
             e.preventDefault();
             globalDragCounter++;
             
             if (globalDragCounter === 1) {
+                const modal = document.getElementById('uploadModal');
                 wasModalOpenBeforeDrag = modal?.classList.contains('active') || false;
                 document.body.classList.add('global-dragging');
                 
                 if (!wasModalOpenBeforeDrag) {
                     PicAPI.UI.showModal('uploadModal');
                 }
+                this.prepareModal(document.getElementById('uploadModal'));
             }
         });
         
         document.body.addEventListener('dragleave', (e) => {
+            if (!this._eventHasFiles(e)) return;
             e.preventDefault();
-            globalDragCounter--;
+            globalDragCounter = Math.max(0, globalDragCounter - 1);
             
             if (globalDragCounter === 0) {
                 document.body.classList.remove('global-dragging');
@@ -694,33 +1128,58 @@ PicAPI.Upload = {
         });
         
         document.body.addEventListener('dragover', (e) => {
+            if (!this._eventHasFiles(e)) return;
             e.preventDefault();
         });
         
         document.body.addEventListener('drop', (e) => {
+            if (!this._eventHasFiles(e)) return;
             e.preventDefault();
             globalDragCounter = 0;
             document.body.classList.remove('global-dragging');
+            if (e.__picapiUploadHandled) return;
+
+            let modal = document.getElementById('uploadModal');
+            if (!modal || !modal.classList.contains('active')) {
+                PicAPI.UI.showModal('uploadModal');
+                modal = document.getElementById('uploadModal');
+            }
+            this.prepareModal(modal);
+
+            const files = e.dataTransfer?.files;
+            if (files && files.length > 0) {
+                this.addFiles(files);
+            }
         });
+    },
+
+    _eventHasFiles(e) {
+        const types = e?.dataTransfer?.types;
+        if (!types) return false;
+        return Array.from(types).includes('Files');
     },
     
     /**
      * 初始化拖拽区域
      */
-    _initDropZone() {
-        const dropZone = document.getElementById('drop-zone');
+    _initDropZone(modal = document.getElementById('uploadModal')) {
+        const dropZone = modal?.querySelector('#drop-zone') || document.getElementById('drop-zone');
         if (!dropZone) return;
+        if (dropZone.dataset.uploadDropBound === '1') return;
+        dropZone.dataset.uploadDropBound = '1';
         
         let dragCounter = 0;
         
         dropZone.addEventListener('dragenter', (e) => {
             e.preventDefault();
+            e.stopPropagation();
             dragCounter++;
             dropZone.classList.add('drag-active');
         });
         
         dropZone.addEventListener('dragleave', (e) => {
             e.preventDefault();
+            e.stopPropagation();
             dragCounter--;
             if (dragCounter === 0) {
                 dropZone.classList.remove('drag-active');
@@ -729,10 +1188,12 @@ PicAPI.Upload = {
         
         dropZone.addEventListener('dragover', (e) => {
             e.preventDefault();
+            e.stopPropagation();
         });
         
         dropZone.addEventListener('drop', (e) => {
             e.preventDefault();
+            e.__picapiUploadHandled = true;
             dragCounter = 0;
             dropZone.classList.remove('drag-active');
             
@@ -746,9 +1207,10 @@ PicAPI.Upload = {
     /**
      * 初始化模态框事件
      */
-    _initModalEvents() {
-        const uploadModal = document.getElementById('uploadModal');
+    _initModalEvents(uploadModal = document.getElementById('uploadModal')) {
         if (uploadModal) {
+            if (uploadModal.dataset.uploadModalBound === '1') return;
+            uploadModal.dataset.uploadModalBound = '1';
             uploadModal.addEventListener('click', (e) => {
                 if (e.target === uploadModal) {
                     PicAPI.UI.closeModal('uploadModal');
@@ -766,22 +1228,24 @@ PicAPI.ResumableUploader = {
 	CHUNK_SIZE: 2 * 1024 * 1024,
 	CONCURRENCY: 3,
 	MAX_RETRIES: 3,
+	MAX_CHUNK_SIZE: 8 * 1024 * 1024,
 
 	/**
 	 * Upload a file using chunked upload if it exceeds CHUNK_SIZE,
 	 * otherwise return false to indicate fallback to simple upload.
 	 */
-	async upload(file, userId, manualType, clientCompressed, onProgress, categoryId) {
-		if (!file || file.size <= this.CHUNK_SIZE) {
+	async upload(file, userId, manualType, clientCompressed, onProgress) {
+		const chunkSize = this.chooseChunkSize(file);
+		if (!file || file.size <= chunkSize) {
 			return false;
 		}
 
-		const totalChunks = Math.ceil(file.size / this.CHUNK_SIZE);
+		const totalChunks = Math.ceil(file.size / chunkSize);
 		let uploadId = null;
 
 		try {
 			// 1. Init upload
-			uploadId = await this.initUpload(file, userId, manualType, clientCompressed, totalChunks, categoryId);
+			uploadId = await this.initUpload(file, userId, manualType, clientCompressed, totalChunks, chunkSize);
 		} catch (e) {
 			console.warn('分片上传初始化失败，降级为普通上传:', e);
 			return false;
@@ -797,22 +1261,25 @@ PicAPI.ResumableUploader = {
 
 		// 3. Build list of chunks to upload
 		const remaining = [];
+		const receivedSet = new Set(receivedChunks.map(Number));
 		for (let i = 0; i < totalChunks; i++) {
-			if (receivedChunks.indexOf(i) === -1) {
+			if (!receivedSet.has(i)) {
 				remaining.push(i);
 			}
 		}
 
 		// 4. Upload chunks with concurrency control
 		const startTime = Date.now();
-		let uploadedBytes = receivedChunks.length * this.CHUNK_SIZE;
+		let uploadedBytes = Math.min(file.size, receivedChunks.length * chunkSize);
 		let completedCount = receivedChunks.length;
+		const concurrency = Math.min(this.chooseConcurrency(file), remaining.length);
+		let cursor = 0;
 
 		const uploadNext = async () => {
-			while (remaining.length > 0) {
-				const idx = remaining.shift();
-				const start = idx * this.CHUNK_SIZE;
-				const end = Math.min(start + this.CHUNK_SIZE, file.size);
+			while (cursor < remaining.length) {
+				const idx = remaining[cursor++];
+				const start = idx * chunkSize;
+				const end = Math.min(start + chunkSize, file.size);
 				const chunk = file.slice(start, end);
 
 				await this.uploadChunk(uploadId, idx, chunk);
@@ -838,7 +1305,6 @@ PicAPI.ResumableUploader = {
 		};
 
 		const workers = [];
-		const concurrency = Math.min(this.CONCURRENCY, remaining.length);
 		for (let i = 0; i < concurrency; i++) {
 			workers.push(uploadNext());
 		}
@@ -852,17 +1318,34 @@ PicAPI.ResumableUploader = {
 	/**
 	 * POST /api/admin/uploads/init
 	 */
-	async initUpload(file, userId, manualType, clientCompressed, totalChunks, categoryId) {
+	chooseChunkSize(file) {
+		const size = file?.size || 0;
+		if (size >= 200 * 1024 * 1024) return this.MAX_CHUNK_SIZE;
+		if (size >= 64 * 1024 * 1024) return 4 * 1024 * 1024;
+		return this.CHUNK_SIZE;
+	},
+
+	chooseConcurrency(file) {
+		const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+		const saveData = !!connection?.saveData;
+		const cores = navigator.hardwareConcurrency || 4;
+		const size = file?.size || 0;
+
+		if (saveData || cores <= 2) return 1;
+		if (size >= 200 * 1024 * 1024) return Math.min(2, this.CONCURRENCY);
+		return Math.max(1, Math.min(this.CONCURRENCY, Math.floor(cores / 2)));
+	},
+
+	async initUpload(file, userId, manualType, clientCompressed, totalChunks, chunkSize) {
 		const initBody = {
 			original_name: file.name,
 			total_size: file.size,
-			chunk_size: this.CHUNK_SIZE,
+			chunk_size: chunkSize,
 			total_chunks: totalChunks,
 			user_id: userId,
 			manual_type: manualType || null,
 			client_compressed: clientCompressed ? 1 : 0
 		};
-		if (categoryId) initBody.category_id = categoryId;
 		const res = await fetch('/api/admin/uploads/init', {
 			method: 'POST',
 			headers: {
@@ -873,8 +1356,10 @@ PicAPI.ResumableUploader = {
 		});
 
 		if (!res.ok) {
-			const err = await res.json().catch(() => ({}));
-			throw new Error(err.error || '初始化失败');
+			throw new Error(PicAPI.Upload?.formatUploadError(
+				await this.readErrorPayload(res),
+				'初始化失败'
+			));
 		}
 
 		const data = await res.json();
@@ -906,8 +1391,10 @@ PicAPI.ResumableUploader = {
 				});
 
 				if (!res.ok) {
-					const err = await res.json().catch(() => ({}));
-					throw new Error(err.error || 'HTTP ' + res.status);
+					throw new Error(PicAPI.Upload?.formatUploadError(
+						await this.readErrorPayload(res),
+						'HTTP ' + res.status
+					));
 				}
 
 				return true;
@@ -937,8 +1424,10 @@ PicAPI.ResumableUploader = {
 		});
 
 		if (!res.ok) {
-			const err = await res.json().catch(() => ({}));
-			throw new Error(err.error || '完成上传失败');
+			throw new Error(PicAPI.Upload?.formatUploadError(
+				await this.readErrorPayload(res),
+				'完成上传失败'
+			));
 		}
 
 		return await res.json();
@@ -960,6 +1449,16 @@ PicAPI.ResumableUploader = {
 
 		const data = await res.json();
 		return Array.isArray(data.chunks_received) ? data.chunks_received : [];
+	},
+
+	async readErrorPayload(res) {
+		const text = await res.text().catch(() => '');
+		if (!text) return null;
+		try {
+			return JSON.parse(text);
+		} catch (e) {
+			return text;
+		}
 	},
 
 	/**

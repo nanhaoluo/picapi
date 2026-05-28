@@ -247,7 +247,6 @@
                 clearObjectUrl(container);
                 container.dataset.objectUrl = objUrl;
                 img.src = objUrl;
-                // 设置模糊背景
                 const bg = container.querySelector('.img-bg');
                 if (bg) {
                     bg.style.backgroundImage = 'url(' + objUrl + ')';
@@ -322,6 +321,7 @@
                     showEmpty(container, overlay);
                     return;
                 }
+                container.dataset.loaded = '1';
                 applyBlob(img, container, result.blob, overlay);
             }).finally(function() {
                 finishPreviewLoad(container);

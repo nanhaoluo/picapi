@@ -6,7 +6,7 @@ namespace App\Services\Storage;
  * 存储后端统一接口（参考 Flysystem 设计）
  *
  * 支持 Local / S3 / OSS / COS 等后端。
- * 相比原版新增：exists / get / size / lastModified / putStream / copy / move
+ * 相比原版新增：exists / get / size / lastModified / putStream / putFile / copy / move
  */
 interface StorageInterface
 {
@@ -22,6 +22,12 @@ interface StorageInterface
      * @return string 公开访问 URL
      */
     public function putStream(string $path, $stream): string;
+
+    /**
+     * 从本地路径写入文件。适合本地存储走 rename/copy 快路径，远程存储可退化为流式上传。
+     * @return string 公开访问 URL
+     */
+    public function putFile(string $path, string $sourcePath): string;
 
     /**
      * 读取文件内容

@@ -346,6 +346,40 @@ class ImageCompressor
         $bin = $this->getCwebpPath();
         $tempPath = $filePath . '.tmp';
 
+        $targetCmd = $bin
+            . ' -quiet -m 4 -mt -pass 5'
+            . ' -size ' . (int)$targetSize
+            . ' -qrange ' . (int)$minQuality . ' ' . (int)$startQuality
+            . ' ' . escapeshellarg($filePath)
+            . ' -o ' . escapeshellarg($tempPath)
+            . ' 2>&1';
+        $out = [];
+        $code = 0;
+        @\exec($targetCmd, $out, $code);
+        if ($code === 0 && file_exists($tempPath)) {
+            clearstatcache(true, $tempPath);
+            $newSize = @filesize($tempPath);
+            if ($newSize !== false && $newSize > 0 && $newSize <= $targetSize) {
+                if (!@rename($tempPath, $filePath)) {
+                    @unlink($tempPath);
+                    return ['success' => false, 'error' => '淇濆瓨澶辫触'];
+                }
+
+                Logger::info("cwebp鍘嬬缉鎴愬姛(target-size): $filePath, {$originalSize}B -> {$newSize}B");
+
+                return [
+                    'success' => true,
+                    'original_size' => round($originalSize / 1024, 2),
+                    'new_size' => round($newSize / 1024, 2),
+                    'method' => 'cwebp_size'
+                ];
+            }
+
+            @unlink($tempPath);
+        } elseif (file_exists($tempPath)) {
+            @unlink($tempPath);
+        }
+
         // Binary search for optimal quality
         $lo = $minQuality;
         $hi = $startQuality;

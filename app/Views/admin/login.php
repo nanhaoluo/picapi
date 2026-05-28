@@ -133,7 +133,7 @@
             </div>
         <?php endif; ?>
         
-        <form method="POST" action="/imgadmin/login" autocomplete="off" id="loginForm">
+        <form method="POST" action="/login" autocomplete="off" id="loginForm">
             <input type="hidden" name="csrf_token" value="<?= $csrf_token ?>">
             <!-- Honeypot 字段：对人类不可见，机器人会填写 -->
             <div style="position:absolute;left:-9999px;top:-9999px;" aria-hidden="true">

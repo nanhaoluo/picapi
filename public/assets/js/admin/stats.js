@@ -79,31 +79,39 @@ PicAPI.Stats = {
         animateValue(document.getElementById('stat-trash'), parseInt(data.trash_count) || 0);
         
         // 缓存数量
-        const tempCount = data.temp_count;
-        if (typeof tempCount === 'number') {
-            animateValue(document.getElementById('stat-temp-count'), tempCount);
+        const cacheCount = Number(data.cache_count ?? data.temp_count ?? 0);
+        if (Number.isFinite(cacheCount)) {
+            animateValue(document.getElementById('stat-temp-count'), cacheCount);
         } else {
             const el = document.getElementById('stat-temp-count');
-            if (el) el.textContent = tempCount ?? '-';
+            if (el) el.textContent = data.cache_count ?? data.temp_count ?? '-';
         }
         
         // 缓存空间
         const statTempSize = document.getElementById('stat-temp-size');
         if (statTempSize) {
-            const tempBytes = data.temp_size_bytes || 0;
-            statTempSize.textContent = (tempBytes / 1024 / 1024).toFixed(2) + ' MB';
+            const cacheBytes = Number(data.cache_size_bytes ?? data.temp_size_bytes ?? 0);
+            statTempSize.textContent = ((Number.isFinite(cacheBytes) ? cacheBytes : 0) / 1024 / 1024).toFixed(2) + ' MB';
         }
         
         // 任务队列
         const statQueue = document.getElementById('stat-queue');
         if (statQueue && data.queue) {
-            const pending = (data.queue.queued || 0) + (data.queue.processing || 0);
-            if (pending > 0) {
-                animateValue(statQueue, pending);
+            const queued = Number(data.queue.queued || 0);
+            const processing = Number(data.queue.processing || 0);
+            const failed = Number(data.queue.failed || 0);
+            const active = Number(data.queue.active ?? (queued + processing));
+            if (active > 0) {
+                animateValue(statQueue, active);
             } else {
                 statQueue.textContent = '空闲';
             }
-            statQueue.style.color = pending > 0 ? 'var(--md-primary)' : '';
+            statQueue.style.color = active > 0 ? 'var(--md-primary)' : '';
+            const total = Number(data.queue.total ?? 0);
+            statQueue.title = '待处理 ' + queued +
+                '，处理中 ' + processing +
+                '，失败 ' + failed +
+                '，总计 ' + total;
         }
 
         // Remove skeleton placeholders from API grid
@@ -169,29 +177,31 @@ PicAPI.Queue = {
             const data = await PicAPI.API.get('/api/admin/queue/tasks');
             if (!data) throw new Error('Empty response');
             const items = Array.isArray(data.items) ? data.items : (Array.isArray(data) ? data : []);
-            this.renderList(items, summaryEl, listEl);
+            this.renderList(items, summaryEl, listEl, data.stats || null);
         } catch (e) {
             console.error('Queue refresh failed:', e);
             listEl.innerHTML = '<p style="color:var(--md-error);text-align:center;padding:20px;">加载失败</p>';
         }
     },
 
-    renderList(items, summaryEl, listEl) {
+    renderList(items, summaryEl, listEl, stats = null) {
         if (!listEl) return;
 
         // Summary counts
         const counts = { queued: 0, processing: 0, done: 0, failed: 0 };
         items.forEach(function(t) {
-            const s = (t.status || '').toLowerCase();
+            const s = PicAPI.Queue.normalizeStatus(t.status || '');
             if (counts.hasOwnProperty(s)) counts[s]++;
         });
 
         if (summaryEl) {
-            summaryEl.textContent = '排队: ' + counts.queued +
-                ' | 处理中: ' + counts.processing +
-                ' | 完成: ' + counts.done +
-                ' | 失败: ' + counts.failed +
-                ' | 总计: ' + items.length;
+            const source = stats || counts;
+            const total = stats ? (stats.total || 0) : items.length;
+            summaryEl.textContent = '排队: ' + (source.queued || 0) +
+                ' | 处理中: ' + (source.processing || 0) +
+                ' | 完成: ' + (source.done || 0) +
+                ' | 失败: ' + (source.failed || 0) +
+                ' | 总计: ' + total;
         }
 
         if (items.length === 0) {
@@ -205,7 +215,7 @@ PicAPI.Queue = {
             div.className = 'queue-task-item';
             div.style.cssText = 'padding:12px;border-bottom:1px solid var(--md-outline-variant);';
 
-            const status = (task.status || 'unknown').toLowerCase();
+            const status = PicAPI.Queue.normalizeStatus(task.status || 'unknown');
             const isFailed = status === 'failed';
 
             const header = document.createElement('div');
@@ -213,7 +223,7 @@ PicAPI.Queue = {
 
             const typeSpan = document.createElement('span');
             typeSpan.style.fontWeight = '600';
-            typeSpan.textContent = PicAPI.Queue.formatType(task.type);
+            typeSpan.textContent = (task.queue_label ? task.queue_label + ' / ' : '') + PicAPI.Queue.formatType(task.type);
             header.appendChild(typeSpan);
 
             const statusSpan = document.createElement('span');
@@ -255,12 +265,32 @@ PicAPI.Queue = {
     },
 
     formatStatus(status) {
+        status = this.normalizeStatus(status);
         const map = { queued: '排队中', processing: '处理中', done: '已完成', failed: '失败' };
         return map[status] || status;
     },
 
+    normalizeStatus(status) {
+        const map = {
+            pending: 'queued',
+            queued: 'queued',
+            ready: 'queued',
+            retry: 'queued',
+            running: 'processing',
+            processing: 'processing',
+            claimed: 'processing',
+            completed: 'done',
+            complete: 'done',
+            done: 'done',
+            success: 'done',
+            failed: 'failed',
+            error: 'failed'
+        };
+        return map[String(status || '').toLowerCase()] || 'unknown';
+    },
+
     formatType(type) {
-        const map = { compress: '压缩', thumbnail: '缩略图', enhance: '锐化', cleanup: '清理' };
+        const map = { compress: '压缩', compression: '压缩', batch_compress: '批量压缩', thumbnail: '缩略图', enhance: '锐化', cleanup: '清理' };
         return map[type] || type || '未知';
     },
 
@@ -704,14 +734,17 @@ PicAPI.AccessStats = {
                     paginationEl.innerHTML = '';
                 } else {
                     let html = '';
-                    if (page > 1) html += '<button class="page-item" onclick="PicAPI.AccessStats.loadAccessLogs(' + (page - 1) + ')">上一页</button>';
+                    if (page > 1) html += '<button class="page-item" data-page="' + (page - 1) + '">上一页</button>';
                     const start = Math.max(1, page - 3);
                     const end = Math.min(totalPages, page + 3);
                     for (let i = start; i <= end; i++) {
-                        html += '<button class="page-item ' + (i === page ? 'active' : '') + '" onclick="PicAPI.AccessStats.loadAccessLogs(' + i + ')">' + i + '</button>';
+                        html += '<button class="page-item ' + (i === page ? 'active' : '') + '" data-page="' + i + '">' + i + '</button>';
                     }
-                    if (page < totalPages) html += '<button class="page-item" onclick="PicAPI.AccessStats.loadAccessLogs(' + (page + 1) + ')">下一页</button>';
+                    if (page < totalPages) html += '<button class="page-item" data-page="' + (page + 1) + '">下一页</button>';
                     paginationEl.innerHTML = html;
+                    paginationEl.querySelectorAll('[data-page]').forEach((btn) => {
+                        btn.addEventListener('click', () => this.loadAccessLogs(parseInt(btn.dataset.page, 10)));
+                    });
                 }
             }
         } catch (e) {

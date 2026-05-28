@@ -6,6 +6,20 @@
 (function() {
 	'use strict';
 
+	const DEBUG = (() => {
+		try {
+			return window.PicAPI?.debug === true || localStorage.getItem('picapi_debug') === '1';
+		} catch (error) {
+			return false;
+		}
+	})();
+
+	function debugLog(...args) {
+		if (DEBUG) {
+			console.debug(...args);
+		}
+	}
+
 	// 等待 DOM 加载完成
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', initUploadOptimization);
@@ -17,11 +31,11 @@
 		// 检查是否存在上传表单
 		const uploadForm = document.querySelector('form[action*="upload"]');
 		if (!uploadForm) {
-			console.log('[上传优化] 未找到上传表单');
+			debugLog('[上传优化] 未找到上传表单');
 			return;
 		}
 
-		console.log('[上传优化] 初始化客户端处理');
+		debugLog('[上传优化] 初始化客户端处理');
 
 		try {
 			// 创建优化上传器实例
@@ -61,7 +75,7 @@
 		}
 
 		const files = Array.from(fileInput.files);
-		const type = typeSelect ? typeSelect.value : 'pc';
+		const type = typeSelect ? typeSelect.value : '';
 
 		// 显示进度
 		const progressContainer = createProgressContainer();
@@ -130,7 +144,7 @@
 			}
 
 			const typeSelect = form.querySelector('select[name="type"]');
-			const type = typeSelect ? typeSelect.value : 'pc';
+			const type = typeSelect ? typeSelect.value : '';
 
 			const progressContainer = createProgressContainer();
 			form.appendChild(progressContainer);
@@ -237,7 +251,7 @@
 
 		if (clientProcessed > 0 && totalOriginalSize > 0) {
 			const avgRatio = ((1 - totalCompressedSize / totalOriginalSize) * 100).toFixed(1);
-			console.log(`[上传统计] 客户端处理: ${clientProcessed}, 服务器处理: ${serverProcessed}, 平均压缩率: ${avgRatio}%`);
+			debugLog(`[上传统计] 客户端处理: ${clientProcessed}, 服务器处理: ${serverProcessed}, 平均压缩率: ${avgRatio}%`);
 			
 			// 显示统计信息
 			const statsDiv = document.createElement('div');
@@ -270,7 +284,7 @@
 			const capabilities = processor.detectCapabilities();
 
 			if (capabilities.canvas && capabilities.webp) {
-				console.log('[上传优化] ✅ 客户端处理已启用');
+				debugLog('[上传优化] 客户端处理已启用');
 				
 				// 在页面上显示提示
 				const statusDiv = document.createElement('div');
@@ -283,7 +297,7 @@
 					form.insertBefore(statusDiv, form.firstChild);
 				}
 			} else {
-				console.log('[上传优化] ⚠️ 浏览器不支持客户端处理，将使用服务器处理');
+				debugLog('[上传优化] 浏览器不支持客户端处理，将使用服务器处理');
 			}
 		} catch (error) {
 			console.error('[上传优化] 检测浏览器能力失败:', error);
@@ -356,6 +370,8 @@
 
 	// 添加动画样式
 	const style = document.createElement('style');
+	const nonce = document.querySelector('script[nonce]')?.nonce;
+	if (nonce) style.setAttribute('nonce', nonce);
 	style.textContent = `
 		@keyframes slideIn {
 			from {

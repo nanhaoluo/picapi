@@ -16,10 +16,6 @@ class DatabaseErrorHandler
 	 * Table name to migration name mapping
 	 */
 	const TABLE_MIGRATION_MAP = [
-		'plans'           => 'create_quota_system_tables',
-		'redeem_codes'    => 'create_quota_system_tables',
-		'subscriptions'   => 'create_quota_system_tables',
-		'usage_daily'     => 'create_quota_system_tables',
 		'api_access_logs' => 'create_access_logs_table',
 		'categories'      => 'create_categories_table',
 	];
@@ -33,6 +29,23 @@ class DatabaseErrorHandler
 	 * SQLSTATE code for "table or view not found"
 	 */
 	const TABLE_NOT_FOUND_CODE = '42S02';
+
+	/**
+	 * SQLSTATE code for integrity constraint violation (duplicate key, FK, etc.)
+	 */
+	const INTEGRITY_VIOLATION_CODE = '23000';
+
+	/**
+	 * Known SQLSTATE codes with user-friendly descriptions
+	 */
+	const KNOWN_SQLSTATE_MAP = [
+		'23000' => '数据完整性冲突（可能存在重复值或外键约束）',
+		'22001' => '数据长度超出字段限制',
+		'22003' => '数值超出允许范围',
+		'42000' => 'SQL语法错误或权限不足',
+		'42S22' => '字段不存在，请检查数据库迁移',
+		'HY093' => '参数绑定错误',
+	];
 
 	/**
 	 * Detect if exception is a "table not found" error (SQLSTATE 42S02)
@@ -111,7 +124,7 @@ class DatabaseErrorHandler
 	 * Logs the full exception server-side via Logger::error().
 	 *
 	 * @param \Throwable $e       The caught exception
-	 * @param string     $context Operation context description (e.g. "获取套餐")
+     * @param string     $context Operation context description
 	 * @param bool       $isAdmin Whether the caller is an admin endpoint
 	 * @return array{message: string, statusCode: int}
 	 */
@@ -131,6 +144,26 @@ class DatabaseErrorHandler
 			return [
 				'message'    => '数据库连接失败，请检查数据库服务',
 				'statusCode' => 503,
+			];
+		}
+
+		// For admin endpoints, provide actionable diagnostic info
+		if ($isAdmin) {
+			$sqlstate = self::extractSqlState($e);
+			$hint = $sqlstate !== null ? (self::KNOWN_SQLSTATE_MAP[$sqlstate] ?? null) : null;
+			$message = $context . '失败';
+			if ($hint !== null) {
+				$message .= '：' . $hint;
+			} else {
+				// Provide sanitized error detail (strip DB name / credentials)
+				$detail = self::sanitizeMessage($e->getMessage());
+				if ($detail !== '') {
+					$message .= '：' . $detail;
+				}
+			}
+			return [
+				'message'    => $message,
+				'statusCode' => 500,
 			];
 		}
 
@@ -170,5 +203,48 @@ class DatabaseErrorHandler
 			'message'    => $message,
 			'statusCode' => 503,
 		];
+	}
+
+	/**
+	 * Extract SQLSTATE code from exception
+	 *
+	 * Checks $e->getCode() and SQLSTATE pattern in message.
+	 *
+	 * @return string|null 5-char SQLSTATE code or null
+	 */
+	private static function extractSqlState(\Throwable $e): ?string
+	{
+		$code = (string) $e->getCode();
+		if (preg_match('/^[A-Z0-9]{5}$/', $code) === 1) {
+			return $code;
+		}
+
+		$message = $e->getMessage();
+		if (preg_match('/SQLSTATE\[([A-Z0-9]{5})\]/', $message, $m) === 1) {
+			return $m[1];
+		}
+
+		return null;
+	}
+
+	/**
+	 * Sanitize exception message for admin display
+	 *
+	 * Strips database names, credentials, and file paths while
+	 * keeping the actionable portion of the error.
+	 *
+	 * @return string Sanitized message (may be empty)
+	 */
+	private static function sanitizeMessage(string $raw): string
+	{
+		// Remove SQLSTATE prefix (already handled)
+		$msg = preg_replace('/SQLSTATE\[[^\]]+\]:\s*/', '', $raw) ?? $raw;
+		// Strip database-qualified names like 'dbname.table'
+		$msg = preg_replace("/'[^']*\\.[^']*'/", "'***'", $msg) ?? $msg;
+		// Strip file paths
+		$msg = preg_replace('#[A-Z]:\\\\[^\s:]+|/[^\s:]+\.php#i', '[file]', $msg) ?? $msg;
+		// Truncate to reasonable length
+		$msg = mb_substr(trim($msg), 0, 200);
+		return $msg;
 	}
 }

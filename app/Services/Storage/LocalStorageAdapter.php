@@ -12,7 +12,7 @@ class LocalStorageAdapter implements StorageInterface
     private string $root;
     private string $publicUrl;
 
-    public function __construct(string $root = null, string $publicUrl = null)
+    public function __construct(?string $root = null, ?string $publicUrl = null)
     {
         $this->root = $root ?? realpath(__DIR__ . '/../../../public');
         $this->publicUrl = $publicUrl ?? '';
@@ -36,6 +36,18 @@ class LocalStorageAdapter implements StorageInterface
         }
         stream_copy_to_stream($stream, $dest);
         fclose($dest);
+        return $this->url($path);
+    }
+
+    public function putFile(string $path, string $sourcePath): string
+    {
+        $fullPath = $this->safePath($path, true);
+        if (@rename($sourcePath, $fullPath)) {
+            return $this->url($path);
+        }
+        if (!@copy($sourcePath, $fullPath)) {
+            throw new \RuntimeException("Failed to write file: $path");
+        }
         return $this->url($path);
     }
 

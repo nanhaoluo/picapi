@@ -259,25 +259,7 @@ class TaskQueue
     
     public function getStats(): array
     {
-        $dir = __DIR__ . '/../../storage/queue/tasks';
-        if (!is_dir($dir)) {
-            return ['queued' => 0, 'processing' => 0, 'done' => 0, 'failed' => 0];
-        }
-        $stats = ['queued' => 0, 'processing' => 0, 'done' => 0, 'failed' => 0];
-        $files = @glob($dir . '/*.json');
-        if ($files === false) {
-            Logger::warning("遍历队列目录失败: $dir");
-            return $stats;
-        }
-        foreach ($files as $file) {
-            $content = @file_get_contents($file);
-            if ($content === false) continue;
-            $data = @json_decode($content, true);
-            if (!is_array($data)) continue;
-            $status = $data['status'] ?? 'unknown';
-            if (isset($stats[$status])) $stats[$status]++;
-        }
-        return $stats;
+        return (new QueueInspector())->getStats(['tasks']);
     }
     
     public function cleanup(): int

@@ -190,7 +190,7 @@ class OperationToken
 			}
 
 			$decrypted = '';
-			$decryptResult = openssl_private_decrypt($ciphertext, $decrypted, $privateKey, OPENSSL_PKCS1_OAEP_PADDING);
+			$decryptResult = $this->privateDecryptOaepSha256($ciphertext, $decrypted, $privateKey);
 			if (!$decryptResult) {
 				Logger::warning('RSA解密失败: ' . openssl_error_string());
 				return ['success' => false, 'error' => 'RSA解密失败'];
@@ -238,5 +238,20 @@ class OperationToken
 	{
 		$safeId = preg_replace('/[^a-f0-9]/i', '', $tokenId);
 		return $this->storageDir . '/' . $safeId . '.json';
+	}
+
+	private function privateDecryptOaepSha256(string $ciphertext, string &$plaintext, string $privateKey): bool
+	{
+		if (defined('OPENSSL_ALGO_SHA256')) {
+			try {
+				if (@openssl_private_decrypt($ciphertext, $plaintext, $privateKey, OPENSSL_PKCS1_OAEP_PADDING, OPENSSL_ALGO_SHA256)) {
+					return true;
+				}
+			} catch (\ArgumentCountError $e) {
+				// Older PHP/OpenSSL exposes only the four-argument API.
+			}
+		}
+
+		return @openssl_private_decrypt($ciphertext, $plaintext, $privateKey, OPENSSL_PKCS1_OAEP_PADDING);
 	}
 }

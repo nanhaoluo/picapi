@@ -12,19 +12,20 @@ use App\Services\Storage\StorageInterface;
 use App\Services\Storage\S3StorageAdapter;
 use App\Services\Storage\OSSStorageAdapter;
 use App\Services\Storage\COSStorageAdapter;
+use App\Services\RemoteUrlGuard;
 
 /**
- * 图片上传服务
- * 负责所有图片上传相关的操作，包括：
- * - 文件上传
- * - URL下载
- * - ZIP批量导入
- * - 301跳转链接
- * - WebP转换
- * - 缩略图生成
- * - 去重检测
+ * 閸ュ墽澧栨稉濠佺炊閺堝秴�?
+ * 鐠愮喕鐭楅幍鈧張澶婃禈閻楀洣绗傛导鐘垫祲閸忓磭娈戦幙宥勭稊閿涘苯瀵橀幏顒婄窗
+ * - 閺傚洣娆㈡稉濠佺�?
+ * - URL娑撳娴?
+ * - ZIP閹靛綊鍣虹€电厧�?
+ * - 301鐠哄疇娴嗛柧鐐�?
+ * - WebP鏉烆剚宕?
+ * - 缂傗晝鏆愰崶鍓ф晸�?
+ * - 閸樺鍣稿Λ鈧ù?
  * 
- * 针对低内存服务器(2GB)优化
+ * 闁藉牆顕担搴″敶鐎涙ɑ婀囬崝鈥虫�?2GB)娴兼ê�?
  */
 class ImageUploader
 {
@@ -36,13 +37,13 @@ class ImageUploader
     private string $uploadBaseDir;
     private ?string $memoryLimit;
     
-    // 空文件的SHA256哈希值
+    // 缁岀儤鏋冩禒鍓佹畱SHA256閸濆牆绗囬崐?
     const EMPTY_FILE_HASH = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
     
-    // 支持的MIME类型
+    // 閺€顖涘瘮閻ㄥ嚜IME缁鐎?
     const ALLOWED_MIMES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
     
-    // MIME类型到扩展名的映射
+    // MIME缁鐎烽崚鐗堝⒖鐏炴洖鎮曢惃鍕Ё鐏?
     const MIME_TO_EXT = [
         'image/jpeg' => 'jpg',
         'image/png' => 'png',
@@ -50,11 +51,11 @@ class ImageUploader
         'image/webp' => 'webp'
     ];
     
-    // 低内存模式阈值
-    const LOW_MEMORY_THRESHOLD = 5 * 1024 * 1024; // 5MB以上文件使用低内存模式
+    // 娴ｅ骸鍞寸€涙ɑ膩瀵繘妲囬崐?
+    const LOW_MEMORY_THRESHOLD = 5 * 1024 * 1024; // 5MB娴犮儰绗傞弬鍥︽娴ｈ法鏁ゆ担搴″敶鐎涙ɑ膩�?
     
-    // 后台队列压缩阈值
-    const QUEUE_COMPRESS_THRESHOLD = 500 * 1024; // 500KB以上放入后台队列
+    // 閸氬骸褰撮梼鐔峰灙閸樺缂夐梼鍫濃偓?
+    const QUEUE_COMPRESS_THRESHOLD = 500 * 1024; // 500KB娴犮儰绗傞弨鎯у弳閸氬骸褰撮梼鐔峰�?
     
     public function __construct(?StorageInterface $storage = null, ?User $userModel = null, ?Image $imageModel = null)
     {
@@ -102,60 +103,60 @@ class ImageUploader
     }
     
     /**
-     * 处理单文件上传
+     * 婢跺嫮鎮婇崡鏇熸瀮娴犳湹绗傛�?
      * 
-     * @param array $file 上传文件信息（$_FILES格式）
-     * @param int $userId 用户ID
-     * @param string|null $manualType 手动指定类型（pc/mobile），null则自动判断
-     * @param bool $clientCompressed 是否已在客户端压缩
-     * @param int|null $categoryId 分类ID
-     * @return array 上传结果
+     * @param array $file 娑撳﹣绱堕弬鍥︽娣団剝浼呴�?_FILES閺嶇厧绱￠敍?
+     * @param int $userId 閻劍鍩汭D
+     * @param string|null $manualType 閹靛濮╅幐鍥х暰缁鐎烽敍鍧/mobile閿涘绱漬ull閸掓瑨鍤滈崝銊ュ灲閺?
+     * @param bool $clientCompressed 閺勵垰鎯佸鎻掓躬鐎广垺鍩涚粩顖氬竾�?
+     * @param int|null $categoryId 閸掑棛琚獻D
+     * @return array 娑撳﹣绱剁紒鎾寸�?
      */
     public function uploadSingleFile(array $file, int $userId, ?string $manualType = null, bool $clientCompressed = false, ?int $categoryId = null): array
     {
         try {
-            // 验证文件
+            // 妤犲矁鐦夐弬鍥︽�?
             if ($file['error'] !== UPLOAD_ERR_OK) {
-                return ['success' => false, 'error' => '上传失败', 'details' => $file['error']];
+                return ['success' => false, 'error' => 'Invalid ZIP upload'];
             }
             
             $filePath = $file['tmp_name'];
             $originalName = $file['name'];
             $fileSize = filesize($filePath);
             
-            // 客户端已压缩的文件，放宽服务器端检查
+            // 鐎广垺鍩涚粩顖氬嚒閸樺缂夐惃鍕瀮娴犺绱濋弨鎯ь啍閺堝秴濮熼崳銊ь伂濡偓�?
             if ($clientCompressed) {
-                Logger::info("客户端已压缩，跳过服务器压缩: $originalName, 大小: " . round($fileSize/1024, 2) . "KB");
+                Logger::info("鐎广垺鍩涚粩顖氬嚒閸樺缂夐敍宀冪儲鏉╁洦婀囬崝鈥虫珤閸樺�? $originalName, 婢堆冪毈: " . round($fileSize/1024, 2) . "KB");
             }
             
-            // 大文件检查（客户端已压缩的文件放宽限制）
+            // 婢堆勬瀮娴犺埖顥呴弻銉礄鐎广垺鍩涚粩顖氬嚒閸樺缂夐惃鍕瀮娴犺埖鏂佺€逛粙妾洪崚璁圭礆
             $threshold = $clientCompressed ? (self::LOW_MEMORY_THRESHOLD * 2) : self::LOW_MEMORY_THRESHOLD;
             if ($fileSize > $threshold) {
                 $check = LowMemoryImageProcessor::canProcess($filePath);
                 if (!$check['can_process']) {
-                    Logger::warning("文件过大无法处理: " . $check['reason']);
-                    return ['success' => false, 'error' => '图片过大，请压缩后重试', 'details' => $check['reason']];
+                    Logger::warning("閺傚洣娆㈡潻鍥с亣閺冪姵纭舵径鍕�? " . $check['reason']);
+                    return ['success' => false, 'error' => 'Image is too large, compress it and try again', 'details' => $check['reason']];
                 }
             }
             
             return $this->processImageFile($filePath, $originalName, $userId, $manualType, null, $clientCompressed, $categoryId);
             
         } catch (\Throwable $e) {
-            Logger::error('单文件上传失败: ' . $e->getMessage());
-            // 强制垃圾回收
+            Logger::error('閸楁洘鏋冩禒鏈电瑐娴肩姴銇戠�? ' . $e->getMessage());
+            // 瀵搫鍩楅崹鍐ㄦ簢閸ョ偞�?
             gc_collect_cycles();
-            return ['success' => false, 'error' => '上传失败', 'details' => $e->getMessage()];
+            return ['success' => false, 'error' => '娑撳﹣绱舵径杈Е', 'details' => $e->getMessage()];
         }
     }
     
     /**
-     * 处理多文件上传
+     * 婢跺嫮鎮婃径姘瀮娴犳湹绗傛�?
      * 
-     * @param array $files 多文件上传信息（$_FILES格式）
-     * @param int $userId 用户ID
-     * @param string|null $manualType 手动指定类型（pc/mobile），null则自动判断
-     * @param int|null $categoryId 分类ID
-     * @return array 上传结果，包含所有文件的处理结果
+     * @param array $files 婢舵碍鏋冩禒鏈电瑐娴肩姳淇婇幁顖ょ礄$_FILES閺嶇厧绱￠敍?
+     * @param int $userId 閻劍鍩汭D
+     * @param string|null $manualType 閹靛濮╅幐鍥х暰缁鐎烽敍鍧/mobile閿涘绱漬ull閸掓瑨鍤滈崝銊ュ灲閺?
+     * @param int|null $categoryId 閸掑棛琚獻D
+     * @return array 娑撳﹣绱剁紒鎾寸亯閿涘苯瀵橀崥顐ｅ閺堝鏋冩禒鍓佹畱婢跺嫮鎮婄紒鎾寸亯
      */
     public function uploadMultipleFiles(array $files, int $userId, ?string $manualType = null, ?int $categoryId = null): array
     {
@@ -174,32 +175,40 @@ class ImageUploader
         
         return ['success' => true, 'images' => $results];
     }
-    
+
     /**
-     * 处理URL上传
+     * Check storage quota against the user's own storage_quota field.
+     */
+    private function checkStorageQuota(int $userId, int $incomingBytes): array
+    {
+        return $this->userModel->checkQuota($userId, $incomingBytes);
+    }
+        /**
+     * 婢跺嫮鎮奤RL娑撳﹣绱?
      * 
-     * 从远程URL下载图片并上传
+     * 娴犲氦绻欑粙濠綬L娑撳娴囬崶鍓у楠炴湹绗傛导?
      * 
-     * @param string $url 图片URL
-     * @param int $userId 用户ID
-     * @param string|null $manualType 手动指定类型（pc/mobile），null则自动判断
-     * @param string|null $taskId 任务ID，用于跟踪下载进度
-     * @param int|null $categoryId 分类ID
-     * @return array 上传结果
+     * @param string $url 閸ュ墽澧朥RL
+     * @param int $userId 閻劍鍩汭D
+     * @param string|null $manualType 閹靛濮╅幐鍥х暰缁鐎烽敍鍧/mobile閿涘绱漬ull閸掓瑨鍤滈崝銊ュ灲閺?
+     * @param string|null $taskId 娴犺濮烮D閿涘瞼鏁ゆ禍搴ょ闊亙绗呮潪鍊熺箻鎼?
+     * @param int|null $categoryId 閸掑棛琚獻D
+     * @return array 娑撳﹣绱剁紒鎾寸�?
      */
     public function uploadFromUrl(string $url, int $userId, ?string $manualType = null, ?string $taskId = null, ?int $categoryId = null): array
     {
         try {
-            if (!$this->isSafeRemoteUrl($url)) {
-                return ['success' => false, 'error' => '无效或不安全的 URL', 'details' => $url];
+            $resolvedIp = null;
+            if (!RemoteUrlGuard::validate($url, $resolvedIp)) {
+                return ['success' => false, 'error' => '閺冪姵鏅ラ幋鏍︾瑝鐎瑰鍙忛�?URL', 'details' => $url];
             }
             
             $taskId = $taskId ?? (string)(time() . rand(1000, 9999));
             
-            // 下载文件
-            $downloadResult = $this->downloadUrlToTemp($url, $taskId);
+            // 娑撳娴囬弬鍥︽閿涘牅绱堕崗銉ㄐ掗弸鎰煂閻?IP 闂冨弶顒?DNS rebinding�?
+            $downloadResult = $this->downloadUrlToTemp($url, $taskId, $resolvedIp);
             if (!$downloadResult['success']) {
-                return ['success' => false, 'error' => '无法下载图片', 'details' => $downloadResult['error']];
+                return ['success' => false, 'error' => 'Unable to download image', 'details' => $downloadResult['error']];
             }
             
             $result = $this->processImageFile(
@@ -212,7 +221,7 @@ class ImageUploader
                 $categoryId
             );
             
-            // 清理临时文件
+            // 濞撳懐鎮婃稉瀛樻閺傚洣�?
             if (file_exists($downloadResult['path'])) {
                 @unlink($downloadResult['path']);
             }
@@ -220,51 +229,51 @@ class ImageUploader
             return $result;
             
         } catch (\Throwable $e) {
-            Logger::error('URL上传失败: ' . $e->getMessage());
-            return ['success' => false, 'error' => '上传失败', 'details' => $e->getMessage()];
+            Logger::error('URL娑撳﹣绱舵径杈Е: ' . $e->getMessage());
+            return ['success' => false, 'error' => '娑撳﹣绱舵径杈Е', 'details' => $e->getMessage()];
         }
     }
 
     /**
-     * 处理301跳转链接
+     * 婢跺嫮鎮?01鐠哄疇娴嗛柧鐐�?
      * 
-     * @param string $url 跳转目标URL
-     * @param int $userId 用户ID
-     * @param string|null $manualType 手动指定类型（pc/mobile），null则默认pc
-     * @return array 创建结果
+     * @param string $url 鐠哄疇娴嗛惄顔界垼URL
+     * @param int $userId 閻劍鍩汭D
+     * @param string|null $manualType 閹靛濮╅幐鍥х暰缁鐎烽敍鍧/mobile閿涘绱漬ull閸掓瑩绮拋顦朿
+     * @return array 閸掓稑缂撶紒鎾寸�?
      */
     public function create301Redirect(string $url, int $userId, ?string $manualType = null): array
     {
         try {
             if (!filter_var($url, FILTER_VALIDATE_URL)) {
-                return ['success' => false, 'error' => '无效的 URL'];
+                return ['success' => false, 'error' => '閺冪姵鏅ラ惃?URL'];
             }
             
             // Security: Prevent redirect to internal/private IPs
-            if (!$this->isSafeRemoteUrl($url)) {
-                 return ['success' => false, 'error' => 'URL 不安全（禁止内网 IP）'];
+            if (!RemoteUrlGuard::validate($url)) {
+                 return ['success' => false, 'error' => 'URL resolves to an unsafe address'];
             }
             
             $user = $this->userModel->findById($userId);
             if (!$user) {
-                return ['success' => false, 'error' => '用户不存在'];
+                return ['success' => false, 'error' => 'User not found'];
             }
             
             $username = $user['username'];
             if (!preg_match('/^[a-zA-Z0-9_\-]+$/', $username)) {
-                return ['success' => false, 'error' => '用户名包含非法字符'];
+                return ['success' => false, 'error' => 'Invalid username'];
             }
             $hash = hash('sha256', $url . microtime());
             $type = $manualType && in_array($manualType, ['pc', 'mobile']) ? $manualType : 'pc';
             
             $created = $this->imageModel->createRedirect($userId, $type, $hash, $url);
             if (!$created) {
-                return ['success' => false, 'error' => '创建失败'];
+                return ['success' => false, 'error' => '閸掓稑缂撴径杈Е'];
             }
             
             return [
                 'success' => true,
-                'message' => '301链接添加成功',
+                'message' => 'Redirect created successfully',
                 'data' => [
                     'hash' => $hash,
                     'url' => $url,
@@ -273,48 +282,48 @@ class ImageUploader
             ];
             
         } catch (\Throwable $e) {
-            Logger::error('301跳转创建失败: ' . $e->getMessage());
-            return ['success' => false, 'error' => '创建失败', 'details' => $e->getMessage()];
+            Logger::error('301鐠哄疇娴嗛崚娑樼紦婢惰精�? ' . $e->getMessage());
+            return ['success' => false, 'error' => '閸掓稑缂撴径杈Е', 'details' => $e->getMessage()];
         }
     }
     
     /**
-     * 处理ZIP批量导入
+     * 婢跺嫮鎮奪IP閹靛綊鍣虹€电厧�?
      * 
-     * 从ZIP文件中提取所有图片并批量上传
+     * 娴犲都IP閺傚洣娆㈡稉顓熷絹閸欐牗澧嶉張澶婃禈閻楀洤鑻熼幍褰掑櫤娑撳﹣�?
      * 
-     * @param array $file ZIP文件信息（$_FILES格式）
-     * @param int $userId 用户ID
-     * @param string|null $manualType 手动指定类型（pc/mobile），null则自动判断
-     * @param int|null $categoryId 分类ID
-     * @return array 导入结果，包含导入数量、低分辨率数量、跳过数量等
+     * @param array $file ZIP閺傚洣娆㈡穱鈩冧紖閿?_FILES閺嶇厧绱￠敍?
+     * @param int $userId 閻劍鍩汭D
+     * @param string|null $manualType 閹靛濮╅幐鍥х暰缁鐎烽敍鍧/mobile閿涘绱漬ull閸掓瑨鍤滈崝銊ュ灲閺?
+     * @param int|null $categoryId 閸掑棛琚獻D
+     * @return array 鐎电厧鍙嗙紒鎾寸亯閿涘苯瀵橀崥顐㈩嚤閸忋儲鏆熼柌蹇嬧偓浣风秵閸掑棜椴搁悳鍥ㄦ殶闁插繈鈧浇鐑︽潻鍥ㄦ殶闁插繒�?
      */
     public function uploadFromZip(array $file, int $userId, ?string $manualType = null, ?int $categoryId = null): array
     {
         try {
             if (!isset($file['tmp_name']) || $file['error'] !== UPLOAD_ERR_OK) {
-                return ['success' => false, 'error' => '缺少ZIP文件'];
+                return ['success' => false, 'error' => 'Invalid ZIP upload'];
             }
             
             if (!class_exists('ZipArchive')) {
-                Logger::error('服务器不支持 ZipArchive');
-                return ['success' => false, 'error' => '服务器不支持 ZipArchive'];
+                Logger::error('閺堝秴濮熼崳銊ょ瑝閺€顖涘瘮 ZipArchive');
+                return ['success' => false, 'error' => '閺堝秴濮熼崳銊ょ瑝閺€顖涘瘮 ZipArchive'];
             }
             
             $user = $this->userModel->findById($userId);
             if (!$user) {
-                return ['success' => false, 'error' => '用户不存在'];
+                return ['success' => false, 'error' => 'User not found'];
             }
             
             $username = $user['username'];
             if (!preg_match('/^[a-zA-Z0-9_\-]+$/', $username)) {
-                return ['success' => false, 'error' => '用户名包含非法字符'];
+                return ['success' => false, 'error' => 'Invalid username'];
             }
             $zipPath = $file['tmp_name'];
             
             $zip = new \ZipArchive();
             if ($zip->open($zipPath) !== true) {
-                return ['success' => false, 'error' => '无法打开ZIP'];
+                return ['success' => false, 'error' => '閺冪姵纭堕幍鎾崇磻ZIP'];
             }
             
             $imported = 0;
@@ -359,23 +368,23 @@ class ImageUploader
             ];
             
         } catch (\Throwable $e) {
-            Logger::error('ZIP导入失败: ' . $e->getMessage());
-            return ['success' => false, 'error' => 'ZIP导入失败', 'details' => $e->getMessage()];
+            Logger::error('ZIP鐎电厧鍙嗘径杈Е: ' . $e->getMessage());
+            return ['success' => false, 'error' => 'ZIP鐎电厧鍙嗘径杈Е', 'details' => $e->getMessage()];
         }
     }
     
     /**
-     * 处理ZIP中的单个文件
+     * 婢跺嫮鎮奪IP娑擃厾娈戦崡鏇氶嚋閺傚洣�?
      * 
-     * @param \ZipArchive $zip ZIP对象
-     * @param string $zipPath ZIP文件路径
-     * @param string $entry 文件条目名称
-     * @param int $userId 用户ID
-     * @param string $username 用户名
-     * @param string|null $manualType 手动指定类型（pc/mobile），null则自动判断
-     * @param int|null $categoryId 分类ID
-     * @param Image|null $imageModel 复用的Image模型实例
-     * @return array 处理结果
+     * @param \ZipArchive $zip ZIP鐎电钖?
+     * @param string $zipPath ZIP閺傚洣娆㈢捄顖氱�?
+     * @param string $entry 閺傚洣娆㈤弶锛勬窗閸氬秶�?
+     * @param int $userId 閻劍鍩汭D
+     * @param string $username 閻劍鍩涢崥?
+     * @param string|null $manualType 閹靛濮╅幐鍥х暰缁鐎烽敍鍧/mobile閿涘绱漬ull閸掓瑨鍤滈崝銊ュ灲閺?
+     * @param int|null $categoryId 閸掑棛琚獻D
+     * @param Image|null $imageModel 婢跺秶鏁ら惃鍑age濡€崇€风€圭偘绶?
+     * @return array 婢跺嫮鎮婄紒鎾寸�?
      */
     private function processZipEntry(\ZipArchive $zip, string $zipPath, string $entry, int $userId, string $username, ?string $manualType, ?int $categoryId = null, ?Image $imageModel = null): array
     {
@@ -384,18 +393,18 @@ class ImageUploader
         }
         $ext = strtolower(pathinfo($entry, PATHINFO_EXTENSION));
         
-        // 验证文件类型
+        // 妤犲矁鐦夐弬鍥︽缁�?
         if (!in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'])) {
             $info = @getimagesize("zip://" . $zipPath . "#" . $entry);
             if (!$info) {
-                return ['success' => false, 'error' => '不支持的文件类型'];
+                return ['success' => false, 'error' => 'Invalid image file'];
             }
         }
         
-        // 提取文件到临时目录
+        // 閹绘劕褰囬弬鍥︽閸掗澶嶉弮鍓佹窗�?
         $fp = $zip->getStream($entry);
         if (!$fp) {
-            return ['success' => false, 'error' => '无法读取文件'];
+            return ['success' => false, 'error' => 'Unable to read ZIP entry'];
         }
         
         $tmp = tempnam(sys_get_temp_dir(), 'unz_');
@@ -404,67 +413,67 @@ class ImageUploader
         fclose($fp);
         fclose($out);
         
-        // 验证图片
+        // 妤犲矁鐦夐崶鍓у
         $info = @getimagesize($tmp);
         if (!$info) {
             @unlink($tmp);
-            return ['success' => false, 'error' => '图片无效'];
+            return ['success' => false, 'error' => 'Failed to extract ZIP entry'];
         }
         
-        // 验证文件非空
+        // 妤犲矁鐦夐弬鍥︽闂堢偟�?
         if (!file_exists($tmp)) {
             @unlink($tmp);
-            Logger::error("upload: 临时文件不存在 $tmp");
-            return ['success' => false, 'error' => '文件不存在'];
+            Logger::error("upload: 娑撳瓨妞傞弬鍥︽娑撳秴鐡ㄩ�?$tmp");
+            return ['success' => false, 'error' => 'Invalid extracted ZIP entry'];
         }
         
         $tmpSize = @filesize($tmp);
         if ($tmpSize === false || $tmpSize === 0) {
             @unlink($tmp);
-            Logger::error("upload: 文件为空或无法获取大小 $tmp");
-            return ['success' => false, 'error' => '文件为空或不存在'];
+            Logger::error("upload: 閺傚洣娆㈡稉铏光敄閹存牗妫ゅ▔鏇″箯閸欐牕銇囩亸?$tmp");
+            return ['success' => false, 'error' => 'Invalid extracted ZIP entry'];
         }
         
-        // Check Quota
-        $quotaCheck = $this->userModel->checkQuota($userId, $tmpSize);
+        // Check user storage quota.
+        $quotaCheck = $this->checkStorageQuota($userId, $tmpSize);
         if (!$quotaCheck['allowed']) {
              @unlink($tmp);
              return ['success' => false, 'error' => $quotaCheck['reason']];
         }
         
-        // 获取真实MIME类型
+        // 閼惧嘲褰囬惇鐔风杽MIME缁鐎?
         $realMime = $info['mime'];
         $realExt = self::MIME_TO_EXT[$realMime] ?? null;
         if (!$realExt) {
             @unlink($tmp);
-            return ['success' => false, 'error' => '不支持的类型'];
+            return ['success' => false, 'error' => 'Unsupported image type'];
         }
         
-        // 确定类型
+        // 绾喖鐣剧猾璇茬�?
         $type = $manualType && in_array($manualType, ['pc', 'mobile']) 
             ? $manualType 
             : (($info[0] > $info[1]) ? 'pc' : 'mobile');
         
-        // 计算哈希
+        // 鐠侊紕鐣婚崫鍫濈�?
         $hash = @hash_file('sha256', $tmp);
         if (empty($hash) || $hash === self::EMPTY_FILE_HASH) {
             @unlink($tmp);
-            return ['success' => false, 'error' => '文件内容无效', 'hash' => $hash];
+            return ['success' => false, 'error' => 'Invalid image hash', 'hash' => $hash];
         }
         
-        // 检查去重
+        // 濡偓閺屻儱骞撻�?
         if ($imageModel->findByHash($hash)) {
             @unlink($tmp);
-            return ['success' => false, 'error' => '图片已存在', 'hash' => $hash];
+            return ['success' => false, 'error' => 'Failed to extract ZIP entry'];
         }
         
-        // 准备上传目录
+        // 閸戝棗顦稉濠佺炊閻╊喖�?
         $uploadDir = $this->uploadBaseDir . '/' . $username . '/' . $type;
         $this->ensureDirectoryWritable($uploadDir);
         
         $webpPath = $uploadDir . '/' . $hash . '.webp';
         
-        // 转换为WebP
+        // 鏉烆剚宕叉稉绡bP
         if ($realExt === 'webp') {
             @copy($tmp, $webpPath);
         } else {
@@ -473,20 +482,20 @@ class ImageUploader
         
         @unlink($tmp);
         
-        // 智能压缩：小文件同步处理，大文件放入队列
+        // 閺呴缚鍏橀崢瀣級閿涙艾鐨弬鍥︽閸氬本顒炴径鍕倞閿涘苯銇囬弬鍥︽閺€鎯у弳闂冪喎鍨?
         if (file_exists($webpPath)) {
             clearstatcache(true, $webpPath);
             $fileSize = @filesize($webpPath);
             if ($fileSize === false) {
-                Logger::warning("upload: 无法获取WebP文件大小 $webpPath");
+                Logger::warning("upload: 閺冪姵纭堕懢宄板絿WebP閺傚洣娆㈡径褍鐨?$webpPath");
                 $fileSize = 0;
             }
             
-            // 超过阈值的文件放入后台队列处理，避免阻塞
+            // 鐡掑懓绻冮梼鍫濃偓鑲╂畱閺傚洣娆㈤弨鎯у弳閸氬骸褰撮梼鐔峰灙婢跺嫮鎮婇敍宀勪缉閸忓秹妯嗘繅?
             if ($fileSize > self::QUEUE_COMPRESS_THRESHOLD) {
                 $taskQueue = TaskQueue::getInstance();
                 $taskQueue->addCompressTask($webpPath, $hash, ['source' => 'upload']);
-                Logger::info("大文件加入压缩队列: $hash (" . round($fileSize/1024, 2) . "KB)");
+                Logger::info("婢堆勬瀮娴犺泛濮為崗銉ュ竾缂傗晠妲﹂崚? $hash (" . round($fileSize/1024, 2) . "KB)");
             } else {
                 $this->compressor->smartCompress($webpPath);
             }
@@ -499,38 +508,35 @@ class ImageUploader
             $size = ($sizeResult !== false) ? $sizeResult : 0;
         }
         
-        // 生成缩略图
+        // 閻㈢喐鍨氱紓鈺冩殣閸?
         $this->ensureDirectoryWritable($this->tempDir);
         $thumbPath = $this->tempDir . '/' . $hash . '.webp';
         if (!file_exists($thumbPath) && file_exists($webpPath)) {
             $this->generateThumbnail($webpPath, $thumbPath, 300);
         }
         
-        // 数据库操作使用事务保护（配额更新 + 图片记录必须原子性）
+        // 閺佺増宓佹惔鎾存惙娴ｆ粈濞囬悽銊ょ皑閸斺€茬箽閹躲倧绱欓柊宥夘杺閺囧瓨�?+ 閸ュ墽澧栫拋鏉跨秿韫囧懘銆忛崢鐔风摍閹嶇礆
         $db = \App\Core\Database::getInstance()->getConnection();
         $db->beginTransaction();
         try {
-            // 更新存储配额
+            // 閺囧瓨鏌婄€涙ê鍋嶉柊宥夘�?
             $this->userModel->updateStorageUsed($userId, $size);
             
-            // 保存到数据库
+            // 娣囨繂鐡ㄩ崚鐗堟殶閹诡喖�?
             $this->imageModel->create($userId, $type, $hash, $entry, $realMime, $size, $info[0], $info[1], $categoryId);
-            
-            // 记录上传用量
-            (new \App\Models\UsageDaily())->incrementUpload($userId, $size);
             
             $db->commit();
         } catch (\Throwable $e) {
             $db->rollBack();
-            // 回滚文件：尝试删除已上传的存储文件
+            // 閸ョ偞绮撮弬鍥︽閿涙艾鐨剧拠鏇炲灩闂勩倕鍑℃稉濠佺炊閻ㄥ嫬鐡ㄩ崒銊︽瀮娴?
             if (file_exists($webpPath)) {
                 $deleted = @unlink($webpPath);
                 if (!$deleted) {
-                    Logger::warning('事务回滚后清理存储文件失败: ' . $webpPath);
+                    Logger::warning('娴滃濮熼崶鐐寸泊閸氬孩绔婚悶鍡楃摠閸屻劍鏋冩禒璺恒亼鐠? ' . $webpPath);
                 }
             }
-            Logger::error('ZIP条目事务失败: ' . $e->getMessage());
-            return ['success' => false, 'error' => '保存失败'];
+            Logger::error('ZIP閺夛紕娲版禍瀣婢惰精�? ' . $e->getMessage());
+            return ['success' => false, 'error' => '娣囨繂鐡ㄦ径杈Е'];
         }
         
         $minSide = min($info[0], $info[1]);
@@ -544,163 +550,170 @@ class ImageUploader
     }
 
     /**
-     * 处理图片文件（核心方法）
+     * 婢跺嫮鎮婇崶鍓у閺傚洣娆㈤敍鍫熺壋韫囧啯鏌熷▔鏇礆
      * 
-     * 完整的图片处理流程：
-     * 1. 验证用户和MIME类型
-     * 2. 获取图片信息并确定类型（PC/Mobile）
-     * 3. 转换为WebP格式
-     * 4. 智能压缩（客户端已压缩的跳过）
-     * 5. 计算哈希并检查去重
-     * 6. 保存文件到目标目录
-     * 7. 生成缩略图
-     * 8. 保存到数据库
+     * 鐎瑰本鏆ｉ惃鍕禈閻楀洤顦╅悶鍡樼ウ缁嬪�?
+     * 1. 妤犲矁鐦夐悽銊﹀煕閸滃IME缁鐎?
+     * 2. 閼惧嘲褰囬崶鍓у娣団剝浼呴獮鍓佲€樼€规氨琚崹瀣剁礄PC/Mobile�?
+     * 3. 鏉烆剚宕叉稉绡bP閺嶇厧绱?
+     * 4. 閺呴缚鍏橀崢瀣級閿涘牆顓归幋椋庮伂瀹告彃甯囩紓鈺冩畱鐠哄疇绻冮�?
+     * 5. 鐠侊紕鐣婚崫鍫濈瑖楠炶埖顥呴弻銉ュ箵�?
+     * 6. 娣囨繂鐡ㄩ弬鍥︽閸掓壆娲伴弽鍥╂窗�?
+     * 7. 閻㈢喐鍨氱紓鈺冩殣閸?
+     * 8. 娣囨繂鐡ㄩ崚鐗堟殶閹诡喖�?
      * 
-     * @param string $filePath 文件路径
-     * @param string $originalName 原始文件名
-     * @param int $userId 用户ID
-     * @param string|null $manualType 手动指定类型（pc/mobile），null则自动判断
-     * @param string|null $mimeFromHttp HTTP头中的MIME类型
-     * @param bool $clientCompressed 是否已在客户端压缩
-     * @param int|null $categoryId 分类ID
-     * @return array 处理结果
+     * @param string $filePath 閺傚洣娆㈢捄顖氱�?
+     * @param string $originalName 閸樼喎顫愰弬鍥︽閸?
+     * @param int $userId 閻劍鍩汭D
+     * @param string|null $manualType 閹靛濮╅幐鍥х暰缁鐎烽敍鍧/mobile閿涘绱漬ull閸掓瑨鍤滈崝銊ュ灲閺?
+     * @param string|null $mimeFromHttp HTTP婢剁繝鑵戦惃鍑狪ME缁鐎?
+     * @param bool $clientCompressed 閺勵垰鎯佸鎻掓躬鐎广垺鍩涚粩顖氬竾�?
+     * @param int|null $categoryId 閸掑棛琚獻D
+     * @return array 婢跺嫮鎮婄紒鎾寸�?
      */
     public function processImageFile(string $filePath, string $originalName, int $userId, ?string $manualType = null, ?string $mimeFromHttp = null, bool $clientCompressed = false, ?int $categoryId = null): array
     {
         try {
-            // 获取用户信息
+            // 閼惧嘲褰囬悽銊﹀煕娣団剝�?
             $user = $this->userModel->findById($userId);
             if (!$user) {
-                return ['success' => false, 'error' => '用户不存在'];
+                return ['success' => false, 'error' => 'User not found'];
             }
             $username = $user['username'];
             // Sanitize username to prevent path traversal
             if (!preg_match('/^[a-zA-Z0-9_\-]+$/', $username)) {
-                return ['success' => false, 'error' => '用户名包含非法字符'];
+                return ['success' => false, 'error' => 'Invalid username'];
             }
             
-            // Check Quota
+            // Check user storage quota.
             $tempSize = @filesize($filePath);
             if ($tempSize !== false) {
-                 $quotaCheck = $this->userModel->checkQuota($userId, $tempSize);
+                 $quotaCheck = $this->checkStorageQuota($userId, $tempSize);
                  if (!$quotaCheck['allowed']) {
                       return ['success' => false, 'error' => $quotaCheck['reason']];
                  }
             }
             
-            // 验证MIME类型
+            // 妤犲矁鐦塎IME缁鐎?
             $mime = $this->detectMimeType($filePath, $originalName, $mimeFromHttp);
             if (!in_array($mime, self::ALLOWED_MIMES)) {
-                Logger::error('不支持的文件类型: ' . $mime);
-                return ['success' => false, 'error' => '不支持的文件类型: ' . $mime, 'details' => $mime];
+                Logger::error('娑撳秵鏁幐浣烘畱閺傚洣娆㈢猾璇茬�? ' . $mime);
+                return ['success' => false, 'error' => '娑撳秵鏁幐浣烘畱閺傚洣娆㈢猾璇茬�? ' . $mime, 'details' => $mime];
             }
 
-            // Strip EXIF metadata to protect privacy
-            $this->stripExif($filePath, $mime);
+            // Skip server-side rewrite when the browser already uploaded WebP.
+            if (!($clientCompressed && $mime === 'image/webp')) {
+                $this->stripExif($filePath, $mime);
+            }
             
-            // 获取图片信息
+            // 閼惧嘲褰囬崶鍓у娣団剝浼?
             $imageInfo = @getimagesize($filePath);
             if (!$imageInfo) {
-                return ['success' => false, 'error' => '图片无效'];
+            return ['success' => false, 'error' => 'Failed to extract ZIP entry'];
             }
             
             $width = $imageInfo[0];
             $height = $imageInfo[1];
             
-            // 确定类型（PC/Mobile）
+            // 绾喖鐣剧猾璇茬€烽敍鍦�?Mobile�?
             $type = $manualType && in_array($manualType, ['pc', 'mobile']) 
                 ? $manualType 
                 : (($width > $height) ? 'pc' : 'mobile');
             
-            // 转换为WebP
+            // 鏉烆剚宕叉稉绡bP
             $tempWebP = tempnam(sys_get_temp_dir(), 'webp_');
-            
-            if ($mime === 'image/webp') {
-                // WebP文件直接复制
+            $sourceWebPPath = null;
+
+            if ($clientCompressed && $mime === 'image/webp') {
+                $sourceWebPPath = $filePath;
+                @unlink($tempWebP);
+                $tempWebP = $filePath;
+            } elseif ($mime === 'image/webp') {
+                // WebP閺傚洣娆㈤惄瀛樺复婢跺秴�?
                 if (!LowMemoryImageProcessor::streamCopy($filePath, $tempWebP)) {
                     @unlink($tempWebP);
-                    Logger::error('WebP文件复制失败: ' . $originalName);
-                    return ['success' => false, 'error' => 'WebP文件处理失败'];
+                    Logger::error('WebP閺傚洣娆㈡径宥呭煑婢惰精�? ' . $originalName);
+                    return ['success' => false, 'error' => 'WebP copy failed'];
                 }
             } else {
                 if (!$this->convertToWebP($filePath, $tempWebP, $mime)) {
                     @unlink($tempWebP);
-                    Logger::error('WebP转换失败: ' . $originalName);
-                    return ['success' => false, 'error' => '转换失败'];
+                    Logger::error('WebP鏉烆剚宕叉径杈Е: ' . $originalName);
+                    return ['success' => false, 'error' => 'WebP conversion failed'];
                 }
             }
             
-            // 验证WebP文件
+            // 妤犲矁鐦塛ebP閺傚洣娆?
             if (!file_exists($tempWebP)) {
                 @unlink($tempWebP);
-                Logger::error('WebP文件不存在: ' . $originalName);
-                return ['success' => false, 'error' => '转换失败：生成的文件不存在'];
+                Logger::error('WebP閺傚洣娆㈡稉宥呯摠閸? ' . $originalName);
+                return ['success' => false, 'error' => 'WebP output is invalid'];
             }
             
             $webpSize = @filesize($tempWebP);
             if ($webpSize === false || $webpSize === 0) {
                 @unlink($tempWebP);
-                Logger::error('WebP文件为空或无法获取大小: ' . $originalName);
-                return ['success' => false, 'error' => '转换失败：生成的文件为空'];
+                Logger::error('WebP閺傚洣娆㈡稉铏光敄閹存牗妫ゅ▔鏇″箯閸欐牕銇囩亸? ' . $originalName);
+                return ['success' => false, 'error' => 'WebP output is invalid'];
             }
             
-            // 智能压缩（客户端已压缩的跳过，节省服务器资源）
+            // 閺呴缚鍏橀崢瀣級閿涘牆顓归幋椋庮伂瀹告彃甯囩紓鈺冩畱鐠哄疇绻冮敍宀冨Ν閻焦婀囬崝鈥虫珤鐠у嫭绨�?
             $fileSize = $webpSize;
             $skipCompress = $clientCompressed;
             $queueCompress = false;
             
             if ($skipCompress) {
-                Logger::info("跳过服务器压缩（客户端已压缩）: " . round($fileSize/1024, 2) . "KB");
+                Logger::info("鐠哄疇绻冮張宥呭閸ｃ劌甯囩紓鈺嬬礄鐎广垺鍩涚粩顖氬嚒閸樺缂夐�? " . round($fileSize/1024, 2) . "KB");
             } elseif ($fileSize > self::QUEUE_COMPRESS_THRESHOLD) {
                 $queueCompress = true;
-                Logger::info("大文件延迟压缩: " . round($fileSize/1024, 2) . "KB");
+                Logger::info("婢堆勬瀮娴犺泛娆㈡潻鐔峰竾�? " . round($fileSize/1024, 2) . "KB");
             } else {
                 $compressResult = $this->compressor->smartCompress($tempWebP);
                 if ($compressResult['success']) {
-                    Logger::info("压缩成功: " . ($compressResult['original_size'] ?? '?') . "KB -> " . ($compressResult['new_size'] ?? '?') . "KB");
+                    Logger::info("閸樺缂夐幋鎰�? " . ($compressResult['original_size'] ?? '?') . "KB -> " . ($compressResult['new_size'] ?? '?') . "KB");
                 }
             }
             
-            // 计算哈希（使用流式计算，低内存）
+            // 鐠侊紕鐣婚崫鍫濈瑖閿涘牅濞囬悽銊︾ウ瀵繗顓哥粻妤嬬礉娴ｅ骸鍞寸€涙﹫绱?
             $hash = LowMemoryImageProcessor::streamHash($tempWebP);
             if (empty($hash) || $hash === self::EMPTY_FILE_HASH) {
                 @unlink($tempWebP);
-                Logger::error('计算hash失败或文件为空: ' . $originalName . ', hash: ' . $hash);
-                return ['success' => false, 'error' => '文件内容无效'];
+                Logger::error('Invalid image hash: ' . $originalName . ', hash: ' . $hash);
+                return ['success' => false, 'error' => 'Invalid image hash'];
             }
             
-            // 检查去重
+            // 濡偓閺屻儱骞撻�?
             $existing = $this->imageModel->findByHash($hash);
             if ($existing) {
                 @unlink($tempWebP);
-                Logger::info("图片已存在: $hash");
+                Logger::info("Duplicate image skipped: " . $hash);
                 return [
                     'success' => true,
                     'hash' => $hash,
                     'url' => $this->getServedPath($username, $existing['type'], $hash, $existing['mime_type']),
-                    'message' => '图片已存在'
+                    'message' => 'Duplicate image'
                 ];
             }
             
-            // 准备上传目录
+            // 閸戝棗顦稉濠佺炊閻╊喖�?
             $relUploadDir = $username . '/' . $type;
             
             $keepOriginal = (int)($user['keep_original'] ?? 0);
             $origRelPath = null;
             
-            // 保存原图逻辑
+            // 娣囨繂鐡ㄩ崢鐔锋禈闁槒�?
             if ($keepOriginal) {
                 $ext = self::MIME_TO_EXT[$mime] ?? 'bin';
                 $origFilename = $hash . '.' . $ext;
                 $origRelPath = $relUploadDir . '/' . $origFilename;
                 
-                // 流式上传原图，避免大文件全量读入内存
+                // 濞翠礁绱℃稉濠佺炊閸樼喎娴橀敍宀勪缉閸忓秴銇囬弬鍥︽閸忋劑鍣虹拠璇插弳閸愬懎鐡?
                 $origStream = fopen($filePath, 'rb');
                 if ($origStream) {
                     try {
                         $this->storage->putStream($origRelPath, $origStream);
                     } catch (\Throwable $e) {
-                        Logger::error("保存原图失败: $origRelPath - " . $e->getMessage());
+                        Logger::error("娣囨繂鐡ㄩ崢鐔锋禈婢惰精�? $origRelPath - " . $e->getMessage());
                     } finally {
                         fclose($origStream);
                     }
@@ -709,56 +722,58 @@ class ImageUploader
             
             $targetWebpRel = $relUploadDir . '/' . $hash . '.webp';
             
-            // 流式上传 WebP，避免大文件全量读入内存
-            $webpStream = fopen($tempWebP, 'rb');
-            if (!$webpStream) {
-                @unlink($tempWebP);
-                Logger::error("无法打开 WebP 临时文件: $tempWebP");
-                return ['success' => false, 'error' => '保存文件失败'];
-            }
             try {
-                $this->storage->putStream($targetWebpRel, $webpStream);
+                $this->storage->putFile($targetWebpRel, $tempWebP);
             } catch (\Throwable $e) {
+                if ($sourceWebPPath === null) {
+                    @unlink($tempWebP);
+                }
+                Logger::error("娣囨繂鐡?WebP 閸掓澘鐡ㄩ崒銊ャ亼鐠? $targetWebpRel - " . $e->getMessage());
+                return ['success' => false, 'error' => 'Failed to store image'];
+            }
+
+            // Validate stored WebP size.
+            $finalSize = $this->storage->size($targetWebpRel);
+            if ($finalSize === false && file_exists($tempWebP)) {
+                $finalSize = @filesize($tempWebP);
+            }
+            if ($finalSize === false || $finalSize <= 0) {
+                Logger::error("閺冪姵纭堕懢宄板絿閺堚偓�?WebP 婢堆冪毈: $targetWebpRel");
+                return ['success' => false, 'error' => 'Failed to store image'];
+            }
+            if ($sourceWebPPath === null && is_file($tempWebP)) {
                 @unlink($tempWebP);
-                Logger::error("保存 WebP 到存储失败: $targetWebpRel - " . $e->getMessage());
-                return ['success' => false, 'error' => '保存文件失败'];
-            } finally {
-                fclose($webpStream);
             }
             
-            // 最终大小
-            $finalSize = filesize($tempWebP);
-            @unlink($tempWebP);
-            
-            // 数据库操作使用事务保护（配额更新 + 图片记录必须原子性）
+            // 閺佺増宓佹惔鎾存惙娴ｆ粈濞囬悽銊ょ皑閸斺€茬箽閹躲倧绱欓柊宥夘杺閺囧瓨�?+ 閸ュ墽澧栫拋鏉跨秿韫囧懘銆忛崢鐔风摍閹嶇礆
             $db = \App\Core\Database::getInstance()->getConnection();
             $db->beginTransaction();
             try {
                 // Update Quota
                 $this->userModel->updateStorageUsed($userId, $finalSize);
                 
-                // 保存到数据库
+                // 娣囨繂鐡ㄩ崚鐗堟殶閹诡喖�?
                 $this->imageModel->create($userId, $type, $hash, $originalName, $mime, $finalSize, $width, $height, $categoryId);
                 
                 $db->commit();
             } catch (\Throwable $e) {
                 $db->rollBack();
-                // 回滚文件：尝试删除已上传的存储文件
+                // 閸ョ偞绮撮弬鍥︽閿涙艾鐨剧拠鏇炲灩闂勩倕鍑℃稉濠佺炊閻ㄥ嫬鐡ㄩ崒銊︽瀮娴?
                 try {
                     $this->storage->delete($targetWebpRel);
                 } catch (\Throwable $ignored) {
-                    Logger::warning('事务回滚后清理存储文件失败: ' . $targetWebpRel);
+                    Logger::warning('娴滃濮熼崶鐐寸泊閸氬孩绔婚悶鍡楃摠閸屻劍鏋冩禒璺恒亼鐠? ' . $targetWebpRel);
                 }
-                // 回滚原图文件（如有）
+                // 閸ョ偞绮撮崢鐔锋禈閺傚洣娆㈤敍鍫濐洤閺堝�?
                 if ($origRelPath !== null) {
                     try {
                         $this->storage->delete($origRelPath);
                     } catch (\Throwable $ignored) {
-                        Logger::warning('事务回滚后清理原图文件失败: ' . $origRelPath);
+                        Logger::warning('娴滃濮熼崶鐐寸泊閸氬孩绔婚悶鍡楀斧閸ョ偓鏋冩禒璺恒亼�? ' . $origRelPath);
                     }
                 }
-                Logger::error('上传事务失败: ' . $e->getMessage());
-                return ['success' => false, 'error' => '保存失败'];
+                Logger::error('娑撳﹣绱舵禍瀣婢惰精�? ' . $e->getMessage());
+                return ['success' => false, 'error' => '娣囨繂鐡ㄦ径杈Е'];
             }
             
             // Update metadata for original if needed
@@ -788,8 +803,8 @@ class ImageUploader
             ];
             
         } catch (\Throwable $e) {
-            Logger::error('处理图片文件失败: ' . $e->getMessage());
-            return ['success' => false, 'error' => '处理失败', 'details' => $e->getMessage()];
+            Logger::error('婢跺嫮鎮婇崶鍓у閺傚洣娆㈡径杈Е: ' . $e->getMessage());
+            return ['success' => false, 'error' => '婢跺嫮鎮婃径杈Е', 'details' => $e->getMessage()];
         }
     }
     
@@ -813,10 +828,10 @@ class ImageUploader
                 $img->writeImage($filePath);
                 $img->clear();
                 $img->destroy();
-                Logger::info("Imagick清除EXIF成功: $filePath");
+                Logger::info("Imagick濞撳懘娅嶦XIF閹存劕濮? $filePath");
                 return;
                } catch (\Throwable $e) {
-                Logger::warning("Imagick清除EXIF失败: " . $e->getMessage());
+                Logger::warning("Imagick濞撳懘娅嶦XIF婢惰精瑙? " . $e->getMessage());
             }
         }
         
@@ -858,21 +873,21 @@ class ImageUploader
                             break;
                     }
                     unset($img);
-                    Logger::info("GD清除EXIF成功: $filePath");
+                    Logger::info("GD濞撳懘娅嶦XIF閹存劕濮? $filePath");
                 }
                } catch (\Throwable $e) {
-                Logger::warning("GD清除EXIF失败: " . $e->getMessage());
+                Logger::warning("GD濞撳懘娅嶦XIF婢惰精瑙? " . $e->getMessage());
             }
         }
     }
 
     /**
-     * 检测MIME类型（不依赖finfo扩展）
+     * 濡偓濞村┍IME缁鐎烽敍鍫滅瑝娓氭繆绂唂info閹碘晛鐫嶉敍?
      * 
-     * @param string $filePath 文件路径
-     * @param string $originalName 原始文件名
-     * @param string|null $mimeFromHttp HTTP头中的MIME类型
-     * @return string MIME类型
+     * @param string $filePath 閺傚洣娆㈢捄顖氱�?
+     * @param string $originalName 閸樼喎顫愰弬鍥︽閸?
+     * @param string|null $mimeFromHttp HTTP婢剁繝鑵戦惃鍑狪ME缁鐎?
+     * @return string MIME缁鐎?
      */
     private function detectMimeType(string $filePath, string $originalName, ?string $mimeFromHttp = null): string
     {
@@ -880,20 +895,20 @@ class ImageUploader
     }
 
     /**
-     * 下载URL到临时文件
+     * 娑撳娴嘦RL閸掗澶嶉弮鑸垫瀮娴?
      * 
-     * 使用cURL下载远程图片，支持：
-     * - 进度跟踪
-     * - 大小限制
-     * - 超时控制
-     * - SSL验证
-     * - 自动重定向
+     * 娴ｈ法鏁URL娑撳娴囨潻婊呪柤閸ュ墽澧栭敍灞炬暜閹镐緤绱?
+     * - 鏉╂稑瀹崇捄鐔婚嚋
+     * - 婢堆冪毈闂勬劕鍩?
+     * - 鐡掑懏妞傞幒褍鍩?
+     * - SSL妤犲矁鐦?
+     * - 閼奉亜濮╅柌宥呯暰閸?
      * 
-     * @param string $url 图片URL
-     * @param string $taskId 任务ID，用于跟踪进度
-     * @return array 下载结果，包含临时文件路径、原始文件名、MIME类型
+     * @param string $url 閸ュ墽澧朥RL
+     * @param string $taskId 娴犺濮烮D閿涘瞼鏁ゆ禍搴ょ闊亣绻樻惔?
+     * @return array 娑撳娴囩紒鎾寸亯閿涘苯瀵橀崥顐″閺冭埖鏋冩禒鎯扮熅瀵板嫨鈧礁甯慨瀣瀮娴犺泛鎮曢妴涓甀ME缁鐎?
      */
-    private function downloadUrlToTemp(string $url, string $taskId): array
+    private function downloadUrlToTemp(string $url, string $taskId, ?string $resolvedIp = null): array
     {
         $progressFile = sys_get_temp_dir() . '/dl_progress_' . $taskId . '.json';
         
@@ -901,11 +916,21 @@ class ImageUploader
             $tmpFile = tempnam(sys_get_temp_dir(), 'url_');
             $fp = @fopen($tmpFile, 'wb');
             if (!$fp) {
-                return ['success' => false, 'error' => '无法创建临时文件'];
+                return ['success' => false, 'error' => '閺冪姵纭堕崚娑樼紦娑撳瓨妞傞弬鍥︽'];
             }
             
+            if (!function_exists('curl_init')) {
+                return ['success' => false, 'error' => 'cURL extension is required for safe remote URL downloads'];
+            }
+
             $ch = curl_init($url);
-            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+            // DNS rebinding 闂冨弶濮㈤敍姘祼鐎规俺袙閺嬫劕鍩岄�?IP閿涘矂妲诲銏ｎ嚞濮瑰倹妞?DNS 閸欐ɑ娲块幐鍥ф倻閸愬懐�?
+            if ($resolvedIp) {
+                $urlParts = parse_url($url);
+                $port = $urlParts['port'] ?? (($urlParts['scheme'] ?? 'https') === 'https' ? 443 : 80);
+                curl_setopt($ch, CURLOPT_RESOLVE, [$urlParts['host'] . ':' . $port . ':' . $resolvedIp]);
+            }
+            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
             curl_setopt($ch, CURLOPT_TIMEOUT, 120);
             curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
@@ -968,23 +993,23 @@ class ImageUploader
             
             if ($downloaded > $maxSize) {
                 @unlink($tmpFile);
-                return ['success' => false, 'error' => '文件超过大小限制'];
+                return ['success' => false, 'error' => 'Downloaded file is too large'];
             }
             
             if (!file_exists($tmpFile)) {
                 @unlink($tmpFile);
-                Logger::error("downloadFromUrl: 下载文件不存在 $url");
-                return ['success' => false, 'error' => '下载失败'];
+                Logger::error("downloadFromUrl: 娑撳娴囬弬鍥︽娑撳秴鐡ㄩ�?$url");
+                return ['success' => false, 'error' => 'Download failed'];
             }
             
             $tmpSize = @filesize($tmpFile);
             if ($tmpSize === false || $tmpSize === 0) {
                 @unlink($tmpFile);
-                Logger::error("downloadFromUrl: 下载内容为空 $url");
-                return ['success' => false, 'error' => '下载内容为空'];
+                Logger::error("downloadFromUrl: 娑撳娴囬崘鍛啇娑撹櫣�?$url");
+                return ['success' => false, 'error' => 'Downloaded file is invalid'];
             }
             
-            // 更新进度
+            // 閺囧瓨鏌婃潻娑樺�?
             @file_put_contents($progressFile, json_encode([
                 'status' => 'complete',
                 'downloaded' => $downloaded,
@@ -1004,84 +1029,45 @@ class ImageUploader
     }
 
     /**
-     * 检查远程URL是否安全
+     * 濡偓閺屻儴绻欑粙濠綬L閺勵垰鎯佺€瑰�?
      * 
-     * 安全检查：
-     * 1. URL格式验证
-     * 2. 协议检查（仅允许http/https）
-     * 3. IP地址检查（禁止内网IP）
-     * 4. DNS解析检查（禁止解析到内网IP）
+     * 鐎瑰鍙忓Λ鈧弻銉�?
+     * 1. URL閺嶇厧绱℃宀冪槈
+     * 2. 閸楀繗顔呭Λ鈧弻銉礄娴犲懎鍘戠拋绔搕tp/https�?
+     * 3. IP閸︽澘娼冨Λ鈧弻銉礄缁備焦顒涢崘鍛秹IP�?
+     * 4. DNS鐟欙絾鐎藉Λ鈧弻銉礄缁備焦顒涚憴锝嗙€介崚鏉垮敶缂冩厲P�?
      * 
-     * @param string $url URL地址
-     * @return bool 是否安全
+     * @param string $url URL閸︽澘娼?
+     * @return bool 閺勵垰鎯佺€瑰�?
      */
-    private function isSafeRemoteUrl(string $url): bool
-    {
-        $parts = parse_url($url);
-        if (!$parts || empty($parts['scheme']) || empty($parts['host'])) {
-            return false;
-        }
-        $scheme = strtolower($parts['scheme']);
-        if (!in_array($scheme, ['http', 'https'], true)) {
-            return false;
-        }
-        $host = $parts['host'];
-        if (filter_var($host, FILTER_VALIDATE_IP)) {
-            return $this->isPublicIp($host);
-        }
-        $records = [];
-        if (function_exists('dns_get_record')) {
-            $records = @dns_get_record($host, DNS_A + DNS_AAAA) ?: [];
-        }
-        if (!$records) {
-            $ipv4 = @gethostbyname($host);
-            if ($ipv4 && $ipv4 !== $host) {
-                $records = [['ip' => $ipv4]];
-            }
-        }
-        if (!$records) {
-            return false;
-        }
-        foreach ($records as $rec) {
-            $ip = $rec['ip'] ?? $rec['ipv6'] ?? null;
-            if ($ip && !$this->isPublicIp($ip)) {
-                return false;
-            }
-        }
-        return true;
-    }
 
     /**
-     * 检查IP是否为公网IP
+     * 濡偓閺岊檹P閺勵垰鎯佹稉鍝勫彆缂冩厲P
      * 
-     * 排除：
-     * - 私有IP（10.x.x.x, 172.16-31.x.x, 192.168.x.x）
-     * - 保留IP（127.x.x.x, 0.0.0.0等）
+     * 閹烘帡娅庨敍?
+     * - 缁変焦婀両P�?0.x.x.x, 172.16-31.x.x, 192.168.x.x�?
+     * - 娣囨繄鏆€IP�?27.x.x.x, 0.0.0.0缁涘�?
      * 
-     * @param string $ip IP地址
-     * @return bool 是否为公网IP
+     * @param string $ip IP閸︽澘娼?
+     * @return bool 閺勵垰鎯佹稉鍝勫彆缂冩厲P
      */
-    private function isPublicIp(string $ip): bool
-    {
-        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
-    }
     
     /**
-     * 转换为WebP格式
+     * 鏉烆剚宕叉稉绡bP閺嶇厧绱?
      * 
-     * 转换策略（按优先级）：
-     * 1. WebP文件直接复制（如果小于300KB）
-     * 2. 大文件优先使用cwebp命令行（不占用PHP内存）
-     * 3. 小文件使用GD库
-     * 4. 使用Imagick
-     * 5. 最后尝试cwebp命令行
+     * 鏉烆剚宕茬粵鏍殣閿涘牊瀵滄导妯哄帥缁狙嶇礆�?
+     * 1. WebP閺傚洣娆㈤惄瀛樺复婢跺秴鍩楅敍鍫濐洤閺嬫粌鐨禍?00KB�?
+     * 2. 婢堆勬瀮娴犳湹绱崗鍫滃▏閻⑩暉webp閸涙垝鎶ょ悰宀嬬礄娑撳秴宕伴悽鈮扝P閸愬懎鐡ㄩ敍?
+     * 3. 鐏忓繑鏋冩禒鏈靛▏閻⑩剠D�?
+     * 4. 娴ｈ法鏁magick
+     * 5. 閺堚偓閸氬骸鐨剧拠鏄獁ebp閸涙垝鎶ょ悰?
      * 
-     * 目标：生成小于300KB的WebP文件
+     * 閻╊喗鐖ｉ敍姘辨晸閹存劕鐨�?00KB閻ㄥ垑ebP閺傚洣娆?
      * 
-     * @param string $source 源文件路径
-     * @param string $destination 目标文件路径
-     * @param string $mime 源文件MIME类型
-     * @return bool 是否成功
+     * @param string $source 濠ф劖鏋冩禒鎯扮熅�?
+     * @param string $destination 閻╊喗鐖ｉ弬鍥︽鐠侯垰�?
+     * @param string $mime 濠ф劖鏋冩禒绂ME缁鐎?
+     * @return bool 閺勵垰鎯侀幋鎰�?
      */
     public function convertToWebP(string $source, string $destination, string $mime): bool
     {
@@ -1095,48 +1081,40 @@ class ImageUploader
             return ($size !== false && $size <= $maxSize);
         };
         
-        // WebP文件直接复制
+        // WebP閺傚洣娆㈤惄瀛樺复婢跺秴�?
         if ($mime === 'image/webp') {
             $srcSize = @filesize($source);
-            if ($srcSize <= $maxSize) {
-                if ($source !== $destination) {
-                    return LowMemoryImageProcessor::streamCopy($source, $destination);
-                }
+            if ($source !== $destination) {
+                return LowMemoryImageProcessor::streamCopy($source, $destination);
+            }
+            return true;
+        }
+        
+        // 濡偓閺屻儲鏋冩禒璺恒亣鐏忓骏绱濇径褎鏋冩禒鏈电喘閸忓牅濞囬悽銊ユ嚒娴犮倛顢戝銉ュ徔閿涘牅绗夐崡鐘垫暏PHP閸愬懎鐡ㄩ敍?
+        $fileSize = @filesize($source) ?: 0;
+        $useCli = ($fileSize > 2 * 1024 * 1024); // 2MB娴犮儰绗傛导妯哄帥閻⑩€揕I
+        
+        // 娴兼ê鍘涚亸婵婄槸cwebp閸涙垝鎶ょ悰宀嬬礄娑撳秴宕伴悽鈮扝P閸愬懎鐡ㄩ敍?
+        if ($useCli && $this->compressor->isExecAvailable()) {
+            if ($this->runCwebpToSize($source, $destination, $maxSize, 35, 82, 3)) {
+                Logger::info('cwebp conversion succeeded (target-size search)');
+                return true;
+            }
+            if ($this->runCwebpQualitySteps($source, $destination, [80, 65, 50, 40], 3, $checkSize)) {
                 return true;
             }
         }
         
-        // 检查文件大小，大文件优先使用命令行工具（不占用PHP内存）
-        $fileSize = @filesize($source) ?: 0;
-        $useCli = ($fileSize > 2 * 1024 * 1024); // 2MB以上优先用CLI
-        
-        // 优先尝试cwebp命令行（不占用PHP内存）
-        if ($useCli && $this->compressor->isExecAvailable()) {
-            $cwebp = $this->getCwebpPath();
-            if ($cwebp) {
-                foreach ([80, 65, 50, 40] as $q) {
-                    $cmd = $cwebp . ' -q ' . $q . ' -m 4 -mt ' . escapeshellarg($source) . ' -o ' . escapeshellarg($destination) . ' 2>&1';
-                    $out = [];
-                    $code = 0;
-                    @exec($cmd, $out, $code);
-                    if ($code === 0 && $checkSize($destination)) {
-                        Logger::info("cwebp转换成功 (quality=$q, CLI优先)");
-                        return true;
-                    }
-                }
-            }
-        }
-        
-        // 检查是否可以安全使用GD处理
+        // 濡偓閺屻儲妲搁崥锕€褰叉禒銉ョ暔閸忋劋濞囬悽鈩匘婢跺嫮�?
         $canUseGd = false;
         if (extension_loaded('gd')) {
             $infoMeta = @getimagesize($source);
             $pixels = $infoMeta ? ($infoMeta[0] * $infoMeta[1]) : 0;
-            // 降低像素限制以保护内存
+            // 闂勫秳缍嗛崓蹇曠闂勬劕鍩楁禒銉ょ箽閹躲倕鍞寸€?
             $canUseGd = ($pixels > 0 && $pixels <= 8000000 && $fileSize <= 10 * 1024 * 1024);
         }
         
-        // 尝试GD（小文件）
+        // 鐏忔繆鐦疓D閿涘牆鐨弬鍥︽閿?
         if ($canUseGd) {
             $image = null;
             try {
@@ -1167,13 +1145,13 @@ class ImageUploader
                         @imagewebp($image, $destination, $q);
                         if ($checkSize($destination)) {
                             unset($image);
-                            gc_collect_cycles(); // 强制垃圾回收
-                            Logger::info("GD转换成功 (quality=$q)");
+                            gc_collect_cycles(); // 瀵搫鍩楅崹鍐ㄦ簢閸ョ偞�?
+                            Logger::info("GD鏉烆剚宕查幋鎰�?(quality=$q)");
                             return true;
                         }
                     }
                     
-                    // 尝试缩小尺寸
+                    // 鐏忔繆鐦紓鈺佺毈鐏忓搫�?
                     $w = imagesx($image);
                     $h = imagesy($image);
                     foreach ([1920, 1280, 800] as $targetW) {
@@ -1186,7 +1164,7 @@ class ImageUploader
                                 if ($checkSize($destination)) {
                                     unset($image);
                                     gc_collect_cycles();
-                                    Logger::info("GD转换成功 (缩放=$targetW)");
+                                    Logger::info("GD鏉烆剚宕查幋鎰�?(缂傗晜鏂?$targetW)");
                                     return true;
                                 }
                             }
@@ -1198,11 +1176,11 @@ class ImageUploader
             } catch (\Throwable $e) {
                 if (isset($image)) unset($image);
                 gc_collect_cycles();
-                Logger::error('GD转换失败: ' . $e->getMessage());
+                Logger::error('GD鏉烆剚宕叉径杈Е: ' . $e->getMessage());
             }
         }
         
-        // 尝试Imagick（如果可用）
+        // 鐏忔繆鐦疘magick閿涘牆顩ч弸婊冨讲閻㈩煉绱?
         if (extension_loaded('imagick') && class_exists('\\Imagick')) {
             try {
                 $im = new \Imagick($source);
@@ -1213,51 +1191,45 @@ class ImageUploader
                 $im->destroy();
                 gc_collect_cycles();
                 if ($ok && file_exists($destination)) {
-                    Logger::info("Imagick转换成功");
+                    Logger::info('Imagick conversion succeeded');
                     return true;
                 }
             } catch (\Throwable $e) {
                 gc_collect_cycles();
-                Logger::error('Imagick 转换失败: ' . $e->getMessage());
+                Logger::error('Imagick 鏉烆剚宕叉径杈Е: ' . $e->getMessage());
             }
         }
         
-        // 最后尝试cwebp命令行（如果之前没用过）
+        // 閺堚偓閸氬骸鐨剧拠鏄獁ebp閸涙垝鎶ょ悰宀嬬礄婵″倹鐏夋稊瀣濞岋紕鏁ゆ潻鍥风礆
         if (!$useCli && $this->compressor->isExecAvailable()) {
-            $cwebp = $this->getCwebpPath();
-            if ($cwebp) {
-                foreach ([80, 65, 50, 40] as $q) {
-                    $cmd = $cwebp . ' -q ' . $q . ' -m 6 -mt -sharp_yuv ' . escapeshellarg($source) . ' -o ' . escapeshellarg($destination);
-                    $out = [];
-                    $code = 0;
-                    @\exec($cmd, $out, $code);
-                    if ($code === 0 && $checkSize($destination)) {
-                        Logger::info("cwebp转换成功 (quality=$q)");
-                        return true;
-                    }
-                }
+            if ($this->runCwebpToSize($source, $destination, $maxSize, 35, 82, 3)) {
+                Logger::info('cwebp conversion succeeded (target-size search)');
+                return true;
+            }
+            if ($this->runCwebpQualitySteps($source, $destination, [80, 65, 50, 40], 3, $checkSize)) {
+                return true;
             }
         }
         
         $res = file_exists($destination);
         if (!$res) {
-            Logger::error("convertToWebP: 所有转换策略均失败 $source ($mime)");
+            Logger::error("convertToWebP: 閹碘偓閺堝娴嗛幑銏㈢摜閻ｃ儱娼庢径杈Е $source ($mime)");
         }
         return $res;
     }
 
     /**
-     * 生成缩略图
+     * 閻㈢喐鍨氱紓鈺冩殣閸?
      * 
-     * 生成策略（按优先级）：
-     * 1. 使用Imagick（质量最好）
-     * 2. 使用GD库
-     * 3. 使用cwebp命令行
+     * 閻㈢喐鍨氱粵鏍殣閿涘牊瀵滄导妯哄帥缁狙嶇礆�?
+     * 1. 娴ｈ法鏁magick閿涘牐宸濋柌蹇旀付婵傛枻�?
+     * 2. 娴ｈ法鏁D�?
+     * 3. 娴ｈ法鏁webp閸涙垝鎶ょ悰?
      * 
-     * @param string $source 源文件路径
-     * @param string $destination 目标文件路径
-     * @param int $maxWidth 最大宽度，默认300px
-     * @return bool 是否成功
+     * @param string $source 濠ф劖鏋冩禒鎯扮熅�?
+     * @param string $destination 閻╊喗鐖ｉ弬鍥︽鐠侯垰�?
+     * @param int $maxWidth 閺堚偓婢堆冾啍鎼达讣绱濇妯款�?00px
+     * @return bool 閺勵垰鎯侀幋鎰�?
      */
     public function generateThumbnail(string $source, string $destination, int $maxWidth = 300): bool
     {
@@ -1265,8 +1237,24 @@ class ImageUploader
         $wOrig = $info ? $info[0] : 0;
         $hOrig = $info ? $info[1] : 0;
         $srcMime = $info['mime'] ?? '';
+
+        if ($wOrig > 0 && $hOrig > 0 && $this->compressor->isExecAvailable()) {
+            $cwebp = $this->getCwebpPath();
+            $cmd = $cwebp . ' -quiet -q 58 -m 2 -resize ' . (int)$maxWidth . ' 0 '
+                . escapeshellarg($source) . ' -o ' . escapeshellarg($destination) . ' 2>&1';
+            $out = [];
+            $code = 0;
+            @\exec($cmd, $out, $code);
+            if ($code === 0 && file_exists($destination)) {
+                clearstatcache(true, $destination);
+                $thumbSize = @filesize($destination);
+                if ($thumbSize !== false && $thumbSize > 0) {
+                    return true;
+                }
+            }
+        }
         
-        // 尝试Imagick
+        // 鐏忔繆鐦疘magick
         if (class_exists('\\Imagick')) {
             try {
                 $im = new \Imagick($source);
@@ -1304,11 +1292,11 @@ class ImageUploader
                     if ($ok && file_exists($destination)) return true;
                 }
             } catch (\Throwable $e) {
-                Logger::error('Imagick缩略图生成失败: ' . $e->getMessage());
+                Logger::error('Imagick缂傗晝鏆愰崶鍓ф晸閹存劕銇戠拹? ' . $e->getMessage());
             }
         }
         
-        // 尝试GD
+        // 鐏忔繆鐦疓D
         if (extension_loaded('gd')) {
             try {
                 $image = null;
@@ -1345,36 +1333,27 @@ class ImageUploader
                     if ($ok && file_exists($destination)) return true;
                 }
             } catch (\Throwable $e) {
-                Logger::error('GD缩略图生成失败: ' . $e->getMessage());
+                Logger::error('GD缂傗晝鏆愰崶鍓ф晸閹存劕銇戠拹? ' . $e->getMessage());
             }
         }
         
-        // 尝试cwebp命令行
-        if ($this->compressor->isExecAvailable()) {
-            $cwebp = $this->getCwebpPath();
-            $cmd = $cwebp . ' -q 60 -resize ' . $maxWidth . ' 0 ' . escapeshellarg($source) . ' -o ' . escapeshellarg($destination);
-            $out = [];
-            $code = 0;
-            @\exec($cmd, $out, $code);
-            if ($code === 0 && file_exists($destination)) return true;
-        }
-        
+        // 鐏忔繆鐦痗webp閸涙垝鎶ょ悰?
         return false;
     }
     
     /**
-     * 确保目录可写
+     * 绾喕绻氶惄顔肩秿閸欘垰�?
      * 
-     * 检查并创建目录，设置正确的权限
+     * 濡偓閺屻儱鑻熼崚娑樼紦閻╊喖缍嶉敍宀冾啎缂冾喗顒滅涵顔炬畱閺夊啴�?
      * 
-     * @param string $dir 目录路径
-     * @return bool 是否成功
+     * @param string $dir 閻╊喖缍嶇捄顖氱�?
+     * @return bool 閺勵垰鎯侀幋鎰�?
      */
     public function ensureDirectoryWritable(string $dir): bool
     {
         if (!is_dir($dir)) {
             if (!@mkdir($dir, 0755, true)) {
-                Logger::error("无法创建目录: $dir");
+                Logger::error("閺冪姵纭堕崚娑樼紦閻╊喖�? $dir");
                 return false;
             }
         }
@@ -1382,7 +1361,7 @@ class ImageUploader
         if (!is_writable($dir)) {
             @chmod($dir, 0755);
             if (!is_writable($dir)) {
-                Logger::error("目录不可写: $dir");
+                Logger::error("閻╊喖缍嶆稉宥呭讲閸? $dir");
                 return false;
             }
         }
@@ -1391,14 +1370,14 @@ class ImageUploader
     }
     
     /**
-     * 获取cwebp命令路径
+     * 閼惧嘲褰嘽webp閸涙垝鎶ょ捄顖氱�?
      * 
-     * 查找顺序：
+     * 閺屻儲澹樻い鍝勭碍閿?
      * 1. Windows: bin/cwebp.exe
-     * 2. Linux/Mac: bin/cwebp（需要可执行权限）
-     * 3. 系统PATH中的cwebp
+     * 2. Linux/Mac: bin/cwebp閿涘牓娓剁憰浣稿讲閹笛嗩攽閺夊啴妾洪�?
+     * 3. 缁崵绮篜ATH娑擃厾娈慶webp
      * 
-     * @return string cwebp命令路径
+     * @return string cwebp閸涙垝鎶ょ捄顖氱�?
      */
     private function getCwebpPath(): string
     {
@@ -1413,17 +1392,68 @@ class ImageUploader
         }
         return 'cwebp';
     }
+
+    private function runCwebpToSize(string $source, string $destination, int $targetSize, int $minQuality, int $maxQuality, int $method = 3): bool
+    {
+        $cwebp = $this->getCwebpPath();
+        $cmd = $cwebp
+            . ' -quiet -m ' . (int)$method
+            . ' -mt -pass 4'
+            . ' -size ' . (int)$targetSize
+            . ' -qrange ' . (int)$minQuality . ' ' . (int)$maxQuality
+            . ' ' . escapeshellarg($source)
+            . ' -o ' . escapeshellarg($destination)
+            . ' 2>&1';
+        $out = [];
+        $code = 0;
+        @\exec($cmd, $out, $code);
+
+        if ($code !== 0 || !file_exists($destination)) {
+            return false;
+        }
+
+        clearstatcache(true, $destination);
+        $size = @filesize($destination);
+        $ok = $size !== false && $size > 0 && $size <= $targetSize;
+        if (!$ok) {
+            @unlink($destination);
+        }
+        return $ok;
+    }
+
+    private function runCwebpQualitySteps(string $source, string $destination, array $qualities, int $method, callable $checkSize): bool
+    {
+        $cwebp = $this->getCwebpPath();
+        foreach ($qualities as $quality) {
+            $cmd = $cwebp
+                . ' -quiet -q ' . (int)$quality
+                . ' -m ' . (int)$method
+                . ' -mt ' . escapeshellarg($source)
+                . ' -o ' . escapeshellarg($destination)
+                . ' 2>&1';
+            $out = [];
+            $code = 0;
+            @\exec($cmd, $out, $code);
+            if ($code === 0 && $checkSize($destination)) {
+                Logger::info("cwebp conversion succeeded (quality=" . (int)$quality . ")");
+                return true;
+            }
+            @unlink($destination);
+        }
+
+        return false;
+    }
     
     /**
-     * 获取服务路径
+     * 閼惧嘲褰囬張宥呭鐠侯垰�?
      * 
-     * 生成图片的访问URL路径
+     * 閻㈢喐鍨氶崶鍓у閻ㄥ嫯顔栭梻鐢嶳L鐠侯垰绶?
      * 
-     * @param string $username 用户名
-     * @param string $type 类型（pc/mobile）
-     * @param string $hash 文件哈希
-     * @param string $mime MIME类型（未使用，保留用于扩展）
-     * @return string URL路径
+     * @param string $username 閻劍鍩涢崥?
+     * @param string $type 缁鐎烽敍鍧/mobile�?
+     * @param string $hash 閺傚洣娆㈤崫鍫濈�?
+     * @param string $mime MIME缁鐎烽敍鍫熸弓娴ｈ法鏁ら敍灞肩箽閻ｆ瑧鏁ゆ禍搴㈠⒖鐏炴洩�?
+     * @return string URL鐠侯垰绶?
      */
     private function getServedPath(string $username, string $type, string $hash, string $mime): string
     {

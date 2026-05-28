@@ -1,5 +1,5 @@
 /**
- * PicAPI Admin V2 - Security Hardening Module
+ * PicAPI Admin - Security Hardening Module
  * DOM integrity, clipboard protection, idle timeout, anti-automation, HTML sanitizer
  * Requirements: 11.7, 11.8, 11.9, 11.11, 11.12, 11.13, 11.14
  */
@@ -17,6 +17,7 @@
 		_domObserver: null,
 		_idleTimer: null,
 		_warningTimer: null,
+		_countdownInterval: null,
 		_apiCallTimestamps: [],
 		_idleTimeoutSeconds: 0,
 
@@ -107,6 +108,10 @@
 			const resetTimers = () => {
 				if (this._idleTimer) clearTimeout(this._idleTimer);
 				if (this._warningTimer) clearTimeout(this._warningTimer);
+				if (this._countdownInterval) {
+					clearInterval(this._countdownInterval);
+					this._countdownInterval = null;
+				}
 
 				// Hide warning if visible
 				const warningEl = document.getElementById('idle-warning');
@@ -294,10 +299,12 @@
 			warningEl.textContent = '会话即将过期，' + remaining + ' 秒后自动登出';
 			warningEl.style.display = 'flex';
 
-			const countdownInterval = setInterval(() => {
+			if (this._countdownInterval) clearInterval(this._countdownInterval);
+			this._countdownInterval = setInterval(() => {
 				remaining--;
 				if (remaining <= 0) {
-					clearInterval(countdownInterval);
+					clearInterval(this._countdownInterval);
+					this._countdownInterval = null;
 					return;
 				}
 				warningEl.textContent = '会话即将过期，' + remaining + ' 秒后自动登出';
@@ -310,7 +317,7 @@
 		 */
 		_performIdleLogout() {
 			console.warn('Idle timeout: logging out');
-			window.location.href = '/imgadmin/login?reason=idle';
+			window.location.href = '/login?reason=idle';
 		},
 
 		/**

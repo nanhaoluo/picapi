@@ -57,7 +57,7 @@ $catSlug = htmlspecialchars($category['slug'] ?? '');
                     $thumbPath = '/temp/' . $img['hash'] . '.webp';
                 ?>
                     <a class="img-card" href="/i/<?= htmlspecialchars($img['hash']) ?>" target="_blank">
-                        <img src="<?= $thumbPath ?>" alt="" loading="lazy" onerror="this.src='<?= $imgPath ?>'">
+                        <img src="<?= htmlspecialchars($thumbPath) ?>" data-fallback-src="<?= htmlspecialchars($imgPath) ?>" alt="" loading="lazy">
                         <div class="info"><?= htmlspecialchars($img['type']) ?> · <?= date('Y-m-d', strtotime($img['created_at'])) ?></div>
                     </a>
                 <?php endforeach; ?>
@@ -75,5 +75,16 @@ $catSlug = htmlspecialchars($category['slug'] ?? '');
             <?php endif; ?>
         <?php endif; ?>
     </div>
+    <script nonce="<?= \App\Core\SecurityMiddleware::getCspNonce() ?>">
+        document.querySelectorAll('img[data-fallback-src]').forEach(function(img) {
+            img.addEventListener('error', function() {
+                const fallback = img.dataset.fallbackSrc;
+                if (fallback && img.src !== fallback) {
+                    img.removeAttribute('data-fallback-src');
+                    img.src = fallback;
+                }
+            }, { once: true });
+        });
+    </script>
 </body>
 </html>

@@ -11,9 +11,10 @@ abstract class Model
 
     /**
      * 构造函数，初始化数据库连接
+     * @param \PDO|null $pdo 可选的 PDO 实例注入，便于测试
      */
-    public function __construct()
+    public function __construct(?\PDO $pdo = null)
     {
-        $this->db = Database::getInstance()->getConnection();
+        $this->db = $pdo ?? Database::getInstance()->getConnection();
     }
 }

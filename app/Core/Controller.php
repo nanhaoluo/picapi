@@ -82,7 +82,41 @@ class Controller
             Logger::error('API错误 ' . ($status) . ' ' . ($_SERVER['REQUEST_URI'] ?? '') . ' ' . (is_array($data) && isset($data['error']) ? $data['error'] : ''));
         }
         echo $payload;
-        exit;
+        return;
+    }
+
+    /**
+     * 发送成功的 JSON 响应
+     * @param mixed $data 附加数据
+     * @param string $message 成功信息
+     * @param int $status HTTP 状态码
+     */
+    protected function success($data = [], $message = 'success', $status = 200)
+    {
+        $response = ['status' => 'success', 'message' => $message];
+        if (!empty($data) || is_array($data)) {
+            if (is_array($data) && isset($data['data'])) {
+                $response = array_merge($response, $data);
+            } else {
+                $response['data'] = $data;
+            }
+        }
+        return $this->json($response, $status);
+    }
+
+    /**
+     * 发送失败的 JSON 响应
+     * @param string $message 错误信息
+     * @param int $status HTTP 状态码
+     * @param array $details 附加错误信息
+     */
+    protected function error($message = 'error', $status = 400, $details = [])
+    {
+        $response = ['status' => 'error', 'message' => $message];
+        if (!empty($details)) {
+            $response['details'] = $details;
+        }
+        return $this->json($response, $status);
     }
     
     /**

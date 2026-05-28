@@ -18,49 +18,20 @@ PicAPI.API = {
 	_AES_IV_BYTES: 12,
 
 	/**
-	 * Client-side AES-256-GCM encryption compatible with server decryptClientData
-	 * Generates a temporary key, encrypts data, returns {key, iv, data} in hex
+	 * Client-side AES-256-GCM encryption using the RSA-negotiated session key.
+	 * Returns {encrypted, iv, ciphertext, tag}; the AES key never leaves this session.
 	 * @param {Object} data - plaintext object to encrypt
 	 * @returns {Promise<Object|null>} {key: hex, iv: hex, data: hex} or null on failure
 	 * @private
 	 */
 	async _clientEncrypt(data) {
-		if (!window.crypto || !window.crypto.subtle) {
-			return null;
+		if (PicAPI.Crypto && PicAPI.Crypto.ensureReady) {
+			const ready = await PicAPI.Crypto.ensureReady();
+			if (!ready) return null;
+			const encrypted = await PicAPI.Crypto.encrypt(JSON.stringify(data));
+			if (encrypted) return encrypted;
 		}
-
-		if (!data || typeof data !== 'object') {
-			console.error('_clientEncrypt: data must be an object');
-			return null;
-		}
-
-		try {
-			const key = await crypto.subtle.generateKey(
-				{ name: 'AES-GCM', length: this._AES_KEY_BITS },
-				true,
-				['encrypt']
-			);
-
-			const iv = crypto.getRandomValues(new Uint8Array(this._AES_IV_BYTES));
-			const encoded = new TextEncoder().encode(JSON.stringify(data));
-
-			const encrypted = await crypto.subtle.encrypt(
-				{ name: 'AES-GCM', iv: iv },
-				key,
-				encoded
-			);
-
-			const exportedKey = await crypto.subtle.exportKey('raw', key);
-
-			return {
-				key: this._toHex(new Uint8Array(exportedKey)),
-				iv: this._toHex(iv),
-				data: this._toHex(new Uint8Array(encrypted))
-			};
-		} catch (e) {
-			console.error('_clientEncrypt failed:', e);
-			return null;
-		}
+		return null;
 	},
 
 	/**
@@ -129,6 +100,15 @@ PicAPI.API = {
 			credentials: 'same-origin'
 		};
 
+		const method = (options.method || 'GET').toUpperCase();
+		const isSensitive = this._isSensitive(url);
+		if (isSensitive && PicAPI.Crypto && PicAPI.Crypto.ensureReady) {
+			const ready = await PicAPI.Crypto.ensureReady();
+			if (!ready) {
+				throw new Error('Crypto initialization failed');
+			}
+		}
+
 		const mergedOptions = {
 			...defaultOptions,
 			...options,
@@ -159,7 +139,7 @@ PicAPI.API = {
 		// Layer 3: Access-control independent encryption for sensitive endpoints
 		// On top of HTTPS (layer 1) + private SSL (layer 2)
 		let bodyStr = mergedOptions.body || '';
-		if (bodyStr && this._isSensitive(url)) {
+		if (bodyStr && isSensitive && !mergedOptions.skipEncryption) {
 			try {
 				const plainObj = JSON.parse(bodyStr);
 				const encrypted = await this._clientEncrypt(plainObj);
@@ -167,9 +147,12 @@ PicAPI.API = {
 					bodyStr = JSON.stringify(encrypted);
 					mergedOptions.body = bodyStr;
 					mergedOptions.headers['X-Client-Encrypted'] = '1';
+				} else {
+					throw new Error('Client encryption unavailable');
 				}
 			} catch (e) {
-				console.warn('Access-control encryption failed, sending plaintext:', e);
+				console.error('Access-control encryption failed:', e);
+				throw new Error('Client encryption failed');
 			}
 		}
 
@@ -181,6 +164,13 @@ PicAPI.API = {
 				if (signature) {
 					mergedOptions.headers['X-Request-Signature'] = signature;
 					mergedOptions.headers['X-Request-Timestamp'] = timestamp;
+				}
+				if (PicAPI.Crypto.signDeviceRequest && isSensitive) {
+					const deviceSig = await PicAPI.Crypto.signDeviceRequest(method, url, timestamp, bodyStr);
+					if (deviceSig?.deviceId && deviceSig?.signature) {
+						mergedOptions.headers['X-Device-ID'] = deviceSig.deviceId;
+						mergedOptions.headers['X-Device-Signature'] = deviceSig.signature;
+					}
 				}
 			} catch (e) {
 				console.warn('HMAC signing failed:', e);

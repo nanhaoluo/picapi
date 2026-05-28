@@ -7,6 +7,12 @@ use PDO;
 
 class Image extends Model
 {
+    /** @var array<string, int|false> */
+    private static array $randomUserIdCache = [];
+
+    /** @var array<string, array{min_id:int,max_id:int}|false> */
+    private static array $randomRangeCache = [];
+
     /**
      * 创建图片记录
      * @param int $userId 用户ID
@@ -68,54 +74,31 @@ class Image extends Model
      */
     public function getRandom(string $username, string $type)
     {
-        // Step 1: Resolve username -> user_id (avoids JOIN in heavy query)
-        $stmt = $this->db->prepare('SELECT id FROM users WHERE username = ? LIMIT 1');
-        $stmt->execute([$username]);
-        $userId = $stmt->fetchColumn();
-
+        $userId = $this->resolveUserIdForRandom($username);
         if ($userId === false) {
             return false;
         }
 
-        // Step 2: Get min/max id range for this user+type (covered by index)
-        $rangeSql = 'SELECT MIN(id) AS min_id, MAX(id) AS max_id
-            FROM images
-            WHERE user_id = ? AND type = ? AND deleted_at IS NULL';
-        $stmt = $this->db->prepare($rangeSql);
-        $stmt->execute([$userId, $type]);
-        $range = $stmt->fetch();
+        return $this->getRandomByUserId((int)$userId, $type);
+    }
 
-        if (!$range || $range['min_id'] === null) {
-            return false;
-        }
-
-        $minId = (int)$range['min_id'];
-        $maxId = (int)$range['max_id'];
-
-        // Step 3: Random probe within id range (up to 5 attempts)
-        $maxAttempts = 5;
-        for ($i = 0; $i < $maxAttempts; $i++) {
-            $randId = mt_rand($minId, $maxId);
-            $sql = 'SELECT * FROM images
+    public function getRandomByUserId(int $userId, string $type)
+    {
+        return $this->randomRowFromRange(
+            'user_type:' . $userId . ':' . $type,
+            'SELECT MIN(id) AS min_id, MAX(id) AS max_id
+                FROM images
+                WHERE user_id = ? AND type = ? AND deleted_at IS NULL',
+            [$userId, $type],
+            'SELECT * FROM images
                 WHERE user_id = ? AND type = ? AND deleted_at IS NULL AND id >= ?
-                ORDER BY id ASC LIMIT 1';
-            $stmt = $this->db->prepare($sql);
-            $stmt->execute([$userId, $type, $randId]);
-            $row = $stmt->fetch();
-
-            if ($row !== false) {
-                return $row;
-            }
-        }
-
-        // Fallback: pick the first available row
-        $sql = 'SELECT * FROM images
-            WHERE user_id = ? AND type = ? AND deleted_at IS NULL
-            LIMIT 1';
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute([$userId, $type]);
-
-        return $stmt->fetch();
+                ORDER BY id ASC LIMIT 1',
+            [$userId, $type],
+            'SELECT * FROM images
+                WHERE user_id = ? AND type = ? AND deleted_at IS NULL
+                LIMIT 1',
+            [$userId, $type]
+        );
     }
 
     /**
@@ -123,24 +106,15 @@ class Image extends Model
      */
     public function getRandomByCategoryId(int $categoryId)
     {
-        $rangeSql = 'SELECT MIN(id) AS min_id, MAX(id) AS max_id FROM images WHERE category_id = ? AND deleted_at IS NULL';
-        $stmt = $this->db->prepare($rangeSql);
-        $stmt->execute([$categoryId]);
-        $range = $stmt->fetch();
-        if (!$range || $range['min_id'] === null) return false;
-
-        $minId = (int)$range['min_id'];
-        $maxId = (int)$range['max_id'];
-        for ($i = 0; $i < 5; $i++) {
-            $randId = mt_rand($minId, $maxId);
-            $stmt = $this->db->prepare('SELECT * FROM images WHERE category_id = ? AND deleted_at IS NULL AND id >= ? ORDER BY id ASC LIMIT 1');
-            $stmt->execute([$categoryId, $randId]);
-            $row = $stmt->fetch();
-            if ($row !== false) return $row;
-        }
-        $stmt = $this->db->prepare('SELECT * FROM images WHERE category_id = ? AND deleted_at IS NULL LIMIT 1');
-        $stmt->execute([$categoryId]);
-        return $stmt->fetch();
+        return $this->randomRowFromRange(
+            'category:' . $categoryId,
+            'SELECT MIN(id) AS min_id, MAX(id) AS max_id FROM images WHERE category_id = ? AND deleted_at IS NULL',
+            [$categoryId],
+            'SELECT * FROM images WHERE category_id = ? AND deleted_at IS NULL AND id >= ? ORDER BY id ASC LIMIT 1',
+            [$categoryId],
+            'SELECT * FROM images WHERE category_id = ? AND deleted_at IS NULL LIMIT 1',
+            [$categoryId]
+        );
     }
 
     public function getByCategoryIdPaginated(int $categoryId, int $page = 1, int $perPage = 24): array
@@ -162,36 +136,91 @@ class Image extends Model
      */
     public function getRandomAny(string $username)
     {
-        $stmt = $this->db->prepare('SELECT id FROM users WHERE username = ? LIMIT 1');
-        $stmt->execute([$username]);
-        $userId = $stmt->fetchColumn();
-
+        $userId = $this->resolveUserIdForRandom($username);
         if ($userId === false) {
             return false;
         }
 
-        $rangeSql = 'SELECT MIN(id) AS min_id, MAX(id) AS max_id
-            FROM images
-            WHERE user_id = ? AND deleted_at IS NULL';
-        $stmt = $this->db->prepare($rangeSql);
-        $stmt->execute([$userId]);
-        $range = $stmt->fetch();
+        return $this->getRandomAnyByUserId((int)$userId);
+    }
 
-        if (!$range || $range['min_id'] === null) {
+    public function getRandomAnyByUserId(int $userId)
+    {
+        return $this->randomRowFromRange(
+            'user_any:' . $userId,
+            'SELECT MIN(id) AS min_id, MAX(id) AS max_id
+                FROM images
+                WHERE user_id = ? AND deleted_at IS NULL',
+            [$userId],
+            'SELECT * FROM images
+                WHERE user_id = ? AND deleted_at IS NULL AND id >= ?
+                ORDER BY id ASC LIMIT 1',
+            [$userId],
+            'SELECT * FROM images
+                WHERE user_id = ? AND deleted_at IS NULL
+                LIMIT 1',
+            [$userId]
+        );
+    }
+
+    /**
+     * @return array<int, array{count:int,size:int}>
+     */
+    public function getStorageStatsGroupedByUser(): array
+    {
+        $stmt = $this->db->query(
+            'SELECT user_id, COUNT(*) AS count, COALESCE(SUM(size), 0) AS size
+             FROM images
+             WHERE deleted_at IS NULL
+             GROUP BY user_id'
+        );
+
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $stats = [];
+        foreach ($rows as $row) {
+            $stats[(int)$row['user_id']] = [
+                'count' => (int)($row['count'] ?? 0),
+                'size' => (int)($row['size'] ?? 0),
+            ];
+        }
+
+        return $stats;
+    }
+
+    private function resolveUserIdForRandom(string $username)
+    {
+        $cacheKey = strtolower($username);
+        if (array_key_exists($cacheKey, self::$randomUserIdCache)) {
+            return self::$randomUserIdCache[$cacheKey];
+        }
+
+        $stmt = $this->db->prepare('SELECT id FROM users WHERE username = ? LIMIT 1');
+        $stmt->execute([$username]);
+        $userId = $stmt->fetchColumn();
+
+        self::$randomUserIdCache[$cacheKey] = ($userId === false) ? false : (int)$userId;
+        return self::$randomUserIdCache[$cacheKey];
+    }
+
+    private function randomRowFromRange(
+        string $rangeKey,
+        string $rangeSql,
+        array $rangeParams,
+        string $rowSql,
+        array $rowBaseParams,
+        string $fallbackSql,
+        array $fallbackParams
+    ) {
+        $range = $this->getCachedIdRange($rangeKey, $rangeSql, $rangeParams);
+        if ($range === false) {
             return false;
         }
 
-        $minId = (int)$range['min_id'];
-        $maxId = (int)$range['max_id'];
-
         $maxAttempts = 5;
         for ($i = 0; $i < $maxAttempts; $i++) {
-            $randId = mt_rand($minId, $maxId);
-            $sql = 'SELECT * FROM images
-                WHERE user_id = ? AND deleted_at IS NULL AND id >= ?
-                ORDER BY id ASC LIMIT 1';
-            $stmt = $this->db->prepare($sql);
-            $stmt->execute([$userId, $randId]);
+            $randId = mt_rand($range['min_id'], $range['max_id']);
+            $stmt = $this->db->prepare($rowSql);
+            $stmt->execute([...$rowBaseParams, $randId]);
             $row = $stmt->fetch();
 
             if ($row !== false) {
@@ -199,13 +228,32 @@ class Image extends Model
             }
         }
 
-        $sql = 'SELECT * FROM images
-            WHERE user_id = ? AND deleted_at IS NULL
-            LIMIT 1';
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute([$userId]);
-
+        $stmt = $this->db->prepare($fallbackSql);
+        $stmt->execute($fallbackParams);
         return $stmt->fetch();
+    }
+
+    private function getCachedIdRange(string $rangeKey, string $rangeSql, array $params)
+    {
+        if (array_key_exists($rangeKey, self::$randomRangeCache)) {
+            return self::$randomRangeCache[$rangeKey];
+        }
+
+        $stmt = $this->db->prepare($rangeSql);
+        $stmt->execute($params);
+        $range = $stmt->fetch();
+
+        if (!$range || $range['min_id'] === null) {
+            self::$randomRangeCache[$rangeKey] = false;
+            return false;
+        }
+
+        self::$randomRangeCache[$rangeKey] = [
+            'min_id' => (int)$range['min_id'],
+            'max_id' => (int)$range['max_id'],
+        ];
+
+        return self::$randomRangeCache[$rangeKey];
     }
 
     /**
@@ -387,6 +435,12 @@ class Image extends Model
     {
         $stmt = $this->db->prepare("UPDATE images SET type = ? WHERE hash = ?");
         return $stmt->execute([$newType, $hash]);
+    }
+
+    public function updateTypeAndDimensions(string $hash, string $newType, int $width, int $height): bool
+    {
+        $stmt = $this->db->prepare("UPDATE images SET type = ?, width = ?, height = ? WHERE hash = ?");
+        return $stmt->execute([$newType, $width, $height, $hash]);
     }
 
     public function updateDimensions(string $hash, int $width, int $height): bool

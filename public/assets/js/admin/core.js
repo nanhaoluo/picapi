@@ -91,7 +91,7 @@ PicAPI.Utils = {
 	// 节流
 	throttle(func, limit) {
 		let inThrottle;
-		return function(...args) {
+		return function (...args) {
 			if (!inThrottle) {
 				func.apply(this, args);
 				inThrottle = true;
@@ -187,7 +187,7 @@ PicAPI.ViewManager = {
 			// Clear immediately to prevent duplicate revoke attempts
 			PicAPI.State.securityTokenId = null;
 			if (tokenId && PicAPI.Security) {
-				PicAPI.Security.revokeToken(tokenId).catch(function() { /* ignore */ });
+				PicAPI.Security.revokeToken(tokenId).catch(function () { /* ignore */ });
 			}
 		}
 
@@ -201,7 +201,6 @@ PicAPI.ViewManager = {
 			'images': '图片管理',
 			'access-control': '安全中心',
 			'stats': '访问统计',
-			'quota': '套餐卡密'
 		};
 		const titleEl = document.getElementById('global-header-title');
 		if (titleEl) titleEl.textContent = titleMap[view] || 'PicAPI';
@@ -214,7 +213,6 @@ PicAPI.ViewManager = {
 			'images': 'header-actions-images',
 			'access-control': 'header-actions-access-control',
 			'stats': 'header-actions-stats',
-			'quota': 'header-actions-quota'
 		};
 		const activeActions = document.getElementById(actionsIdMap[view]);
 		if (activeActions) activeActions.style.display = 'flex';
@@ -308,7 +306,7 @@ PicAPI.ViewManager = {
 		// 更新导航高亮
 		document.querySelectorAll('.nav-item').forEach((el) => {
 			el.classList.remove('active');
-			if (el.getAttribute('onclick')?.includes(view)) {
+			if (el.getAttribute('data-view') === view) {
 				el.classList.add('active');
 			}
 		});
@@ -344,7 +342,7 @@ PicAPI.ViewManager = {
 				break;
 			case 'images':
 				if (PicAPI.Images) {
-					PicAPI.Images.ensureFiltersReady().then(function() {
+					PicAPI.Images.ensureFiltersReady().then(function () {
 						PicAPI.Images.loadImages(1);
 					});
 				}
@@ -357,9 +355,6 @@ PicAPI.ViewManager = {
 				break;
 			case 'stats':
 				if (PicAPI.AccessStats) PicAPI.AccessStats.init();
-				break;
-			case 'quota':
-				if (PicAPI.Quota) PicAPI.Quota.loadAll();
 				break;
 		}
 	},
@@ -443,7 +438,7 @@ PicAPI.ViewManager = {
 
 
 // 初始化
-PicAPI.init = function(config = {}) {
+PicAPI.init = function (config = {}) {
 	// 初始化状态
 	this.State.init(config);
 
@@ -480,15 +475,13 @@ PicAPI.init = function(config = {}) {
 		}
 	});
 
-	// 简洁模式：初始化时隐藏高级导航项
+	// 简洁模式：初始化时给 body 添加 class
 	if (localStorage.getItem('security_simple_mode') === '1') {
-		document.querySelectorAll('.nav-item-advanced').forEach(function(n) {
-			n.style.display = 'none';
-		});
+		document.body.classList.add('simple-mode-active');
 	}
 
 	// 切换到保存的视图
-	if (['dashboard', 'users', 'images', 'access-control', 'stats', 'quota'].includes(savedView)) {
+	if (['dashboard', 'users', 'images', 'access-control', 'stats'].includes(savedView)) {
 		this.ViewManager.switchView(savedView);
 	}
 
@@ -505,7 +498,7 @@ PicAPI.init = function(config = {}) {
 			const tokenId = this.State.securityTokenId;
 			const csrfToken = this.State.csrfToken || '';
 			const data = JSON.stringify({ token_id: tokenId });
-			// Use fetch with keepalive to support CSRF header (v1 parity)
+			// Use fetch with keepalive so the CSRF header is preserved during unload.
 			try {
 				fetch('/api/admin/security/token/revoke', {
 					method: 'POST',
@@ -528,7 +521,9 @@ PicAPI.init = function(config = {}) {
 		}
 	});
 
-	console.log('PicAPI Admin 核心模块已加载');
+	if (PicAPI.State?.debug === true) {
+		console.debug('PicAPI Admin 核心模块已加载');
+	}
 };
 
 // 导出到全局
