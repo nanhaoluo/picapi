@@ -284,40 +284,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 					PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
 				]);
 
-				$stmt = $pdo->prepare('SELECT COUNT(*) FROM users WHERE username = ?');
-				$stmt->execute([$adminUser]);
-				if ((int)$stmt->fetchColumn() > 0) {
-					$error = '用户名已存在';
+				require_once $basePath . '/vendor/autoload.php';
+				$adminProvisionStatus = \App\Core\InstallAdminProvisioner::ensure($pdo, $adminUser, $adminPass);
+				if ($adminProvisionStatus === \App\Core\InstallAdminProvisioner::RECOVERED) {
+					$_SESSION['_install_admin_recovered'] = true;
+				}
+
+				// Write config
+				$writeOk = writeConfig($basePath, $cfg, $siteTitle);
+				if (!$writeOk) {
+					$error = '配置文件写入失败，请检查 storage 目录权限';
 				} else {
-					$hash = password_hash($adminPass, PASSWORD_DEFAULT);
-					$stmt = $pdo->prepare(
-						'INSERT INTO users (username, password, role, is_account) VALUES (?, ?, ?, 1)'
-					);
-					$stmt->execute([$adminUser, $hash, 'admin']);
-
-					// Write config
-					$writeOk = writeConfig($basePath, $cfg, $siteTitle);
-					if (!$writeOk) {
-						$error = '配置文件写入失败，请检查 storage 目录权限';
+					// Create lock file
+					$lockResult = @file_put_contents($lockFile, date('Y-m-d H:i:s'));
+					if ($lockResult === false) {
+						$error = '无法创建安装锁定文件';
 					} else {
-						// Create lock file
-						$lockResult = @file_put_contents($lockFile, date('Y-m-d H:i:s'));
-						if ($lockResult === false) {
-							$error = '无法创建安装锁定文件';
-						} else {
-							// Generate 512-bit secret key (64 bytes = 128 hex chars)
-							$secretFile = $basePath . '/storage/.secret_key';
-							if (!file_exists($secretFile)) {
-								@file_put_contents($secretFile, bin2hex(random_bytes(64)));
-								@chmod($secretFile, 0600);
-							}
-
-							$pdo = null;
-							header('Location: ?step=5');
-							exit;
+						// Generate 512-bit secret key (64 bytes = 128 hex chars)
+						$secretFile = $basePath . '/storage/.secret_key';
+						if (!file_exists($secretFile)) {
+							@file_put_contents($secretFile, bin2hex(random_bytes(64)));
+							@chmod($secretFile, 0600);
 						}
+
+						$pdo = null;
+						header('Location: ?step=5');
+						exit;
 					}
 				}
+			} catch (RuntimeException $e) {
+				$error = $e->getMessage();
 			} catch (PDOException $e) {
 				$error = '创建管理员失败: ' . $e->getMessage();
 			}
@@ -612,8 +608,15 @@ if ($isUpdate) {
 		. '</div></form>';
 
 } elseif ($step === 5) {
+	$recoveredAdminNotice = '';
+	if (!empty($_SESSION['_install_admin_recovered'])) {
+		$recoveredAdminNotice = '<div class="info-box">检测到同名管理员已存在，已使用该管理员账号继续完成安装。</div>';
+		unset($_SESSION['_install_admin_recovered']);
+	}
+
 	$stepContent = '<div class="result-icon"><span class="icon icon-check"></span></div>'
 		. '<h2 style="text-align:center">安装完成</h2>'
+		. $recoveredAdminNotice
 		. '<div class="info-box"><strong>管理后台：</strong><a href="/imgadmin">/imgadmin</a></div>'
 		. '<div class="warn-box">建议删除 install.php 文件以提高安全性</div>'
 		. '<div class="actions" style="justify-content:center">'
