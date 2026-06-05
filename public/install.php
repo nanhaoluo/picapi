@@ -26,6 +26,13 @@ $basePath = dirname(__DIR__);
 $lockFile = $basePath . '/storage/.installed';
 $configFile = $basePath . '/storage/config.php';
 
+if (isset($_GET['reset_install']) && $_GET['reset_install'] === '1') {
+	unset($_SESSION['db_config'], $_SESSION['_install_admin_recovered']);
+	$_SESSION['_install_csrf'] = bin2hex(random_bytes(32));
+	header('Location: ?step=2');
+	exit;
+}
+
 // Check if upgrade or update is requested
 $isUpgrade = (isset($_GET['mode']) && $_GET['mode'] === 'upgrade') || (isset($_POST['mode']) && $_POST['mode'] === 'upgrade');
 $isUpdate = isset($_GET['mode']) && $_GET['mode'] === 'update';
@@ -106,6 +113,16 @@ function sanitizeInput(string $value, int $maxLen = 255): string
 		$value = mb_substr($value, 0, $maxLen, 'UTF-8');
 	}
 	return $value;
+}
+
+function formatDbTarget(array $cfg): string
+{
+	$host = (string)($cfg['host'] ?? '127.0.0.1');
+	$port = (string)($cfg['port'] ?? '3306');
+	$name = (string)($cfg['name'] ?? 'imgapi');
+	$user = (string)($cfg['user'] ?? 'root');
+
+	return sprintf('%s:%s/%s（用户：%s）', $host, $port, $name, $user);
 }
 
 // ============================================================
@@ -577,8 +594,10 @@ if ($isUpdate) {
 		. '</div></form>';
 
 } elseif ($step === 3) {
+	$dbTarget = htmlspecialchars(formatDbTarget($_SESSION['db_config'] ?? []), ENT_QUOTES, 'UTF-8');
 	$stepContent = '<h2>初始化数据库</h2>'
 		. '<p>数据库连接成功，点击按钮创建数据表。</p>'
+		. '<div class="info-box">当前将初始化数据库：' . $dbTarget . '<br><a href="?reset_install=1">重新选择数据库</a></div>'
 		. '<div class="info-box">将创建：users、images、rate_limits、api_access_logs 表</div>'
 		. '<form method="POST">'
 		. '<input type="hidden" name="_csrf" value="' . htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') . '">'
@@ -589,8 +608,10 @@ if ($isUpdate) {
 
 } elseif ($step === 4) {
 	$prevTitle = htmlspecialchars($_POST['site_title'] ?? 'PicAPI', ENT_QUOTES, 'UTF-8');
+	$dbTarget = htmlspecialchars(formatDbTarget($_SESSION['db_config'] ?? []), ENT_QUOTES, 'UTF-8');
 
 	$stepContent = '<h2>站点设置</h2>'
+		. '<div class="info-box">当前将写入数据库：' . $dbTarget . '<br><a href="?reset_install=1">重新选择数据库</a></div>'
 		. '<form method="POST" autocomplete="off">'
 		. '<input type="hidden" name="_csrf" value="' . htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') . '">'
 		. '<div class="field"><label>站点标题</label>'
