@@ -735,16 +735,25 @@ PicAPI.UserManager = {
                     password: password
                 })
             });
-            if (!res.ok) {
-                throw new Error('HTTP ' + res.status);
+            let data = {};
+            try {
+                data = await res.json();
+            } catch (_) {
+                data = {};
             }
-            const data = await res.json();
+
+            if (!res.ok) {
+                PicAPI.UI.showToast(data.error || ('创建失败，HTTP ' + res.status), 'error');
+                return;
+            }
 
             if (data.success) {
-                if (generatedPassword) {
+                if (data.existing) {
+                    PicAPI.UI.showToast('分类已存在，已确认可用', 'success');
+                } else if (generatedPassword) {
                     alert('用户创建成功！\n随机生成的密码：' + generatedPassword + '\n请务必记录，因为服务器不会再次返回。');
                 } else {
-                    PicAPI.UI.showToast('分类创建成功', 'success');
+                    PicAPI.UI.showToast(data.restored ? '分类已恢复' : '分类创建成功', 'success');
                 }
                 PicAPI.UI.closeModal('userModal');
                 this.loadUsers(1);

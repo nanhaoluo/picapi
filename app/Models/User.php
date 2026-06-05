@@ -257,6 +257,33 @@ class User extends Model
     }
 
     /**
+     * Restore a deleted user/category record while keeping the unique username.
+     */
+    public function restoreDeleted($id, $password, $role = 'user', $isAccount = true, $firstLoginReset = false, $tempPassword = null): bool
+    {
+        $hash = password_hash($password, PASSWORD_DEFAULT);
+        $stmt = $this->db->prepare(
+            "UPDATE users
+             SET password = ?,
+                 role = ?,
+                 is_account = ?,
+                 status = 'active',
+                 deleted_at = NULL,
+                 first_login_reset_required = ?,
+                 temp_password = ?
+             WHERE id = ? AND status = 'deleted'"
+        );
+        return $stmt->execute([
+            $hash,
+            $role,
+            $isAccount ? 1 : 0,
+            $firstLoginReset ? 1 : 0,
+            $tempPassword,
+            $id
+        ]);
+    }
+
+    /**
      * 设置是否需要首次登录重置密码
      * @param int $id 用户 ID
      * @param bool $required 是否需要重置

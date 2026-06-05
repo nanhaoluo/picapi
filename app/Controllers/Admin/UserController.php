@@ -69,7 +69,8 @@ class UserController extends BaseController
             return;
         }
 
-        $data = json_decode(\App\Core\Request::getRawBody(), true);
+        $rawData = json_decode(\App\Core\Request::getRawBody(), true);
+        $data = $this->decryptClientPayloadIfNeeded(is_array($rawData) ? $rawData : null);
         if (!$data || !isset($data['username'])) {
             return $this->json(['error' => 'Invalid request data'], 400);
             return;
@@ -83,12 +84,6 @@ class UserController extends BaseController
         
         if (!preg_match('/^[a-zA-Z0-9_\-]+$/', $username)) {
             return $this->json(['error' => 'Username may only contain letters, numbers, underscores and hyphens'], 400);
-            return;
-        }
-
-        $userModel = new User();
-        if ($userModel->findByUsername($username)) {
-            return $this->json(['error' => 'Username already exists'], 409);
             return;
         }
 
@@ -109,6 +104,32 @@ class UserController extends BaseController
         }
 
         $quota = isset($data['storage_quota']) ? (int)$data['storage_quota'] : 0;
+        $userModel = new User();
+        $existingUser = $userModel->findByUsername($username);
+        if ($existingUser) {
+            if (($existingUser['status'] ?? 'active') === 'deleted' && !User::isAdmin($existingUser)) {
+                if ($userModel->restoreDeleted((int)$existingUser['id'], $password, 'user', $isAccount)) {
+                    if ($quota > 0) {
+                        $userModel->setQuota((int)$existingUser['id'], $quota);
+                    }
+                    $restoredUser = $userModel->findById((int)$existingUser['id']);
+                    $this->ensureUploadDirectories($username);
+                    Logger::info('已恢复已删除分类/用户: username=' . $username . ', id=' . (int)$existingUser['id'] . ', by=' . ($_SESSION['user_id'] ?? 'unknown'));
+                    return $this->json(['success' => true, 'user' => $this->sanitizeUserForResponse($restoredUser), 'restored' => true]);
+                }
+
+                Logger::error('恢复已删除分类/用户失败: username=' . $username . ', id=' . (int)$existingUser['id']);
+                return $this->json(['error' => 'Restore failed'], 500);
+            }
+
+            if (!User::isAdmin($existingUser)) {
+                $this->ensureUploadDirectories($username);
+                return $this->json(['success' => true, 'user' => $this->sanitizeUserForResponse($existingUser), 'existing' => true]);
+            }
+
+            return $this->json(['error' => '分类/用户名已存在'], 409);
+            return;
+        }
         
         if ($userModel->create($username, $password, 'user', $isAccount)) {
             $newUser = $userModel->findByUsername($username);
@@ -117,17 +138,7 @@ class UserController extends BaseController
                 $newUser['storage_quota'] = $quota;
             }
 
-            // Create upload directories
-            $dirs = [
-                __DIR__ . '/../../../public/uploads/' . $username . '/pc',
-                __DIR__ . '/../../../public/uploads/' . $username . '/mobile'
-            ];
-            
-            foreach ($dirs as $dir) {
-                if (!is_dir($dir)) {
-                    mkdir($dir, 0755, true);
-                }
-            }
+            $this->ensureUploadDirectories($username);
             
             return $this->json(['success' => true, 'user' => $this->sanitizeUserForResponse($newUser)]);
         } else {
@@ -535,6 +546,20 @@ class UserController extends BaseController
             'status' => $user['status'] ?? 'active',
             'created_at' => $user['created_at'] ?? null,
         ];
+    }
+
+    private function ensureUploadDirectories(string $username): void
+    {
+        $dirs = [
+            __DIR__ . '/../../../public/uploads/' . $username . '/pc',
+            __DIR__ . '/../../../public/uploads/' . $username . '/mobile'
+        ];
+
+        foreach ($dirs as $dir) {
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0755, true);
+            }
+        }
     }
 
     /**
